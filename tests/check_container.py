@@ -1,0 +1,116 @@
+"""Exercise the actual LocalASR CPU image using an isolated, empty model volume."""
+
+import argparse
+import json
+import subprocess
+import tarfile
+import time
+import uuid
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+
+def docker(*arguments):
+    return subprocess.check_output(["docker", *arguments], text=True).strip()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--image", default="openlocalasr:local")
+    parser.add_argument("--bundle", type=Path, help="also validate an exported deployment archive")
+    args = parser.parse_args()
+    if args.bundle:
+        with tarfile.open(args.bundle) as archive:
+            assert set(archive.getnames()) == {
+                "OpenLocalASR",
+                "OpenLocalASR/image.tar",
+                "OpenLocalASR/image.json",
+                "OpenLocalASR/compose.yaml",
+                "OpenLocalASR/.env.example",
+                "OpenLocalASR/README.md",
+                "OpenLocalASR/LICENSE",
+            }, "unexpected source files or weights in deployment bundle"
+            assert archive.getmember("OpenLocalASR/image.tar").size > 0
+            assert (
+                archive.extractfile("OpenLocalASR/LICENSE").read()
+                == (Path(__file__).resolve().parents[1] / "LICENSE").read_bytes()
+            )
+            record = json.load(archive.extractfile("OpenLocalASR/image.json"))
+            actual = json.loads(docker("image", "inspect", args.image))[0]
+            assert record["id"] == actual["Id"] and record["tag"] == args.image
+            assert record["platform"] == actual["Os"] + "/" + actual["Architecture"]
+            assert b"@IMAGE@" not in archive.extractfile("OpenLocalASR/.env.example").read()
+            assert b"build:" not in archive.extractfile("OpenLocalASR/compose.yaml").read()
+        print(
+            "PASS LocalASR deployment archive: matching image, standalone Compose, no model weights"
+        )
+    name = "openlocalasr-test-" + uuid.uuid4().hex[:12]
+    volume = name + "-models"
+    docker("volume", "create", volume)
+    try:
+        docker(
+            "run",
+            "-d",
+            "--name",
+            name,
+            "--health-interval=1s",
+            "-p",
+            "127.0.0.1::10095",
+            "-v",
+            volume + ":/models",
+            "-e",
+            "OPENLOCALASR_MODEL=",
+            "-e",
+            "OPENLOCALASR_API_KEY=local-image-test",
+            args.image,
+        )
+        info = json.loads(docker("inspect", name))[0]
+        port = info["NetworkSettings"]["Ports"]["10095/tcp"][0]["HostPort"]
+        base = f"http://127.0.0.1:{port}"
+        for _ in range(100):
+            try:
+                with urlopen(base + "/health", timeout=0.5) as response:
+                    health = json.load(response)
+                assert health == {"service": "OpenLocalASR", "status": "unconfigured"}
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise RuntimeError("LocalASR API readiness timeout")
+        try:
+            urlopen(base + "/v1/models").close()
+            raise AssertionError("Unauthenticated models request was accepted")
+        except HTTPError as error:
+            assert error.code == 401
+            error.close()
+        request = Request(base + "/v1/models", headers={"Authorization": "Bearer local-image-test"})
+        with urlopen(request) as response:
+            models = json.load(response)
+        assert models["status"] == "unconfigured" and models["models"]
+        docker(
+            "exec",
+            name,
+            "python",
+            "-c",
+            "import torch,torchaudio,funasr,modelscope; assert torch.version.cuda is None",
+        )
+        assert "models-dir" in docker("exec", name, "openlocalasr-download", "--help")
+        for _ in range(50):
+            if docker("inspect", "--format", "{{.State.Health.Status}}", name) == "healthy":
+                break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("LocalASR container healthcheck failed")
+        print(
+            "PASS LocalASR CPU container: runtime imports, authenticated model API, healthcheck; no weights downloaded"
+        )
+    finally:
+        subprocess.run(
+            ["docker", "rm", "-f", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        docker("volume", "rm", volume)
+
+
+if __name__ == "__main__":
+    main()

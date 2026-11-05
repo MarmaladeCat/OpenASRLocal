@@ -1,0 +1,13 @@
+.git
+.venv
+models
+runtime
+.cache
+logs
+**/__pycache__
+**/*.egg-info
+test-results
+build
+release
+third_party/sources
+.env

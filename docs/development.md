@@ -1,0 +1,51 @@
+# OpenLocalASR development and releases
+
+**English** | [简体中文](development.zh-CN.md)
+
+Inference/release environments use **Python 3.12**. Protocol units can run on 3.10+, which does not establish model dependency compatibility. No Node/Electron needed.
+
+## Source environment
+
+```bash
+OPENLOCALASR_PYTHON=python3.12 bash scripts/setup.sh
+bash scripts/download-model.sh funasr_sensevoice_small
+bash scripts/run.sh --model funasr_sensevoice_small
+```
+
+Set a random OPENLOCALASR_API_KEY and product-owned OPENLOCALASR_MODELS_DIR. Windows creates its own Python 3.12 venv and installs pyproject.toml/selected engine dependencies. Users should prefer [offline dependency packages](user-guide.md). Never commit weights/keys/recordings.
+
+## Implementation and checks
+
+Preserve [API](API.md) task ordering, model matching, stable finals, and error semantics. Simulated engines verify state machines; real libraries/loading/accuracy must run on targets.
+
+```bash
+python scripts/test.py setup --suite unit
+python scripts/test.py run --suite unit --allow-skips
+python scripts/test.py setup --suite core
+python scripts/test.py run --suite core
+```
+
+For real-model/performance comparisons follow [testing](testing.md), fixing audio/weight hashes/threads/hardware. Use product Ruff. WeNet uses scripts/fetch-wenet-deps.sh/native build scripts, with [pinned sources](../third_party/README.md); it is outside default FunASR CPU ZIP.
+
+## Builds and releases
+
+```bash
+python scripts/build.py --deployment local --arch amd64
+python scripts/build.py --deployment docker --arch amd64
+# Linux ARM64: --arch arm64; Windows: isolated native environment
+python scripts/build.py --deployment windows --arch amd64
+```
+
+Linux uses Python 3.12.10 / Debian 12 containers; Windows isolated native Python 3.12.10. build_native.py prepares service/offline wheels; build_image.py exports images/authored deployment notes. ZIPs contain no Python, system VC++ libraries, or weights; images contain no weights.
+
+Version 0.14.0. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/0.14.0/ flat output: ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
+
+Offline installation, pip check, CPU imports, health, real HTTP/WS inference, and package acceptance are distinct. Record each; building is not acceptance.
+
+## Authored docs and Git
+
+For a docs-only preview, create `test-results/`, then run `python scripts/release.py --docs test-results/product-docs.zip`. All authored Markdown, images, and linked attachments retain their original bytes and relative paths. Flat releases include `release.md` / `release.zh-CN.md` beside identical README copies to keep language links valid.
+
+Maintain both languages for usage/API/architecture/development/testing/[release notes](release.md). Release READMEs copy notes verbatim; docs ZIP retains images/third-party notes. No service GUI exists; captures show real HTTP state and disclose whether a model is active.
+
+Commit source, registry descriptions, checksums, constraints, download scripts, recipes. Ignore weights/downloaded third-party source/runtimes/model caches/real configuration/test and release outputs. Project licenses never replace third-party licenses. Review/push product before workspace references.

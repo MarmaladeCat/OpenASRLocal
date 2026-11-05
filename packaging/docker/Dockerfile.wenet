@@ -1,0 +1,99 @@
+# 构建 CPU 多线程识别镜像；控制服务负责认证，识别端口仅监听容器回环地址。
+# Builds the WeNet libtorch runtime (CPU) with multithreaded inference.
+#
+# Upstream hardcodes a single torch intra-op thread in
+# runtime/core/decoder/params.h (kNumGemmThreads = 1), which makes CPU
+# streaming slower than real time. The patch below wires that constant to the
+# existing --core_number flag so the container can use multiple cores.
+#
+# Pinned to a WeNet commit for reproducible builds. LibTorch 2.2.0 (CPU) is
+# fetched automatically by the CMake build.
+
+FROM ubuntu:24.04
+
+ARG WENET_COMMIT=d17059667d6afe0680d19b3a4948ab825ef25105
+ARG BUILD_JOBS=4
+ARG APT_MIRROR=mirrors.aliyun.com
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# apt goes directly to the configured mirror; the optional proxy below is only
+# used for GitHub and download.pytorch.org, where it is often required.
+RUN if [ -n "${APT_MIRROR}" ]; then \
+        sed -i "s@//archive.ubuntu.com@//${APT_MIRROR}@g; s@//security.ubuntu.com@//${APT_MIRROR}@g" \
+            /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true; \
+    fi \
+    && apt-get -o Acquire::Retries=3 update \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+        git ca-certificates cmake build-essential python3 python3-venv \
+        libboost-all-dev libssl-dev libgflags-dev libgoogle-glog-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV http_proxy=${HTTP_PROXY} \
+    https_proxy=${HTTPS_PROXY} \
+    HTTP_PROXY=${HTTP_PROXY} \
+    HTTPS_PROXY=${HTTPS_PROXY}
+
+WORKDIR /opt
+RUN git clone --filter=blob:none https://github.com/wenet-e2e/wenet.git /opt/wenet \
+    && cd /opt/wenet \
+    && git checkout "${WENET_COMMIT}"
+
+# Use --core_number for torch intra-op threads instead of the hardcoded 1.
+RUN sed -i 's/const int kNumGemmThreads = 1;/const int kNumGemmThreads = FLAGS_core_number;/' \
+        /opt/wenet/runtime/core/decoder/params.h \
+    && grep -n "kNumGemmThreads" /opt/wenet/runtime/core/decoder/params.h
+
+# 内部 WeNet 自身不处理 token，只允许经过控制服务的本机代理连接。
+RUN sed -i 's/make_address("0.0.0.0")/make_address("127.0.0.1")/' \
+        /opt/wenet/runtime/core/websocket/websocket_server.cc \
+    && grep -q 'make_address("127.0.0.1")' /opt/wenet/runtime/core/websocket/websocket_server.cc
+
+# Third-party sources are pre-fetched by scripts/fetch-wenet-deps.sh (CMake's
+# own downloader is unreliable behind proxies) and mounted as the build
+# context "wenetdeps". Boost comes from the system packages in header-only
+# mode, so it is pointed directly at /usr/include.
+RUN --mount=type=bind,from=wenetdeps,source=.,target=/opt/deps \
+    cp -a /opt/deps/openfst /opt/openfst-src \
+    && cp -a /opt/wenet/runtime/core/patch/openfst/. /opt/openfst-src/ \
+    && mkdir -p /opt/wenet/runtime/libtorch/fc_base \
+    && cp -a /opt/deps/wetextprocessing /opt/wenet/runtime/libtorch/fc_base/wetextprocessing-src \
+    && cmake -B /opt/wenet/runtime/libtorch/build -S /opt/wenet/runtime/libtorch \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_TESTING=OFF \
+        -DFETCHCONTENT_SOURCE_DIR_LIBTORCH=/opt/deps/libtorch \
+        -DFETCHCONTENT_SOURCE_DIR_BOOST=/usr/include \
+        -DFETCHCONTENT_SOURCE_DIR_GFLAGS=/opt/deps/gflags \
+        -DFETCHCONTENT_SOURCE_DIR_GLOG=/opt/deps/glog \
+        -DFETCHCONTENT_SOURCE_DIR_OPENFST=/opt/openfst-src \
+        -DFETCHCONTENT_SOURCE_DIR_WETEXTPROCESSING=/opt/wenet/runtime/libtorch/fc_base/wetextprocessing-src \
+    && cmake --build /opt/wenet/runtime/libtorch/build -j"${BUILD_JOBS}" \
+    && mkdir -p /home/wenet/lib \
+    && cp /opt/wenet/runtime/libtorch/build/bin/websocket_server_main /home/wenet/ \
+    && cp -P /opt/deps/libtorch/lib/*.so* /home/wenet/lib/ \
+    && rm -rf /opt/openfst-src \
+    && ls -la /home/wenet
+
+# Punctuation model runtime (TorchScript, CPU only). Adds roughly 1 GB to the
+# image; the model itself is mounted from ./models/punc at runtime.
+RUN python3 -c "import urllib.request; urllib.request.urlretrieve('https://bootstrap.pypa.io/get-pip.py', '/tmp/get-pip.py')" \
+    && python3 /tmp/get-pip.py --break-system-packages --no-cache-dir \
+    && python3 -m pip install --no-cache-dir --break-system-packages numpy 'websockets==13.1' 'httpx==0.28.1' \
+    && python3 -m pip install --no-cache-dir --break-system-packages \
+        torch==2.9.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/cpu \
+    && python3 -m pip install --no-cache-dir --break-system-packages pyyaml 'funasr==1.4.16' 'modelscope==1.40.1' \
+    && rm -f /tmp/get-pip.py
+
+# Control server: model listing/switching, punctuation and a WebSocket tunnel
+# to the recognition process.
+COPY . /opt/openlocalasr
+RUN python3 -m pip install --break-system-packages /opt/openlocalasr
+ENV OPENLOCALASR_BINARY=/home/wenet/websocket_server_main OPENLOCALASR_MODELS_DIR=/models WENET_PYTHON_DIR=/opt/wenet/wenet
+
+# Runtime layout is compatible with backend/wenet/run-server.sh and with the
+# official wenetorg/wenet-mini image (binary at /home/wenet, libs in ./lib).
+WORKDIR /home/wenet
+EXPOSE 10095
+CMD ["python3", "-m", "openlocalasr", "--host", "0.0.0.0"]

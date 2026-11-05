@@ -1,0 +1,24 @@
+# OpenLocalASR
+
+[English](README.md) | **简体中文**
+
+**0.14.0** · 本地模型下载、加载与推理服务。提供模型管理 HTTP API、HTTP 识别与 DashScope 兼容 WebSocket 子集；Portal 将其适配成统一客户端协议。它不是桌面录音或笔记软件。
+
+## 文档导航
+
+- **部署和使用**：[Windows / Linux 手册](docs/user-guide.zh-CN.md)，包含真实健康查询截图。
+- **服务对接**：[识别与模型 API](docs/API.zh-CN.md)。
+- **内部设计**：[架构说明](docs/architecture.zh-CN.md)。
+- **开发交付**：[开发与发布](docs/development.zh-CN.md)。
+- **验证标准**：[测试环境与约束](docs/testing.zh-CN.md)。
+- **版本变化**：[0.14.0 版本说明](docs/release.zh-CN.md)。
+
+实际 CPU 推理和离线依赖包使用 Python 3.12；本地 ZIP 不携带 Python 和模型权重，Docker 包携带运行环境但模型仍单独准备。服务无需 Electron、Node.js 或其他产品源码。
+
+模型、框架与 WeNet 等资源遵循各自许可证，见 [第三方说明](third_party/README.zh-CN.md)。文档人工维护；模型权重、环境、运行数据与发布包均不提交 Git。
+
+## 许可证
+
+Copyright (C) 2026 OpenLocalASR contributors.
+
+原创代码与文档按 **GNU GPL v3（GPL-3.0-only）** 授权，允许在该许可条件下使用、修改和再分发，包括商业用途；不提供担保。完整条款见 [LICENSE](LICENSE)。第三方代码、框架与模型权重保留各自版权和许可。分发软件包时应提供与其对应的源码和构建说明。

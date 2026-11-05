@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "product": "OpenLocalASR",
+  "pythonPath": [
+    "src",
+    "tests"
+  ],
+  "cases": [
+    {
+      "id": "service-startup",
+      "suite": "core",
+      "title": "空模型环境启动、管理与重启",
+      "expected": "实际 CLI 服务进程可启动和重启；空模型时不宣称识别就绪，错误 Key/模型被拒绝，不发生下载。",
+      "command": [
+        "{python}",
+        "tests/functional/check_service.py"
+      ]
+    },
+    {
+      "id": "recognition-protocol",
+      "suite": "core",
+      "title": "HTTP 整段识别与 WebSocket 流式识别",
+      "expected": "真实 HTTP/WS 收发合成音频，认证有效，partial/final/结束顺序正确并释放会话；内部模型为模拟工作进程，不下载权重。",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "-v",
+        "test_api.ApiTests.test_authentication_and_public_health",
+        "test_api.ApiTests.test_dashscope_streaming_contract",
+        "test_api.ApiTests.test_http_wav_contract",
+        "test_api.ApiTests.test_invalid_format_or_task_id_fails_and_releases_session",
+        "test_api.ApiTests.test_invalid_management_json_is_rejected_before_model_work"
+      ]
+    },
+    {
+      "id": "python-unit",
+      "suite": "unit",
+      "title": "python-unit",
+      "expected": "产品内完整回归；缺少依赖失败，条件跳过单独记录，不算完整验收通过。",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-q"
+      ]
+    }
+  ]
+}

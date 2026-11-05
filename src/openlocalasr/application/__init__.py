@@ -1,0 +1,1 @@
+"""Model and recognition lifecycles."""

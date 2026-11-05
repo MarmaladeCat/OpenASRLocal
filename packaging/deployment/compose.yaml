@@ -1,0 +1,13 @@
+services:
+  asr:
+    image: ${OPENLOCALASR_IMAGE:-openlocalasr:local}
+    pull_policy: never
+    ports:
+      - '${OPENLOCALASR_BIND:-127.0.0.1}:${OPENLOCALASR_PORT:-10095}:10095'
+    environment:
+      OPENLOCALASR_API_KEY: ${OPENLOCALASR_API_KEY:?Set OPENLOCALASR_API_KEY in .env}
+      OPENLOCALASR_MODEL: ${OPENLOCALASR_MODEL-funasr_sensevoice_small}
+      OPENLOCALASR_PUNCTUATION: ${OPENLOCALASR_PUNCTUATION:-auto}
+    volumes:
+      - '${OPENLOCALASR_MODELS_DIR:-./models}:/models'
+    restart: unless-stopped

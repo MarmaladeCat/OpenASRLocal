@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Native Linux x86_64 build; downloads, sources and outputs stay in this project.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/local-env.sh"
+ROOT="$OPENLOCALASR_ROOT"
+CACHE="$ROOT/build/wenet"
+DEPS="$ROOT/.cache/wenet-deps"
+COMMIT=d17059667d6afe0680d19b3a4948ab825ef25105
+SOURCES="$ROOT/third_party/sources"
+SOURCE="$SOURCES/wenet-$COMMIT"
+CMAKE="$CACHE/cmake-3.28.6-linux-x86_64/bin/cmake"
+mkdir -p "$CACHE" "$SOURCES" "$ROOT/runtime/lib"
+
+fetch() {
+  if [ ! -f "$2" ]; then
+    curl -fL --retry 3 -o "$2.part" "$1"
+    mv "$2.part" "$2"
+  fi
+}
+
+if [ ! -d "$SOURCE" ]; then
+  fetch "https://codeload.github.com/wenet-e2e/wenet/tar.gz/$COMMIT" "$CACHE/wenet.tar.gz"
+  tar -xzf "$CACHE/wenet.tar.gz" -C "$SOURCES"
+fi
+if [ ! -x "$CMAKE" ]; then
+  fetch "https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-x86_64.tar.gz" "$CACHE/cmake.tar.gz"
+  tar -xzf "$CACHE/cmake.tar.gz" -C "$CACHE"
+fi
+if [ ! -d "$CACHE/boost_1_75_0" ]; then
+  fetch "https://archives.boost.io/release/1.75.0/source/boost_1_75_0.tar.gz" "$CACHE/boost.tar.gz"
+  echo "aeb26f80e80945e82ee93e5939baebdca47b9dee80a07d3144be1e1a6a66dd6a  $CACHE/boost.tar.gz" | sha256sum -c -
+  tar -xzf "$CACHE/boost.tar.gz" -C "$CACHE"
+fi
+bash "$ROOT/scripts/fetch-wenet-deps.sh"
+if [ ! -d "$CACHE/openfst" ]; then
+  cp -a "$DEPS/openfst" "$CACHE/openfst"
+  cp -a "$SOURCE/runtime/core/patch/openfst/." "$CACHE/openfst/"
+fi
+mkdir -p "$SOURCE/runtime/libtorch/fc_base"
+if [ ! -d "$SOURCE/runtime/libtorch/fc_base/wetextprocessing-src" ]; then
+  cp -a "$DEPS/wetextprocessing" "$SOURCE/runtime/libtorch/fc_base/wetextprocessing-src"
+fi
+# Match the multithreaded Docker runtime patch.
+"$OPENLOCALASR_PYTHON" - "$SOURCE/runtime/core/decoder/params.h" "$CACHE/openfst" <<'PY'
+import pathlib
+import sys
+p = pathlib.Path(sys.argv[1])
+text = p.read_text()
+p.write_text(text.replace('const int kNumGemmThreads = 1;',
+                          'const int kNumGemmThreads = FLAGS_core_number;'))
+p = p.parents[1] / 'websocket/websocket_server.cc'
+p.write_text(p.read_text().replace('make_address("0.0.0.0")', 'make_address("127.0.0.1")'))
+# GCC 15 diagnoses these old OpenFST template errors even before instantiation.
+headers = pathlib.Path(sys.argv[2]) / 'src/include/fst'
+p = headers / 'fst.h'
+text = p.read_text()
+for name in ('isymbols_', 'osymbols_'):
+    text = text.replace(f'{name} = impl.{name} ? impl.{name}->Copy() : nullptr;',
+                        f'{name}.reset(impl.{name} ? impl.{name}->Copy() : nullptr);')
+p.write_text(text)
+p = headers / 'bi-table.h'
+p.write_text(p.read_text().replace('new S(table.s_)', 'new S(*table.selector_)'))
+PY
+"$CMAKE" -S "$SOURCE/runtime/libtorch" -B "$CACHE/build" \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+  -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN/lib' \
+  -DFETCHCONTENT_SOURCE_DIR_LIBTORCH="$DEPS/libtorch" \
+  -DFETCHCONTENT_SOURCE_DIR_BOOST="$CACHE/boost_1_75_0" \
+  -DFETCHCONTENT_SOURCE_DIR_GFLAGS="$DEPS/gflags" \
+  -DFETCHCONTENT_SOURCE_DIR_GLOG="$DEPS/glog" \
+  -DFETCHCONTENT_SOURCE_DIR_OPENFST="$CACHE/openfst" \
+  -DFETCHCONTENT_SOURCE_DIR_WETEXTPROCESSING="$SOURCE/runtime/libtorch/fc_base/wetextprocessing-src"
+"$CMAKE" --build "$CACHE/build" --target websocket_server_main -j"${BUILD_JOBS:-4}"
+cp "$CACHE/build/bin/websocket_server_main" "$ROOT/runtime/"
+cp -P "$DEPS/libtorch/lib/"*.so* "$ROOT/runtime/lib/"
+echo "[runtime] ready at $ROOT/runtime"
