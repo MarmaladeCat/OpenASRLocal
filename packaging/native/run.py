@@ -13,7 +13,6 @@ arguments = sys.argv[1:]
 download = arguments[:1] == ["download"]
 module = "openlocalasr.entrypoints.download_cli" if download else "openlocalasr"
 environment = dict(os.environ)
-environment.setdefault("OPENLOCALASR_MODELS_DIR", str(root / "runtime/models"))
 raise SystemExit(
     subprocess.call(
         [str(python), "-m", module, *(arguments[1:] if download else arguments)], env=environment

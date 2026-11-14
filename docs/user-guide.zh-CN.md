@@ -41,7 +41,7 @@ Windows 选 amd64，Linux 按 CPU 选 amd64/arm64。磁盘需同时容纳解压�
 
 ```powershell
 py -3.12 install.py
-py -3.12 run.py download funasr_sensevoice_small --models-dir .\runtime\models
+py -3.12 run.py download funasr_sensevoice_small
 ```
 
 4. 为服务生成随机 ASCII Key，并保存到自己的秘密配置中供后续启动与 Portal 使用。以下命令只在当前终端环境设置；新开窗口不会自动继承：
@@ -69,7 +69,7 @@ Invoke-RestMethod http://127.0.0.1:10095/health
 
 ```bash
 python3.12 install.py
-python3.12 run.py download funasr_sensevoice_small --models-dir ./runtime/models
+python3.12 run.py download funasr_sensevoice_small
 export OPENLOCALASR_API_KEY="$(python3.12 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python3.12 run.py --model funasr_sensevoice_small
 ```
@@ -80,7 +80,9 @@ python3.12 run.py --model funasr_sensevoice_small
 
 图为 Linux Chrome 打开真实服务响应，同样使用未加载模型的演示状态，帮助辨别 API 存活和模型就绪。
 
-`install.py` 校验 OS/CPU、Python 小版本和 wheel 哈希，只从包内 wheels 安装到 `.venv/`。`run.py` 默认调用此环境，模型根默认为包内 `runtime/models`。**下载子命令仍必须显式传 `--models-dir`**，与服务实际使用的模型目录保持一致。若用 `install.py --directory` 改了环境位置，需直接调用那个环境的 Python，默认 `run.py` 不会自动查找它。
+`install.py` 校验 OS/CPU、Python 与 wheel 哈希，将包内依赖安装到 `.venv/`。数据默认放在 Windows `%ProgramData%/OpenASR/localasr` 或 Linux `/var/lib/OpenASR/localasr`，下设 `models/` 和 `cache/`。安装时提权准备权限；Linux sudo 默认将数据交给调用者，也可用 `--data-owner USER` 指定（Windows 接受 SID）。识别服务以该普通用户启动。源码安装可用本产品 Python 执行 `python -m openlocalasr.entrypoints.data --owner USER` 准备目录。`OPENASR_DATA_ROOT` 覆盖公共根，`OPENLOCALASR_DATA` 覆盖本产品根；仍支持显式模型与框架缓存覆盖。下载和服务共享默认模型目录，`--models-dir` 不再必填。
+
+迁移前先停服。`install.py --migrate-data-from OLD_DATA_ROOT` 或 `python -m openlocalasr.entrypoints.data --source OLD_DATA_ROOT --owner USER` 通过私有暂存复制完整旧根，保留原件，不覆盖已有目标。旧 ZIP 的 `runtime/` 若含 `models/` 可作为来源。确认模型正常后再删除旧副本。之后只删除 `localasr/` 即可一并移除模型、框架缓存和状态。自定义 `install.py --directory` 后仍需直接调用该环境的 Python。
 
 ### 2.4 Linux：Docker 镜像包
 
@@ -121,7 +123,7 @@ Portal 在另一台机器或容器中时，填从其环境可达的地址；容�
 | ---------------- | ----------------------------------------------------------------------------- |
 | 监听地址         | `--host` / `OPENLOCALASR_HOST`，本地默认 `127.0.0.1`；容器内为 `0.0.0.0`      |
 | 监听端口         | `--port` / `OPENLOCALASR_PORT`，默认 `10095`                                  |
-| 模型根目录       | `--models-dir` / `OPENLOCALASR_MODELS_DIR`；ZIP 默认包内 `runtime/models`     |
+| 模型根目录       | `--models-dir` / `OPENLOCALASR_MODELS_DIR`；默认 `OpenASR/localasr/models`     |
 | 启动模型         | `--model` / `OPENLOCALASR_MODEL`，默认 `funasr_sensevoice_small`              |
 | 业务 Key         | `OPENLOCALASR_API_KEY`，未设置时为 `local-asr`；实际部署显式使用随机 ASCII 值 |
 | 标点模式         | `--punctuation` / `OPENLOCALASR_PUNCTUATION`，`auto`（默认）、`rule`、`off`   |
@@ -243,7 +245,7 @@ Portal 与 LocalASR 同一 Docker 网络时可用服务名；不同 Compose 项�
 
 ### 下载命令提示必须提供 `--models-dir`？
 
-使用本手册带目录的完整命令。服务运行的默认目录与下载 CLI 的必填参数是不同入口，单纯设置环境变量不能满足该 CLI 参数检查。
+当前源码的 `--models-dir` 可省略，并与服务共享默认目录。旧安装包仍要求此参数，使用旧包时明确指定实际统一模型目录。
 
 ### 下载 ready，但服务还是 unconfigured/error？
 

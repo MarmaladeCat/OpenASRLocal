@@ -5,12 +5,21 @@ from pathlib import Path
 
 
 def data_directory():
-    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
-    return Path(os.environ.get("OPENLOCALASR_DATA", base / "openlocalasr")).expanduser()
+    base = (Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "OpenASR"
+            if os.name == "nt" else Path("/var/lib/OpenASR"))
+    root = Path(os.environ.get("OPENASR_DATA_ROOT", base)).expanduser()
+    return Path(os.environ.get("OPENLOCALASR_DATA", root / "localasr")).expanduser()
 
 
 def models_directory():
     return Path(os.environ.get("OPENLOCALASR_MODELS_DIR", data_directory() / "models")).expanduser()
+
+
+def configure_caches():
+    cache = data_directory() / "cache"
+    for variable, name in (("HF_HOME", "huggingface"), ("MODELSCOPE_CACHE", "modelscope"),
+                           ("TORCH_HOME", "torch"), ("XDG_CACHE_HOME", "xdg")):
+        os.environ.setdefault(variable, str(cache / name))
 
 
 def binary_path():

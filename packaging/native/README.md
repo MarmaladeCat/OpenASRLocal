@@ -8,7 +8,9 @@ CPU service running directly on the host, without Docker. deployment.json identi
 
 Install matching Python 3.12 (build baseline 3.12.10). Linux baseline: Debian 12 / glibc 2.36, Python 3.12 venv, libsndfile1, ffmpeg, libgomp1/OpenMP or distribution equivalents. Debian 12 defaults to Python 3.11; prepare 3.12 separately rather than assuming default python3.12-venv availability. Windows needs Python 3.12 x64 and Microsoft Visual C++ 2015–2022 x64 Redistributable.
 
-Run python install.py in the extraction directory. Dependencies install only from bundled wheels into .venv/, leaving system Python unchanged. Then python run.py --help for service parameters; `python run.py download funasr_sensevoice_small --models-dir ./runtime/models` downloads default weights. Download CLI requires explicit directory matching the service.
+Run `python install.py` elevated in the extraction directory. Dependencies install only from bundled wheels into `.venv/`. Data defaults to `%ProgramData%/OpenASR/localasr` on Windows or `/var/lib/OpenASR/localasr` on Linux, with `models/` and framework `cache/` beneath it. Linux sudo assigns data to its invoking user; `--data-owner USER` selects another owner (Windows accepts a SID). Run the service/download as that ordinary owner. `python run.py download funasr_sensevoice_small` now shares the service's default model root. Explicit `OPENLOCALASR_MODELS_DIR` remains available.
+
+Before upgrading, stop the service. `install.py --migrate-data-from OLD_ROOT` copies an old complete data root through private staging only when the new root does not exist, retaining the source. An old ZIP's `runtime/` is a suitable source when it contains `models/`. Existing destinations are retained. Verify the new instance before removing backups; deleting only the `localasr/` subtree removes models/state/caches together. `OPENASR_DATA_ROOT` or `OPENLOCALASR_DATA` explicitly relocates the defaults.
 
 Linux:
 

@@ -9,5 +9,6 @@ services:
       OPENLOCALASR_MODEL: ${OPENLOCALASR_MODEL-funasr_sensevoice_small}
       OPENLOCALASR_PUNCTUATION: ${OPENLOCALASR_PUNCTUATION:-auto}
     volumes:
-      - '${OPENLOCALASR_MODELS_DIR:-./models}:/models'
+      - '${OPENLOCALASR_MODELS_DIR:-/var/lib/OpenASR/localasr/models}:/models'
+      - '${OPENLOCALASR_CACHE_DIR:-/var/lib/OpenASR/localasr/cache}:/var/lib/OpenASR/localasr/cache'
     restart: unless-stopped

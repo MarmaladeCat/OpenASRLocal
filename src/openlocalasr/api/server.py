@@ -398,6 +398,9 @@ def create_app(manager, api_key, punctuation="auto"):
 
 
 def main():
+    from ..foundation.paths import configure_caches
+
+    configure_caches()
     parser = argparse.ArgumentParser(description="Independent local ASR service")
     parser.add_argument("--host", default=os.getenv("OPENLOCALASR_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("OPENLOCALASR_PORT", "10095")))

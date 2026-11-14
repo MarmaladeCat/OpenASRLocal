@@ -6,6 +6,8 @@ Independent inference product **0.14.0**, public API v1, English-first bilingual
 
 ## Capabilities
 
+- Unified `OpenASR/localasr` model/state/cache root for source and installed launches, shared download/service defaults, and an offline data preparation/migration command.
+
 - Model downloads/listing/loading and session-guarded switching.
 - HTTP audio inference and DashScope-compatible WS subset.
 - FunASR CPU and optional WeNet native integration.

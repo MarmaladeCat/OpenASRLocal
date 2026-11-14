@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import venv
@@ -12,6 +13,8 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=Path(__file__).resolve().parent / ".venv")
+    parser.add_argument("--data-owner", default=os.environ.get("SUDO_UID"), help="Linux user/UID or Windows SID")
+    parser.add_argument("--migrate-data-from", type=Path, help="old data root; stop LocalASR first")
     args = parser.parse_args()
     if sys.version_info[:2] != (3, 12):
         parser.error("Use Python 3.12 (build baseline: 3.12.10)")
@@ -48,6 +51,9 @@ def main():
         check=True,
     )
     subprocess.run([str(python), "-m", "pip", "check"], check=True)
+    subprocess.run([str(python), "-m", "openlocalasr.entrypoints.data",
+                    *(["--owner", args.data_owner] if args.data_owner else []),
+                    *(["--source", str(args.migrate_data_from)] if args.migrate_data_from else [])], check=True)
     print(
         "Installed. Run the environment's python -m openlocalasr or python -m openlocalasr.entrypoints.download_cli."
     )

@@ -15,13 +15,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODEL="${1:-wenetspeech_u2pp_conformer_libtorch}"
 DATASET="wenet_pretrained_models"
 FILE="${MODEL}.tar.gz"
-CACHE="$ROOT/.cache/models"
-MODELS="${OPENLOCALASR_MODELS_DIR:-$ROOT/runtime/models}"
+DATA="${OPENLOCALASR_DATA:-${OPENASR_DATA_ROOT:-/var/lib/OpenASR}/localasr}"
+CACHE="$DATA/cache/downloads"
+MODELS="${OPENLOCALASR_MODELS_DIR:-$DATA/models}"
 TARGET="$MODELS/$MODEL"
 
 if [[ "$MODEL" == funasr_* ]]; then
   export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
-  exec "${OPENLOCALASR_PYTHON:-python3}" -m openlocalasr.entrypoints.download_cli "$MODEL" --models-dir "${OPENLOCALASR_MODELS_DIR:-$ROOT/runtime/models}"
+  exec "${OPENLOCALASR_PYTHON:-python3}" -m openlocalasr.entrypoints.download_cli "$MODEL" --models-dir "$MODELS"
 fi
 
 if [ -f "$TARGET/units.txt" ] && { [ -f "$TARGET/final.zip" ] || [ -f "$TARGET/final.pt" ] || [ -f "$TARGET/final.quant.zip" ]; }; then

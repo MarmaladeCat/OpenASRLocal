@@ -5,14 +5,16 @@ import time
 from pathlib import Path
 
 from ..domain.model_registry import DEFAULT_MODEL
+from ..foundation.paths import configure_caches, models_directory
 from ..storage.model_catalog import ModelDownloads
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("name", nargs="?", default=DEFAULT_MODEL)
-    parser.add_argument("--models-dir", type=Path, required=True)
+    parser.add_argument("--models-dir", type=Path, default=models_directory())
     args = parser.parse_args()
+    configure_caches()
     manager = ModelDownloads(args.models_dir)
     job = manager.start(args.name)
     if job["state"] == "ready":

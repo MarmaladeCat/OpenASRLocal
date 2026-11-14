@@ -41,7 +41,7 @@ Windows amd64; Linux amd64/arm64 by CPU. Disk must fit extraction, venv, models,
 
 ```powershell
 py -3.12 install.py
-py -3.12 run.py download funasr_sensevoice_small --models-dir .\runtime\models
+py -3.12 run.py download funasr_sensevoice_small
 ```
 
 4. Generate a random ASCII service key and retain it privately for future startup/Portal. This sets only the current terminal, not future windows:
@@ -67,7 +67,7 @@ Prepare Python 3.12/venv, libsndfile1, ffmpeg, libgomp1 or equivalents. Baseline
 
 ```bash
 python3.12 install.py
-python3.12 run.py download funasr_sensevoice_small --models-dir ./runtime/models
+python3.12 run.py download funasr_sensevoice_small
 export OPENLOCALASR_API_KEY="$(python3.12 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python3.12 run.py --model funasr_sensevoice_small
 ```
@@ -78,7 +78,9 @@ Query curl http://127.0.0.1:10095/health separately. Retain/reuse your key; rege
 
 Real Chrome service response without a loaded model, illustrating liveness/readiness differences.
 
-install.py checks OS/CPU/Python minor/wheel hashes and installs only bundled wheels into .venv/. run.py uses that environment; default models are runtime/models within the package. **Download still requires explicit --models-dir**, matching service data. A custom install.py --directory requires calling that environment's Python directly; run.py does not discover it automatically.
+`install.py` checks OS/CPU/Python/wheel hashes and installs bundled wheels into `.venv/`. Data defaults to Windows `%ProgramData%/OpenASR/localasr` or Linux `/var/lib/OpenASR/localasr`, with `models/` and `cache/` beneath it. Run installation elevated to prepare permissions; Linux sudo assigns data to its invoking user, or select `--data-owner USER` (Windows accepts a SID). Run recognition as that ordinary owner. Source installations prepare data with their own Python: `python -m openlocalasr.entrypoints.data --owner USER`. `OPENASR_DATA_ROOT` relocates the namespace; `OPENLOCALASR_DATA` relocates this product. Explicit model/framework cache overrides remain supported. Download and service now share the default model directory; `--models-dir` is optional.
+
+Stop LocalASR before migration. `install.py --migrate-data-from OLD_DATA_ROOT` or `python -m openlocalasr.entrypoints.data --source OLD_DATA_ROOT --owner USER` copies a complete old root through private staging, retaining the source and never replacing an existing destination. An old ZIP's `runtime/` can be used when it contains `models/`. Verify models before deleting old copies. Model weights, framework caches and state can then be removed together by deleting only `localasr/`. A custom `install.py --directory` still requires calling that environment's Python directly.
 
 ### 2.4 Linux Docker bundle
 
@@ -119,7 +121,7 @@ Use launch arguments, environment, public model APIs. Launch/environment changes
 | ---------------- | --------------------------------------------------------------------------- |
 | Host             | --host / OPENLOCALASR_HOST; local 127.0.0.1, container 0.0.0.0              |
 | Port             | --port / OPENLOCALASR_PORT; 10095                                           |
-| Model root       | --models-dir / OPENLOCALASR_MODELS_DIR; ZIP runtime/models                  |
+| Model root       | --models-dir / OPENLOCALASR_MODELS_DIR; default OpenASR/localasr/models       |
 | Startup model    | --model / OPENLOCALASR_MODEL; funasr_sensevoice_small                       |
 | Business key     | OPENLOCALASR_API_KEY; fallback local-asr; deploy with explicit random ASCII |
 | Punctuation      | --punctuation / OPENLOCALASR_PUNCTUATION; auto (default), rule, off         |
@@ -239,7 +241,7 @@ Install OpenMP/sndfile/ffmpeg, check glibc. Wheels do not replace system librari
 
 ### Download requires --models-dir?
 
-Use the complete commands above. Service defaults and download-required arguments differ; environment alone cannot satisfy CLI validation.
+Current source makes `--models-dir` optional and shares service defaults. Older packages still require it; supply the actual unified model directory when using those packages.
 
 ### Download ready but service unconfigured/error?
 
