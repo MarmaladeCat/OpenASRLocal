@@ -17,6 +17,8 @@ class ModelSpec:
     repository: str = ""
     task: str = "asr"
     revision: str = "master"
+    source: str = "modelscope"
+    files: tuple = ()
 
 
 BUILTINS = [
@@ -75,6 +77,30 @@ BUILTINS = [
         "iic/punc_ct-transformer_zh-cn-common-vocab272727-pytorch",
         "punctuation",
     ),
+]
+
+BUILTINS += [
+    ModelSpec("whisper_small", "Whisper Small", "Multilingual · CPU INT8 / CUDA",
+              "faster-whisper", "Systran/faster-whisper-small",
+              revision="536b0662742c02347bc0e980a01041f333bce120", source="huggingface",
+              files=("config.json", "model.bin", "tokenizer.json", "vocabulary.txt")),
+    ModelSpec("whisper_large_v3", "Whisper Large v3", "Multilingual · CUDA recommended",
+              "faster-whisper", "Systran/faster-whisper-large-v3",
+              revision="edaa852ec7e145841d8ffdb056a99866b5f0a478", source="huggingface",
+              files=("config.json", "model.bin", "preprocessor_config.json",
+                     "tokenizer.json", "vocabulary.json")),
+    ModelSpec("zipformer_zh_en", "Streaming Zipformer Chinese/English",
+              "Native streaming · decoder hotwords", "sherpa-onnx",
+              "csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20",
+              revision="98590b7ed6443e77b714204da2757d75e1a642f4", source="huggingface",
+              files=("encoder-epoch-99-avg-1.onnx", "decoder-epoch-99-avg-1.onnx",
+                     "joiner-epoch-99-avg-1.onnx", "tokens.txt", "bpe.vocab", "bpe.model")),
+    ModelSpec("qwen3_asr_06b", "Qwen3-ASR 0.6B", "Multilingual · context keywords",
+              "qwen-asr", "Qwen/Qwen3-ASR-0.6B",
+              revision="5eb144179a02acc5e5ba31e748d22b0cf3e303b0", source="huggingface"),
+    ModelSpec("qwen3_asr_17b", "Qwen3-ASR 1.7B", "Multilingual · CUDA recommended",
+              "qwen-asr", "Qwen/Qwen3-ASR-1.7B",
+              revision="7278e1e70fe206f11671096ffdd38061171dd6e5", source="huggingface"),
 ]
 
 

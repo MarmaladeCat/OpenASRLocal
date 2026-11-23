@@ -1,31 +1,32 @@
-# OpenLocalASR local / Windows offline dependency bundle
+# OpenLocalASR native runtime package
 
 **English** | [简体中文](README.zh-CN.md)
 
-CPU service running directly on the host, without Docker. deployment.json identifies OS/architecture/version/all wheel hashes. Weights download separately. Includes service-source wheel, FunASR/SenseVoice, CPU PyTorch, dependency wheels.
+Check `deployment.json` for OS, architecture, engine extras, CPU/CUDA flavor, private-Python flag
+and wheel hashes. Verify the release SHA256SUMS. Model weights are separate.
 
-## Installation
+Bundled-Python variants run directly with `sh run.sh` on Linux or `run.cmd` on Windows.
+Wheels-only variants first require Python 3.12 and `python install.py`, which verifies wheels and
+creates `.venv/`. A custom install directory requires invoking its interpreter directly.
+Linux baseline is glibc 2.36 (Debian 12); Windows requires matching Microsoft Visual C++ runtime.
+CUDA additionally needs a compatible NVIDIA host driver; a full development Toolkit is normally
+unnecessary. CUDA preparation without a GPU is not inference acceptance.
 
-Install matching Python 3.12 (build baseline 3.12.10). Linux baseline: Debian 12 / glibc 2.36, Python 3.12 venv, libsndfile1, ffmpeg, libgomp1/OpenMP or distribution equivalents. Debian 12 defaults to Python 3.11; prepare 3.12 separately rather than assuming default python3.12-venv availability. Windows needs Python 3.12 x64 and Microsoft Visual C++ 2015–2022 x64 Redistributable.
+Set `OPENLOCALASR_API_KEY` to a private random key and `OPENLOCALASR_DATA` to a writable directory
+before launch. Defaults are `/var/lib/OpenASR/localasr` or `%ProgramData%/OpenASR/localasr`; prepare
+ownership when using these locations. `OPENLOCALASR_MODELS_DIR` optionally relocates weights.
+Open `http://127.0.0.1:10095/admin`, enter the key, prepare an engine and create a deployment.
+Omitting the runtime selects engines bundled with the service. The browser can install separate
+managed environments online or from this package's offline wheelhouse. Only included dependencies
+are available offline. Launchers set `OPENLOCALASR_WHEELHOUSE` automatically.
 
-Run `python install.py` elevated in the extraction directory. Dependencies install only from bundled wheels into `.venv/`. Data defaults to `%ProgramData%/OpenASR/localasr` on Windows or `/var/lib/OpenASR/localasr` on Linux, with `models/` and framework `cache/` beneath it. Linux sudo assigns data to its invoking user; `--data-owner USER` selects another owner (Windows accepts a SID). Run the service/download as that ordinary owner. `python run.py download funasr_sensevoice_small` now shares the service's default model root. Explicit `OPENLOCALASR_MODELS_DIR` remains available.
+Web changes persist in `service.json`; closing the browser leaves inference running. Foreground
+launch stops with Ctrl+C; use a service supervisor for unattended operation. `/health` is public;
+recognition requires a ready deployment. Qwen uses its independent adapter, with no whisper.cpp
+dependency. GPU vendors other than NVIDIA are not enabled in current packages.
 
-Before upgrading, stop the service. `install.py --migrate-data-from OLD_ROOT` copies an old complete data root through private staging only when the new root does not exist, retaining the source. An old ZIP's `runtime/` is a suitable source when it contains `models/`. Existing destinations are retained. Verify the new instance before removing backups; deleting only the `localasr/` subtree removes models/state/caches together. `OPENASR_DATA_ROOT` or `OPENLOCALASR_DATA` explicitly relocates the defaults.
-
-Linux:
-
-```bash
-export OPENLOCALASR_API_KEY='your-random-access-key'
-export OPENLOCALASR_MODELS_DIR='/your/model-directory'
-python3.12 run.py --model funasr_sensevoice_small
-```
-
-Windows PowerShell:
-
-```powershell
-$env:OPENLOCALASR_API_KEY = 'your-random-access-key'
-$env:OPENLOCALASR_MODELS_DIR = 'C:\ASRModels'
-py -3.12 run.py --model funasr_sensevoice_small
-```
-
-GET http://127.0.0.1:10095/health; recognition requires ready. Service runs foreground, Ctrl+C stops. Offline hosts may copy complete models/select via environment. Upgrade by retaining external models/configuration, extracting new package, rerunning install.py. WeNet LibTorch native runtime is not in this FunASR CPU bundle; independent build entries remain in source.
+Stop before upgrading, retain the data directory, extract a matching new release, and rebuild
+managed environments when dependencies change. Do not relocate a venv between machines. To migrate
+an old data root into a new destination, wheels-only `install.py --migrate-data-from OLD_ROOT`
+retains the source and never overwrites existing data. `--data-owner` prepares ownership when
+installation is elevated. Refer to the release documentation archive's administration/user guides.

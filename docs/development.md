@@ -16,6 +16,8 @@ Set a random OPENLOCALASR_API_KEY and product-owned OPENLOCALASR_MODELS_DIR. Win
 
 ## Implementation and checks
 
+Install optional product-owned engine environments through `scripts/install-engine.py`; see [shared service](shared-service.md). The control API does not import model frameworks. Worker settings and authentication use stdin; device binding precedes framework imports. File/realtime inference semantics are independent of HTTP/WS transport.
+
 Preserve [API](API.md) task ordering, model matching, stable finals, and error semantics. Simulated engines verify state machines; real libraries/loading/accuracy must run on targets.
 
 ```bash
@@ -36,7 +38,7 @@ python scripts/build.py --deployment docker --arch amd64
 python scripts/build.py --deployment windows --arch amd64
 ```
 
-Linux uses Python 3.12.10 / Debian 12 containers; Windows isolated native Python 3.12.10. build_native.py prepares service/offline wheels; build_image.py exports images/authored deployment notes. ZIPs contain no Python, system VC++ libraries, or weights; images contain no weights.
+Linux uses Python 3.12.10 / Debian 12 containers; Windows isolated native Python 3.12.10. Native `--engine` and `--torch-index` select runtime dependencies; `--bundle-python` adds private Python and installed engines. Omit it for wheels-only delivery. Weights remain separate. See [runtime package design](administration.md).
 
 Version 0.14.0. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/0.14.0/ flat output: ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
 
@@ -46,6 +48,6 @@ Offline installation, pip check, CPU imports, health, real HTTP/WS inference, an
 
 For a docs-only preview, create `test-results/`, then run `python scripts/release.py --docs test-results/product-docs.zip`. All authored Markdown, images, and linked attachments retain their original bytes and relative paths. Flat releases include `release.md` / `release.zh-CN.md` beside identical README copies to keep language links valid.
 
-Maintain both languages for usage/API/architecture/development/testing/[release notes](release.md). Release READMEs copy notes verbatim; docs ZIP retains images/third-party notes. No service GUI exists; captures show real HTTP state and disclose whether a model is active.
+Maintain both languages for usage/API/architecture/development/testing/[release notes](release.md). Release READMEs copy notes verbatim; docs ZIP retains images/third-party notes. Browser assets are shipped as package data; UI acceptance uses real HTTP and isolated state.
 
 Commit source, registry descriptions, checksums, constraints, download scripts, recipes. Ignore weights/downloaded third-party source/runtimes/model caches/real configuration/test and release outputs. Project licenses never replace third-party licenses. Review/push product before workspace references.

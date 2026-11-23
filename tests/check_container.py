@@ -22,21 +22,28 @@ def main():
     args = parser.parse_args()
     if args.bundle:
         with tarfile.open(args.bundle) as archive:
-            assert set(archive.getnames()) == {
+            record = json.load(archive.extractfile("OpenLocalASR/image.json"))
+            expected = {
                 "OpenLocalASR",
                 "OpenLocalASR/image.tar",
                 "OpenLocalASR/image.json",
                 "OpenLocalASR/compose.yaml",
                 "OpenLocalASR/.env.example",
                 "OpenLocalASR/README.md",
+                "OpenLocalASR/README.zh-CN.md",
                 "OpenLocalASR/LICENSE",
-            }, "unexpected source files or weights in deployment bundle"
+                "OpenLocalASR/service.example.json",
+                "OpenLocalASR/service.cuda.example.json",
+                "OpenLocalASR/openlocalasr.service",
+            }
+            if record.get("torchIndex", "cpu") != "cpu":
+                expected.add("OpenLocalASR/compose.cuda.yaml")
+            assert set(archive.getnames()) == expected, "unexpected files in deployment bundle"
             assert archive.getmember("OpenLocalASR/image.tar").size > 0
             assert (
                 archive.extractfile("OpenLocalASR/LICENSE").read()
                 == (Path(__file__).resolve().parents[1] / "LICENSE").read_bytes()
             )
-            record = json.load(archive.extractfile("OpenLocalASR/image.json"))
             actual = json.loads(docker("image", "inspect", args.image))[0]
             assert record["id"] == actual["Id"] and record["tag"] == args.image
             assert record["platform"] == actual["Os"] + "/" + actual["Architecture"]

@@ -6,7 +6,7 @@ Development/release acceptance follows this and [executable scenarios](../tests/
 
 ## Repository-local tests
 
-Protocol units: Python 3.10+. Real CPU dependencies/inference: Python 3.12. No GUI/Node/Electron; browsers may display health only.
+Protocol units: Python 3.10+. Real inference: Python 3.12. The headless service has no Node dependency; browser tests install product-owned Playwright/Chromium tools. Run `python scripts/test.py setup --suite ui`, then `python scripts/test.py run --suite ui` for login, bilingual draft retention, persistent Qwen deployment editing/deletion, error states, logout and desktop/mobile layout. These use missing offline weights, not simulated recognition success.
 
 ```bash
 python scripts/test.py list --suite core
@@ -20,14 +20,31 @@ setup creates protocol environment under .cache/functional/. Prepare real depend
 
 ## Required coverage
 
+Shared-service units additionally cover CUDA-mask mapping, replica admission, bounded queues,
+cancelled waiters, draining, real child-process cleanup, internal authentication, session hotword
+isolation and pinned artifact integrity. `tests/check_engines.py --model <catalog-id>` explicitly
+checks real CPU models in the selected Python 3.12 engine environment: it downloads public
+weights/audio into `test-results/engines`, exercises HTTP/WS and saves text/timing. Use
+`--prepare-only` online, then run inference in a network-disabled container to check offline
+resource completeness. Nonempty text is a smoke check, not an accuracy score. CUDA, multi-GPU,
+accuracy, hotword recall/false insertion and live latency require separate target/corpus acceptance.
+
 | Layer                  | Checks                                                                                                                       |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | unit/core              | Catalog/download validation, safe extraction, session locks during loading/switching, auth/HTTP/WS/punctuation/error cleanup |
-| UI                     | No independent GUI; test public management/recognition, never count absent UI as a passing UI check                          |
+| UI                     | Real browser login, language switching, persistent deployment CRUD, errors, responsive layout, logout |
 | Native/install/service | CPU dependencies/health/auth, real model download, fixed public audio with nonempty correct finals; not-ready is not success |
 | Performance            | Load time, fixed-audio RTF, first result/total time, accuracy, peak RSS; fixed threads/model hashes/punctuation              |
 
 After matching builds:
+
+For a Linux bundled Qwen ZIP, run `python tests/check_native.py --package <ZIP>` for relocated,
+read-only startup, packaged web assets, authentication and configuration restart. The container
+disables networking and hides `/usr/local`, so the image's system Python cannot satisfy imports.
+After preparing Qwen weights/public audio with `tests/check_engines.py`, add
+`--model qwen3_asr_06b --runtime-install` to verify offline managed-environment installation and real
+CPU HTTP/WS smoke recognition. Reports remain in `test-results/native-*`; these are not accuracy,
+CUDA, Windows or live-latency acceptance.
 
 ```bash
 python tests/check_container.py --image openlocalasr:test

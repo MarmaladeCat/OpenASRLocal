@@ -6,9 +6,10 @@ services:
       - '${OPENLOCALASR_BIND:-127.0.0.1}:${OPENLOCALASR_PORT:-10095}:10095'
     environment:
       OPENLOCALASR_API_KEY: ${OPENLOCALASR_API_KEY:?Set OPENLOCALASR_API_KEY in .env}
-      OPENLOCALASR_MODEL: ${OPENLOCALASR_MODEL-funasr_sensevoice_small}
+      OPENLOCALASR_MODEL: ${OPENLOCALASR_MODEL-}
       OPENLOCALASR_PUNCTUATION: ${OPENLOCALASR_PUNCTUATION:-auto}
     volumes:
+      - '${OPENLOCALASR_DATA:-/var/lib/OpenASR/localasr}:/var/lib/OpenASR/localasr'
       - '${OPENLOCALASR_MODELS_DIR:-/var/lib/OpenASR/localasr/models}:/models'
       - '${OPENLOCALASR_CACHE_DIR:-/var/lib/OpenASR/localasr/cache}:/var/lib/OpenASR/localasr/cache'
     restart: unless-stopped

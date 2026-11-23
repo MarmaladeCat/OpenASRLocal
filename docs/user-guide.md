@@ -2,261 +2,114 @@
 
 **English** | [简体中文](user-guide.zh-CN.md)
 
-Version **0.14.0**. Runs local models through HTTP/WS, without a desktop/settings webpage. Installation, models, parameters, and operations are below; see [API](API.md), [GPL v3](../LICENSE), and [third-party weights/frameworks](../third_party/README.md).
+OpenLocalASR **0.14.0** serves local ASR models over HTTP/WS and provides a browser management
+console at `/admin`. It runs on headless servers; recording clients and desktop input remain
+separate products. See [administration and packages](administration.md), [shared inference](shared-service.md)
+and [API v1](API.md).
 
-## 1. Logical architecture
+## Install and start
 
-### 1.1 Control service, models, inference
+Choose the matching OS/CPU and engine flavor. Native ZIPs with `bundled` in their variant contain
+private Python plus the selected engines; `wheels` variants require Python 3.12. Models are separate.
+Check release `SHA256SUMS` before extracting. Linux baseline is Debian 12/glibc 2.36; Windows requires
+the matching Visual C++ runtime. NVIDIA CUDA additionally requires a compatible host driver.
 
-```text
-Recording client → Portal → LocalASR auth/protocol (default 10095)
-                              ├─ model directory/download tasks
-                              ├─ active ASR inference subprocess
-                              └─ optional punctuation
-```
+### Linux
 
-No microphone capture, notes management, or system text injection. Portal normally adapts to Input/Notes/Drafts; developers may call the DashScope subset directly.
-
-Control API starts before models are ready. Weights live separately; activation creates an inference subprocess. **Reachable service, downloaded model, loaded model, and successful real recognition are four distinct states.**
-
-### 1.2 Active model per instance
-
-One active ASR model per instance; every requested model must match. Switching is service-wide, blocked during recognition/loading. Simultaneous models require separate ports/runtime directories/resource budgets.
-
-Default: funasr_sensevoice_small. Installed means weight structure exists, not runtime availability. FunASR, WeNet Python, and WeNet libtorch differ; default CPU packages mainly prepare FunASR.
-
-## 2. Installation and configuration
-
-### 2.1 Packages, space, dependencies
-
-CPU ZIP includes service/offline wheels/checksums/install.py/run.py, not Python/system libraries/models. Docker includes image/recipes/CPU runtime, not weights. Choose one deployment.
-
-Windows amd64; Linux amd64/arm64 by CPU. Disk must fit extraction, venv, models, temporary downloads. Model RAM cannot be inferred from installer size. Verify SHA256SUMS using Windows Get-FileHash -Algorithm SHA256 or Linux sha256sum.
-
-### 2.2 Windows CPU ZIP
-
-1. Install **Python 3.12 x64** and official [Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Check py -3.12 --version.
-2. Extract OpenLocalASR_0.14.0_windows_amd64_local.zip to a writable location; open PowerShell beside install.py.
-3. Install offline dependencies, then download weights online:
-
-```powershell
-py -3.12 install.py
-py -3.12 run.py download funasr_sensevoice_small
-```
-
-4. Generate a random ASCII service key and retain it privately for future startup/Portal. This sets only the current terminal, not future windows:
-
-```powershell
-$env:OPENLOCALASR_API_KEY = py -3.12 -c "import secrets; print(secrets.token_urlsafe(32))"
-py -3.12 run.py --model funasr_sensevoice_small
-```
-
-5. Keep service running; query from another PowerShell:
-
-```powershell
-Invoke-RestMethod http://127.0.0.1:10095/health
-```
-
-![LocalASR health in Windows browser](images/windows-health.png)
-
-Real Edge /health, deliberately unconfigured with no active model. This is not a desktop manager or proof of inference; actual recognition requires ready. Original capture version is disclosed in [testing](testing.md).
-
-### 2.3 Linux CPU ZIP
-
-Prepare Python 3.12/venv, libsndfile1, ffmpeg, libgomp1 or equivalents. Baseline: Debian 12/glibc 2.36; check wheel/system compatibility on older distributions. In the matching ZIP extraction:
+For a bundled Linux package, set a writable data directory and your own random API key, then start:
 
 ```bash
-python3.12 install.py
-python3.12 run.py download funasr_sensevoice_small
-export OPENLOCALASR_API_KEY="$(python3.12 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-python3.12 run.py --model funasr_sensevoice_small
+export OPENLOCALASR_DATA="$HOME/.local/share/OpenASR/localasr"
+export OPENLOCALASR_API_KEY='replace-with-your-private-random-key'
+sh run.sh
 ```
 
-Query curl http://127.0.0.1:10095/health separately. Retain/reuse your key; regenerating requires updating Portal.
+### Windows
 
-![LocalASR health in Linux browser](images/linux-health.png)
-
-Real Chrome service response without a loaded model, illustrating liveness/readiness differences.
-
-`install.py` checks OS/CPU/Python/wheel hashes and installs bundled wheels into `.venv/`. Data defaults to Windows `%ProgramData%/OpenASR/localasr` or Linux `/var/lib/OpenASR/localasr`, with `models/` and `cache/` beneath it. Run installation elevated to prepare permissions; Linux sudo assigns data to its invoking user, or select `--data-owner USER` (Windows accepts a SID). Run recognition as that ordinary owner. Source installations prepare data with their own Python: `python -m openlocalasr.entrypoints.data --owner USER`. `OPENASR_DATA_ROOT` relocates the namespace; `OPENLOCALASR_DATA` relocates this product. Explicit model/framework cache overrides remain supported. Download and service now share the default model directory; `--models-dir` is optional.
-
-Stop LocalASR before migration. `install.py --migrate-data-from OLD_DATA_ROOT` or `python -m openlocalasr.entrypoints.data --source OLD_DATA_ROOT --owner USER` copies a complete old root through private staging, retaining the source and never replacing an existing destination. An old ZIP's `runtime/` can be used when it contains `models/`. Verify models before deleting old copies. Model weights, framework caches and state can then be removed together by deleting only `localasr/`. A custom `install.py --directory` still requires calling that environment's Python directly.
-
-### 2.4 Linux Docker bundle
-
-Extract matching docker.tar.gz; enter OpenLocalASR:
-
-```bash
-docker load -i image.tar
-cp .env.example .env
-```
-
-Edit .env: at least a random OPENLOCALASR_API_KEY, host model directory, port/model. Then:
-
-```bash
-docker compose run --rm asr openlocalasr-download funasr_sensevoice_small --models-dir /models
-docker compose up -d
-docker compose ps
-docker compose logs --tail 50 asr
-```
-
-Use standalone docker-compose v2 if no plugin. Container /models mounts the .env host directory; no second Python installation. Healthy means API accessible; still require ready.
-
-### 2.5 Portal and first recognition
-
-1. Require /health ready and authenticated /v1/models active matching the intended model.
-2. Add Portal OpenLocalASR upstream: same-host noncontainer example `ws://127.0.0.1:10095/api-ws/v1/inference`, model funasr_sensevoice_small, matching service key.
-3. Save/test, select from a client, speak briefly, stop/await final.
-4. Inspect output/errors before longer recordings. Health queries do not consume recognition tasks.
-
-Remote/container Portal needs reachable addresses; container loopback is itself. Clients still use Portal HTTP(S)/ASR keys, not LocalASR keys.
-
-## 3. Configuration and operation
-
-### 3.1 Configuration without a settings page
-
-Use launch arguments, environment, public model APIs. Launch/environment changes require restart; activation applies immediately to the running instance. Runtime selection is not written back into startup configuration.
-
-| Setting          | Entry/default                                                               |
-| ---------------- | --------------------------------------------------------------------------- |
-| Host             | --host / OPENLOCALASR_HOST; local 127.0.0.1, container 0.0.0.0              |
-| Port             | --port / OPENLOCALASR_PORT; 10095                                           |
-| Model root       | --models-dir / OPENLOCALASR_MODELS_DIR; default OpenASR/localasr/models       |
-| Startup model    | --model / OPENLOCALASR_MODEL; funasr_sensevoice_small                       |
-| Business key     | OPENLOCALASR_API_KEY; fallback local-asr; deploy with explicit random ASCII |
-| Punctuation      | --punctuation / OPENLOCALASR_PUNCTUATION; auto (default), rule, off         |
-| WeNet executable | --binary, only with corresponding native runtime prepared                   |
-
-Docker OPENLOCALASR_BIND/PORT controls host publication. .env model path is host-side; container remains /models. Portal model names are IDs, not filesystem paths.
-
-### 3.2 Inspect state
-
-Public /health reports service/state. Business/model APIs need `Authorization: Bearer <Key>`; the same key permits downloading/switching.
-
-PowerShell with matching key:
+For bundled Windows, use PowerShell in the extraction directory:
 
 ```powershell
-$headers = @{ Authorization = "Bearer $env:OPENLOCALASR_API_KEY" }
-Invoke-RestMethod http://127.0.0.1:10095/v1/models -Headers $headers
+$env:OPENLOCALASR_DATA = "$env:LOCALAPPDATA\OpenASR\localasr"
+$env:OPENLOCALASR_API_KEY = 'replace-with-your-private-random-key'
+.\run.cmd
 ```
 
-Linux:
+Retain and reuse the key in future service launches and Portal. An ordinary foreground launch stops
+with Ctrl+C; use systemd or a service supervisor for unattended operation. A wheels-only package
+first needs `python3.12 install.py` / `py -3.12 install.py`. Its installer verifies wheel hashes and
+prepares a product-owned `.venv`. Source installation uses `scripts/setup.sh` and its own interpreter.
 
-```bash
-curl --fail-with-body -H "Authorization: Bearer $OPENLOCALASR_API_KEY" \
-  http://127.0.0.1:10095/v1/models
-```
+Without a data override, state is under `/var/lib/OpenASR/localasr` on Linux or
+`%ProgramData%/OpenASR/localasr` on Windows. Prepare that directory's ownership before running as
+an ordinary service user. State contains `service.json`, `models/`, `cache/`, and `runtimes/`.
+`OPENLOCALASR_MODELS_DIR` relocates weights independently. No other product's database or runtime
+is read. Do not share a writable configuration between multiple service instances.
 
-Inspect status/active/error/sessions/models; model installed/runtime/task/download shows weights/progress.
+## Configure in the browser
 
-| State        | Meaning/action                                              |
-| ------------ | ----------------------------------------------------------- |
-| unconfigured | No active model; download/activate ASR                      |
-| loading      | Inference process loading; wait, do not repeatedly switch   |
-| ready        | Runtime ready; proceed with real-audio verification         |
-| error        | Inspect error/logs, repair weights/dependencies, reactivate |
+Open `http://127.0.0.1:10095/admin`, enter the service API key, then:
 
-### 3.3 Download and activate separately
+1. Use an engine already bundled in the service, install a managed environment, or configure a
+   user-managed interpreter locally. Qwen uses its own Transformers environment.
+2. Download a model or import a complete artifact under `models/<catalog-id>`.
+3. Create a deployment: public model name, artifact, runtime, device(s), precision and capacity.
+   Missing weights can download automatically unless offline mode is enabled.
+4. Wait for `ready`, which requires loading and inference warmup. Inspect errors if preparation fails.
+5. Set a default deployment if desired. Other ready deployments remain independently selectable.
 
-For management-only startup set OPENLOCALASR_MODEL to empty before launch (Docker .env: OPENLOCALASR_MODEL=). This differs from an unset variable using default.
+Changes persist atomically and restore on restart. Updating/removing a deployment waits for active
+sessions to drain. Closing the browser leaves service and inference running. An empty installation
+starts unconfigured and downloads nothing. The UI supports English and Simplified Chinese.
 
-Example Chinese Paraformer download:
+`cpu` selects CPU; `cuda:0` or `cuda:GPU-...` selects a visible NVIDIA device. A comma-separated
+list creates independent replicas, not a model split across cards. See [device mapping and limits](shared-service.md).
+CPU availability does not mean a large model meets realtime latency. AMD/Intel GPU inference is not
+implemented; whisper.cpp is a reference, not an engine dependency.
 
-```powershell
-$body = @{ model = 'funasr_paraformer_zh' } | ConvertTo-Json
-Invoke-RestMethod http://127.0.0.1:10095/v1/models/download -Method Post `
-  -Headers $headers -ContentType 'application/json' -Body $body
-```
+## Connect Portal
 
-```bash
-curl --fail-with-body -X POST -H "Authorization: Bearer $OPENLOCALASR_API_KEY" \
-  -H 'Content-Type: application/json' -d '{"model":"funasr_paraformer_zh"}' \
-  http://127.0.0.1:10095/v1/models/download
-```
+In Portal, add LocalASR realtime or complete-recording upstream. Enter the reachable service URL,
+the same API key and a **ready deployment's public name**, not a weight path. Realtime uses
+`ws://127.0.0.1:10095/api-ws/v1/inference`; file recognition uses
+`http://127.0.0.1:10095/api/v1/services/aigc/multimodal-generation/generation`.
+Remote services use TLS and appropriate hostnames. Container loopback refers to the container itself.
 
-**202 means accepted**, not finished. Poll /v1/models progress/errors/installed, then activate after download:
+Portal queries `/v1/deployments` before recognition, so forward that authenticated HTTP route as well
+as recognition paths. It sends supported hotwords without weights and reports unsupported omissions.
+Default language is configurable per deployment; Portal's page language does not select recognition
+language. LocalASR does not return actual token billing; use audio-duration quotas.
 
-```powershell
-Invoke-RestMethod http://127.0.0.1:10095/v1/models/active -Method Put `
-  -Headers $headers -ContentType 'application/json' -Body $body
-```
+All models share the protocol, with capabilities distinguishing native streaming from offline
+segment previews. Final text never changes. File requests accept 16 kHz mono PCM16 WAV, at most
+60 seconds and 4 MB JSON. Long-file asynchronous jobs, diarization and word timestamps are not provided.
 
-```bash
-curl --fail-with-body -X PUT -H "Authorization: Bearer $OPENLOCALASR_API_KEY" \
-  -H 'Content-Type: application/json' -d '{"model":"funasr_paraformer_zh"}' \
-  http://127.0.0.1:10095/v1/models/active
-```
+## Containers, upgrades and troubleshooting
 
-Another 202 still is not ready. Await loading, update Portal's model name. For persistence after restart, update startup/OPENLOCALASR_MODEL. Download one model at a time; no switching during active recognition/loading.
+These real health-response captures illustrate unconfigured API liveness, not the administration
+page or current package acceptance. Their capture versions are recorded in [testing](testing.md).
 
-### 3.4 Model selection
+![Linux health response](images/linux-health.png)
+![Windows health response](images/windows-health.png)
 
-Default FunASR SenseVoice Small is multilingual. Try funasr_paraformer_zh/en for Chinese/English; funasr_seaco_paraformer is another FunASR model. Compare fixed short audio for language, accuracy, speed, memory.
+Docker packages contain `image.tar` and authored Compose instructions. Load the image, configure
+the private key, persistent data/model volumes and ports, then start Compose. CPU/CUDA engine flavors
+are separate; CUDA needs host device integration. Keep the config volume writable for web changes.
 
-funasr_ct_punc has task punctuation and **cannot activate as ASR**. sensevoice_small and funasr_sensevoice_small identify different runtimes, not aliases. WeNet libtorch requires additional native runtime absent from default ZIP.
+Before upgrading, stop the service and retain its data directory. Extract the new matching package;
+recreate managed environments when Python/dependencies change. Never copy a venv between OSs or
+machines. Optional data migration uses `python -m openlocalasr.entrypoints.data --source OLD_ROOT`
+with a new destination, retains the source and does not replace existing data.
 
-Model capabilities do not imply exposed service APIs. No session personal hotwords or actual token usage currently. Saved Portal hotwords/null tokens do not prove local-model adoption.
+- Connection refused: check process, bind address, published port and network route.
+- Unauthorized: use the LocalASR service key, not a Portal key/password.
+- Runtime install failure: inspect job output, network/wheelhouse completeness, disk and Python 3.12.
+- Deployment error: inspect missing weights, selected environment, device, precision and service stderr.
+- Slow recognition: compare fixed audio with appropriate CPU threads, model size and replica count;
+  measure real accuracy and latency before increasing concurrency.
+- Empty/ignored hotwords: inspect model capabilities and submitted parameters; prompt support is not
+  a guarantee of improved recall. Explicit empty arrays override deployment defaults.
 
-### 3.5 Punctuation and audio
-
-off bypasses extra service punctuation while retaining engine output; rule applies rules; auto tries available punctuation models with fallback. Download funasr_ct_punc to the same root for on-demand auto loading; it does not replace ASR, and first loading can add latency.
-
-Portal clients handle sampling/protocol. Direct WS requires 16 kHz mono little-endian PCM16: run-task, await task-started, binary audio, finish-task, await task-finished. HTTP accepts ≤60-second 16 kHz mono PCM16 WAV Base64 Data URI, not paths/MP3/arbitrary URLs/SSE. See [API examples](API.md).
-
-## 4. Advanced configuration
-
-### 4.1 Offline models/custom roots
-
-Download complete model directories online, copy under the offline model root, retaining weights/config/vocabulary/manifests. Not just model.pt, and no extra nesting of the root. installed is structural, not inference integrity: load/test fixed audio after copying.
-
-Incomplete existing same-name directories fail rather than overwrite. Inspect/back up/move them before retrying. Temporary downloads are not finished models.
-
-Experienced FunASR users may add catalog.json arrays with unique name/title/description/repository/pinned revision. Custom entries currently require runtime="funasr", task="asr" and nonbuiltin names. Match dependencies/interfaces/licenses; registration cannot make arbitrary models compatible.
-
-### 4.2 Remote, containers, multiple instances
-
-Keep loopback privately; remote deployments use explicit interfaces/HTTPS-WSS proxies. Business keys also authorize model management, so normally give them to Portal administrators, not ordinary clients.
-
-Same Docker network may use service names; cross-project networks need sharing/reachable host addresses. Changing Portal URL does not change LocalASR binding.
-
-Instances need independent ports/writable directories; avoid concurrent downloads to one target. With CT punctuation also separate OPENLOCALASR_PUNCTUATION_PORT (default 10097). CPU/RAM contention increases latency; measure real audio before allocating instances/threads. Accepted connections are not throughput guarantees.
-
-### 4.3 Stop, backup, upgrade
-
-Foreground Ctrl+C stops normally; Docker compose down in its deployment directory retains host models. End client recording before shutdown. Disconnected tasks need new connections, never resumption.
-
-Back up model root/catalog.json/startup/.env/key. Extract new ZIP, rerun install.py for the target system, point at existing models. Never copy venv across OS/CPU. Docker loads new image/updates IMAGE, retains mounts, recreates/verifies active/ready.
-
-Key/port/model changes require Portal updates. Reinstalling dependencies cannot repair a wrong profile model name.
-
-## 5. Frequently asked questions
-
-### Windows c10.dll / WinError 126?
-
-Check Python 3.12 x64, amd64 package, official VC++ x64 runtime, then detailed linking errors. Do not download arbitrary DLLs into system directories.
-
-### Linux missing libgomp.so.1/audio libraries?
-
-Install OpenMP/sndfile/ffmpeg, check glibc. Wheels do not replace system libraries; Docker/native environments differ.
-
-### Download requires --models-dir?
-
-Current source makes `--models-dir` optional and shares service defaults. Older packages still require it; supply the actual unified model directory when using those packages.
-
-### Download ready but service unconfigured/error?
-
-Download only writes weights; activate afterward. Match service/download roots, ASR task, runtime dependencies. Inspect error/logs; 202 does not authorize recording yet.
-
-### 401/400/409/502/504?
-
-401 key; 400 model/fields/audio (including possible model mismatch); 409 not ready/switch blocked; 502 inference process/connection; 504 inference timeout. Established WS failures use task events, not always HTTP status.
-
-### Results only after speaking, or slow?
-
-Models differ in streaming/segmented previews; not every FunASR model is realtime in the same way. Compare fixed-audio total/first/stable latency, CPU/RAM/concurrency. Separate cold load/warm runs.
-
-### Hotwords/punctuation/model changes have no effect?
-
-No session hotwords; punctuation cannot activate as ASR. Inspect the actual running instance, not just configuration files. Portal model must exactly match /v1/models active.
-
-Report OS/CPU/Python/model/deployment/state/sanitized logs. See [testing](testing.md) for real audio, accuracy, and package acceptance.
+`GET /health` is public liveness/default-state information. Device discovery, installed weights,
+library imports and successful real recognition are different checks. [Testing](testing.md) records
+platform-specific acceptance; no GPU execution is inferred from CPU success. Frameworks and weights
+retain their own [licenses](../third_party/README.md).

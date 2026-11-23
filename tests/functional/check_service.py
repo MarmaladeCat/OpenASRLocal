@@ -58,6 +58,7 @@ def main():
                         **os.environ,
                         "PYTHONPATH": str(ROOT / "src"),
                         "OPENLOCALASR_API_KEY": "functional-local-key",
+                        "OPENLOCALASR_DATA": str(directory / "data"),
                     },
                     stdout=log,
                     stderr=log,
@@ -78,6 +79,26 @@ def main():
                     status, catalog = request("/v1/models")
                     assert status == 200 and catalog["models"]
                     assert all(not model["installed"] for model in catalog["models"])
+                    if iteration == 0:
+                        assert request("/v1/deployments")[1] == {"deployments": []}
+                    else:
+                        assert request("/v1/config")[1]["deployments"][0]["name"] == "persisted"
+                        assert request("/v1/deployments/persisted", "DELETE")[0] == 200
+                    assert request("/v1/deployments", "POST", {
+                        "name": "test", "model": "whisper_small", "python": "arbitrary",
+                    })[0] == 400
+                    assert request("/v1/deployments", "POST", {
+                        "name": "offline", "model": "whisper_small", "offline": True,
+                    })[0] == 202
+                    for _ in range(30):
+                        deployment = request("/v1/deployments")[1]["deployments"][0]
+                        if deployment["status"] == "error":
+                            break
+                        time.sleep(0.05)
+                    assert deployment["status"] == "error"
+                    assert deployment["capabilities"]["hotwords"] == "context_prompt"
+                    assert request("/v1/deployments/offline", "DELETE")[0] == 200
+                    assert request("/v1/deployments")[1] == {"deployments": []}
                     for method, path in (
                         ("PUT", "/v1/models/active"),
                         ("POST", "/v1/models/download"),
@@ -87,6 +108,11 @@ def main():
                     assert all(
                         not model["download"] for model in request("/v1/models")[1]["models"]
                     )
+                    if iteration == 0:
+                        assert request("/v1/deployments", "POST", {
+                            "name": "persisted", "model": "whisper_small", "offline": True,
+                            "hotwords": ["OpenLocalASR"],
+                        })[0] == 202
                 except BaseException:
                     log.seek(0)
                     print(log.read(), file=sys.stderr)

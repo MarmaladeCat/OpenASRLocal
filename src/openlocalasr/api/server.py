@@ -10,17 +10,21 @@ import os
 import secrets
 import uuid
 import wave
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
 from websockets.legacy.client import connect
 
-from ..application.models import ModelManager
-from ..domain.model_registry import DEFAULT_MODEL
-from ..foundation.paths import binary_path, models_directory
+from ..application.administration import Administration
+from ..application.devices import inventory
+from ..application.environments import Environments
+from ..application.service import ServiceManager
+from ..domain.deployments import ENGINES, Deployment, session_options
+from ..foundation.paths import data_directory, models_directory
 from ..processing.punctuator import punctuate
 from ..runtimes.punctuation_runtime import funasr_punctuation
+from ..storage.settings import Settings
 
 WS_PATH = "/api-ws/v1/inference"
 HTTP_PATH = "/api/v1/services/aigc/multimodal-generation/generation"
@@ -60,7 +64,8 @@ def parameters(message):
     ):
         raise ValueError("实时接口支持 16kHz 单声道 PCM16（format=pcm）")
     # 不静默接受未实现的模型能力。
-    if set(params) - {"format", "sample_rate", "punctuation_prediction_enabled", "heartbeat"}:
+    if set(params) - {"format", "sample_rate", "punctuation_prediction_enabled", "heartbeat",
+                      "hotwords", "language"}:
         raise ValueError("此兼容接口不支持所传扩展参数，详见 API.md")
     if type(params.get("punctuation_prediction_enabled", True)) is not bool:
         raise ValueError("punctuation_prediction_enabled 必须为布尔值")
@@ -70,8 +75,11 @@ def parameters(message):
 
 
 class Recognizer:
-    def __init__(self, url, punctuation):
-        self.url = url
+    def __init__(self, url, punctuation, options=None, mode="realtime"):
+        self.url = url["url"] if isinstance(url, dict) else url
+        self.headers = url.get("headers") if isinstance(url, dict) else None
+        self.options = options or {"hotwords": [], "language": None}
+        self.mode = mode
         self.punctuation = punctuation
         self.socket = None
         self.sentence_id = 1
@@ -79,10 +87,12 @@ class Recognizer:
 
     async def open(self):
         self.socket = await connect(
-            self.url, open_timeout=5, close_timeout=1, max_size=4 * 1024 * 1024
+            self.url, open_timeout=5, close_timeout=1, max_size=4 * 1024 * 1024,
+            extra_headers=self.headers, max_queue=8
         )
         await self.socket.send(
-            json.dumps({"signal": "start", "nbest": 1, "continuous_decoding": True})
+            json.dumps({"signal": "start", "nbest": 1, "continuous_decoding": True,
+                        "options": self.options, "mode": self.mode})
         )
         response = json.loads(await asyncio.wait_for(self.socket.recv(), 10))
         if response.get("type") != "server_ready":
@@ -149,10 +159,28 @@ def model_name(body):
     return model
 
 
-def create_app(manager, api_key, punctuation="auto"):
+def create_app(manager, api_key, punctuation="auto", administration=None, environments=None):
+    def options(model, params):
+        if hasattr(manager, "options"):
+            return manager.options(model, params)
+        parsed = session_options(params)
+        if parsed["hotwords"] or parsed["language"]:
+            raise ValueError("session options require the deployment manager")
+        return parsed
+
+    @asynccontextmanager
+    async def recognition(model, punctuation_mode, selected_options, mode="realtime"):
+        async with manager.acquire(model) as upstream:
+            recognizer = Recognizer(upstream, punctuation_mode, selected_options, mode)
+            try:
+                await recognizer.open()
+                yield recognizer
+            finally:
+                await recognizer.close()
+
     @web.middleware
     async def authentication(request, handler):
-        if request.path != "/health":
+        if request.path not in {"/health", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/"}:
             if not secrets.compare_digest(
                 request.headers.get("Authorization", "").encode(), ("Bearer " + api_key).encode()
             ):
@@ -185,16 +213,77 @@ def create_app(manager, api_key, punctuation="auto"):
     async def health(request):
         return web.json_response({"service": "OpenLocalASR", "status": manager.status()["status"]})
 
+    async def devices(request):
+        return web.json_response(await inventory())
+
     async def models(request):
-        return web.json_response({**manager.status(), "models": manager.downloads.entries([])})
+        return web.json_response({**manager.status(), "models": [item for item in manager.downloads.entries([])
+                                 if item["runtime"] in ENGINES and item["task"] == "asr"]})
 
     async def activate(request):
+        if administration:
+            return web.json_response(await administration.change("default", model_name(await request.json())))
         await manager.start(model_name(await request.json()))
         return web.json_response(manager.status(), status=202)
 
     async def download(request):
         job = manager.downloads.start(model_name(await request.json()))
         return web.json_response({"download": job}, status=202)
+
+    async def deployments(request):
+        if request.method == "GET":
+            return web.json_response({"deployments": manager.describe()})
+        data = await request.json()
+        if request.method == "PUT" and (not isinstance(data, dict) or data.get("name") != request.match_info["name"]):
+            raise ValueError("deployment name must match URL")
+        if administration:
+            return web.json_response(await administration.change("save", data), status=202)
+        if isinstance(data, dict) and "python" in data:
+            raise ValueError("engine executable paths can only be set in the local config")
+        config = Deployment.parse(data)
+        await manager.deploy(config)
+        return web.json_response({"deployment": config.name, "status": "preparing"}, status=202)
+
+    async def unload(request):
+        if administration:
+            return web.json_response(await administration.change("delete", request.match_info["name"]))
+        await manager.unload(request.match_info["name"])
+        return web.json_response({"status": "unloaded"})
+
+    async def configuration(request):
+        if administration is None:
+            raise RuntimeError("persistent management requires a settings file")
+        return web.json_response(administration.settings.public())
+
+    async def runtimes(request):
+        if environments is None:
+            raise RuntimeError("runtime management is not configured")
+        if request.method == "GET":
+            return web.json_response(environments.describe())
+        body = await request.json()
+        if not isinstance(body, dict) or set(body) - {"engine", "device", "offline"} or not {"engine", "device"} <= set(body):
+            raise ValueError("expected engine and device")
+        return web.json_response(environments.start(body["engine"], body["device"], body.get("offline", False)), status=202)
+
+    async def check_runtime(request):
+        if environments is None:
+            raise RuntimeError("runtime management is not configured")
+        return web.json_response(await environments.check(request.match_info["name"]))
+
+    async def protocol(request):
+        return web.json_response({"version": "v1", "websocket": WS_PATH, "file": HTTP_PATH,
+                                  "deployments": "/v1/deployments", "sample_rate": 16000,
+                                  "encoding": "pcm_s16le", "channels": 1,
+                                  "file_max_seconds": 60, "finals_immutable": True})
+
+    async def admin_page(request):
+        assets = Path(__file__).with_name("web")
+        filename = {"/admin/app.js": "app.js", "/admin/style.css": "style.css"}.get(request.path, "index.html")
+        response = web.FileResponse(assets / filename)
+        response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
+                                 "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"})
+        return response
 
     async def websocket(request):
         client = web.WebSocketResponse(max_msg_size=1024 * 1024, heartbeat=20)
@@ -209,13 +298,13 @@ def create_app(manager, api_key, punctuation="auto"):
                 candidate = message["header"].get("task_id")
                 task_id = candidate if isinstance(candidate, str) else ""
             task_id, model, params = parameters(message)
-            async with manager.acquire(model) as upstream:
-                recognizer = Recognizer(
-                    upstream,
-                    punctuation if params.get("punctuation_prediction_enabled", True) else "off",
-                )
-                await recognizer.open()
-                await client.send_json(event(task_id, "task-started"))
+            selected_options = options(model, params)
+            async with recognition(
+                model, punctuation if params.get("punctuation_prediction_enabled", True) else "off",
+                selected_options,
+            ) as recognizer:
+                await client.send_json(event(task_id, "task-started", {
+                    "hotwords_submitted": len(selected_options["hotwords"])}))
                 ended = asyncio.Event()
 
                 async def upload():
@@ -320,7 +409,7 @@ def create_app(manager, api_key, punctuation="auto"):
         if (
             params.get("format") != "wav"
             or params.get("sample_rate", "16000") not in (16000, "16000")
-            or set(params) - {"format", "sample_rate"}
+            or set(params) - {"format", "sample_rate", "hotwords", "language"}
         ):
             raise ValueError("HTTP 接口支持 format=wav、sample_rate=16000")
         messages = source.get("messages", [])
@@ -351,11 +440,9 @@ def create_app(manager, api_key, punctuation="auto"):
                     raise ValueError("WAV 音频不完整")
         except (IndexError, KeyError, binascii.Error, wave.Error, EOFError):
             raise ValueError("无效的 WAV 音频") from None
-        async with manager.acquire(model) as upstream:
-            recognizer = Recognizer(upstream, punctuation)
+        selected_options = options(model, params)
+        async with recognition(model, punctuation, selected_options, mode="file") as recognizer:
             try:
-                await recognizer.open()
-
                 async def send():
                     for offset in range(0, len(pcm), 6400):
                         await recognizer.audio(pcm[offset : offset + 6400])
@@ -374,10 +461,16 @@ def create_app(manager, api_key, punctuation="auto"):
                 finally:
                     sender.cancel()
                     await asyncio.gather(sender, return_exceptions=True)
-                text = "".join(sentence["text"] for sentence in sentences)
+                text = ""
+                for sentence in sentences:
+                    part = sentence["text"]
+                    if text and part and text[-1].isascii() and text[-1].isalnum() and part[0].isascii() and part[0].isalnum():
+                        text += " "
+                    text += part
                 return web.json_response(
                     {
                         "request_id": str(uuid.uuid4()),
+                        "hotwords_submitted": len(selected_options["hotwords"]),
                         "output": {
                             "text": text,
                             "sentences": sentences,
@@ -389,9 +482,21 @@ def create_app(manager, api_key, punctuation="auto"):
                 await recognizer.close()
 
     app.router.add_get("/health", health)
+    for path in ("/", "/admin", "/admin/", "/admin/app.js", "/admin/style.css"):
+        app.router.add_get(path, admin_page)
+    app.router.add_get("/v1/protocol", protocol)
+    app.router.add_get("/v1/config", configuration)
+    app.router.add_get("/v1/runtimes", runtimes)
+    app.router.add_post("/v1/runtimes", runtimes)
+    app.router.add_post("/v1/runtimes/{name}/check", check_runtime)
+    app.router.add_get("/v1/devices", devices)
     app.router.add_get("/v1/models", models)
     app.router.add_put("/v1/models/active", activate)
     app.router.add_post("/v1/models/download", download)
+    app.router.add_get("/v1/deployments", deployments)
+    app.router.add_post("/v1/deployments", deployments)
+    app.router.add_put("/v1/deployments/{name}", deployments)
+    app.router.add_delete("/v1/deployments/{name}", unload)
     app.router.add_get(WS_PATH, websocket)
     app.router.add_post(HTTP_PATH, http_asr)
     return app
@@ -405,8 +510,15 @@ def main():
     parser.add_argument("--host", default=os.getenv("OPENLOCALASR_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("OPENLOCALASR_PORT", "10095")))
     parser.add_argument("--models-dir", default=str(models_directory()))
-    parser.add_argument("--model", default=os.getenv("OPENLOCALASR_MODEL", DEFAULT_MODEL))
-    parser.add_argument("--binary", default=str(binary_path()))
+    parser.add_argument("--model", default=os.getenv("OPENLOCALASR_MODEL", ""))
+    parser.add_argument("--config", default=os.getenv("OPENLOCALASR_CONFIG", str(data_directory() / "service.json")),
+                        help="JSON file with a deployments array and optional default")
+    parser.add_argument("--devices", default=os.getenv("OPENLOCALASR_DEVICES", "cpu"),
+                        help="comma-separated replica devices, e.g. cpu or cuda:0,cuda:1")
+    parser.add_argument("--compute-type", default="default")
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--auto-download", action="store_true",
+                        help="prepare missing startup model before loading")
     parser.add_argument(
         "--punctuation",
         choices=["off", "rule", "auto"],
@@ -417,17 +529,29 @@ def main():
     if not key or not key.isascii() or any(ord(char) < 32 for char in key):
         parser.error("OPENLOCALASR_API_KEY 不能为空或包含控制字符")
     os.environ["OPENLOCALASR_MODELS_DIR"] = str(Path(args.models_dir).resolve())
-    manager = ModelManager(args.models_dir, args.binary)
-    app = create_app(manager, key, args.punctuation)
+    environments = Environments(data_directory() / "runtimes", os.getenv("OPENLOCALASR_WHEELHOUSE"))
+    manager = ServiceManager(args.models_dir, environments=environments)
+    try:
+        settings = Settings(args.config)
+        if args.model and not settings.data["deployments"]:
+            settings.save({"deployments": [{"name": args.model, "model": args.model,
+                "devices": args.devices.split(","), "compute_type": args.compute_type,
+                "offline": args.offline, "auto_download": args.auto_download}]})
+        configurations = [Deployment.parse(item) for item in settings.data["deployments"]]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        parser.error(str(error))
+    administration = Administration(manager, settings)
+    app = create_app(manager, key, args.punctuation, administration, environments)
 
     async def startup(app):
-        if args.model:
-            try:
-                await manager.start(args.model)
-            except ValueError as error:
-                manager.state, manager.error = "error", str(error)
+        if configurations:
+            for config in configurations:
+                await manager.deploy(config)
+            manager.active = settings.data["default"]
 
     async def cleanup(app):
+        await administration.close()
+        await environments.close()
         await manager.close()
         await asyncio.to_thread(funasr_punctuation.close)
 

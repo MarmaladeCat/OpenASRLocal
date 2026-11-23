@@ -1,0 +1,20 @@
+[Unit]
+Description=OpenLocalASR shared inference service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=openlocalasr
+Group=openlocalasr
+EnvironmentFile=/etc/openlocalasr/service.env
+ExecStart=/opt/openlocalasr/control/bin/python -m openlocalasr --config /etc/openlocalasr/service.json
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+StateDirectory=OpenASR/localasr
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,27 @@
+services:
+  asr:
+    build:
+      context: ..
+      dockerfile: packaging/docker/Dockerfile
+      args:
+        ENGINE: qwen
+        TORCH_INDEX: cu128
+    image: ${OPENLOCALASR_IMAGE:-openlocalasr:cuda-local}
+    ports:
+      - '${OPENLOCALASR_PORT:-10095}:10095'
+    environment:
+      OPENLOCALASR_API_KEY: '${OPENLOCALASR_API_KEY:?set an API key}'
+      OPENLOCALASR_CONFIG: /config/service.json
+      OPENLOCALASR_PUNCTUATION: rule
+    volumes:
+      - '${OPENLOCALASR_CONFIG_DIR:?set a writable config directory}:/config'
+      - '${OPENLOCALASR_DATA:-/var/lib/OpenASR/localasr}:/var/lib/OpenASR/localasr'
+      - '${OPENLOCALASR_MODELS_DIR:-/var/lib/OpenASR/localasr/models}:/models'
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped

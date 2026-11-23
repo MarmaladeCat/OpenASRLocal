@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlencode, urlparse
 from urllib.request import urlopen
 
+from ..domain.deployments import capabilities
 from ..domain.model_registry import load_catalog
 
 TREE_URL = "https://modelscope.cn/api/v1/datasets/wenet/wenet_pretrained_models/oss/tree"
@@ -21,6 +22,24 @@ MAX_EXTRACTED = 8 * 1024**3
 
 def valid_weights(directory, runtime):
     root = Path(directory)
+    if runtime == "faster-whisper":
+        return all((root / name).is_file() for name in ("config.json", "model.bin", "tokenizer.json"))
+    if runtime == "sherpa-onnx":
+        return all((root / name).is_file() for name in (
+            "encoder-epoch-99-avg-1.onnx", "decoder-epoch-99-avg-1.onnx",
+            "joiner-epoch-99-avg-1.onnx", "tokens.txt", "bpe.vocab"))
+    if runtime == "qwen-asr":
+        if not all((root / name).is_file() for name in ("config.json", "preprocessor_config.json",
+                                                       "tokenizer_config.json")):
+            return False
+        index = root / "model.safetensors.index.json"
+        if index.is_file():
+            try:
+                shards = json.loads(index.read_text())["weight_map"].values()
+                return bool(shards) and all((root / s).is_file() for s in shards)
+            except (ValueError, KeyError, TypeError):
+                return False
+        return (root / "model.safetensors").is_file()
     if runtime == "funasr":
         return (root / "config.yaml").is_file() and (root / "model.pt").is_file()
     if not (root / "units.txt").is_file():
@@ -134,7 +153,8 @@ class ModelDownloads:
             if local is None and spec and valid_weights(self.root / name, spec.runtime):
                 file = next(
                     file
-                    for file in ("model.pt", "final.pt", "final.quant.zip", "final.zip")
+                    for file in ("model.pt", "final.pt", "final.quant.zip", "final.zip",
+                                 "model.bin", "config.json", "tokens.txt")
                     if (self.root / name / file).is_file()
                 )
                 local = {
@@ -152,6 +172,8 @@ class ModelDownloads:
                     "installed": local is not None,
                     "downloadable": name in catalog,
                     "download": jobs.get(name),
+                    "capabilities": capabilities(spec) if spec and spec.task == "asr" else {},
+                    "revision": spec.revision if spec else "",
                 }
             )
         return result
@@ -208,6 +230,9 @@ class ModelDownloads:
             if destination.exists():
                 raise ValueError("模型目录已存在但不完整，请移走该目录后重试")
             temporary = Path(tempfile.mkdtemp(prefix=".opennotes-download-", dir=self.root))
+            if spec.source == "huggingface":
+                self._download_huggingface(spec, temporary, destination)
+                return
             if spec.runtime == "funasr":
                 self._download_snapshot(spec, temporary, destination)
                 return
@@ -368,5 +393,79 @@ class ModelDownloads:
         )
         if destination.exists():
             raise ValueError("目标模型目录已被其他任务创建")
+        os.rename(extracted, destination)
+        self._update(spec.name, state="ready")
+
+    def _download_huggingface(self, spec, temporary, destination):
+        """Resolve a pinned commit; verify LFS SHA256 or Git blob SHA1 for every file."""
+        self._update(spec.name, state="resolving")
+        repo = quote(spec.repository, safe="/")
+        url = f"https://huggingface.co/api/models/{repo}/revision/{spec.revision}?blobs=true"
+        with self.opener(url, timeout=30) as response:
+            raw = response.read(4 * 1024**2 + 1)
+        if len(raw) > 4 * 1024**2:
+            raise ValueError("model manifest exceeds size limit")
+        metadata = json.loads(raw)
+        if metadata.get("sha") != spec.revision:
+            raise ValueError("model revision mismatch")
+        files = []
+        seen = set()
+        for item in metadata.get("siblings", []):
+            name = item["rfilename"]
+            if spec.files:
+                selected = name in spec.files
+            else:
+                selected = "/" not in name and name.endswith((".json", ".safetensors", ".txt",
+                                                               ".model", ".tiktoken"))
+            if not selected:
+                continue
+            path = PurePosixPath(name)
+            if (path.is_absolute() or ".." in path.parts or name in seen
+                    or any(c in name for c in ("\\", ":", "\0"))):
+                raise ValueError("unsafe model file")
+            seen.add(name)
+            size = item.get("size")
+            digest = item.get("lfs", {}).get("sha256") or item.get("blobId", "")
+            if type(size) is not int or size < 0 or len(digest) not in (40, 64):
+                raise ValueError("missing model file integrity metadata")
+            files.append((name, size, digest))
+        total = sum(size for _, size, _ in files)
+        if (not files or total > MAX_EXTRACTED or len(files) > 30000
+                or (spec.files and set(spec.files) != seen)):
+            raise ValueError("incomplete or oversized model manifest")
+        self._update(spec.name, state="downloading", total=total)
+        extracted = temporary / "model"
+        extracted.mkdir()
+        received = 0
+        checksums = {}
+        for name, size, expected in files:
+            target = extracted / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            digest = hashlib.sha256() if len(expected) == 64 else hashlib.sha1()
+            sha256 = hashlib.sha256()
+            if len(expected) == 40:
+                digest.update(f"blob {size}\0".encode())
+            url = f"https://huggingface.co/{repo}/resolve/{spec.revision}/{quote(name, safe='/')}"
+            length = 0
+            with self.opener(url, timeout=60) as response, target.open("xb") as output:
+                while chunk := response.read(512 * 1024):
+                    length += len(chunk)
+                    if length > size:
+                        raise ValueError("model file exceeds manifest size")
+                    digest.update(chunk)
+                    sha256.update(chunk)
+                    output.write(chunk)
+                    received += len(chunk)
+                    self._update(spec.name, received=received)
+            if length != size or digest.hexdigest() != expected:
+                raise ValueError("model file integrity mismatch")
+            checksums[name] = sha256.hexdigest()
+        if not valid_weights(extracted, spec.runtime):
+            raise ValueError("incomplete model weights")
+        (extracted / "openlocalasr-model.json").write_text(json.dumps({
+            "repository": spec.repository, "revision": spec.revision, "files": checksums,
+        }, indent=2), encoding="utf-8")
+        if destination.exists():
+            raise ValueError("model destination already exists")
         os.rename(extracted, destination)
         self._update(spec.name, state="ready")

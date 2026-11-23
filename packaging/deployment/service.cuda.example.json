@@ -1,0 +1,13 @@
+{
+  "default": "quality",
+  "deployments": [
+    {
+      "name": "quality",
+      "model": "qwen3_asr_17b",
+      "devices": ["cuda:0", "cuda:1"],
+      "compute_type": "float16",
+      "queue_size": 2,
+      "auto_download": true
+    }
+  ]
+}

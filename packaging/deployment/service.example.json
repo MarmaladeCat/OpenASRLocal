@@ -1,0 +1,22 @@
+{
+  "default": "multilingual",
+  "deployments": [
+    {
+      "name": "multilingual",
+      "model": "whisper_small",
+      "devices": ["cpu"],
+      "compute_type": "int8",
+      "threads": 4,
+      "queue_size": 2,
+      "queue_timeout": 3,
+      "auto_download": true
+    },
+    {
+      "name": "live-zh-en",
+      "model": "zipformer_zh_en",
+      "devices": ["cpu"],
+      "threads": 4,
+      "auto_download": true
+    }
+  ]
+}

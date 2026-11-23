@@ -88,6 +88,13 @@ def document_archive(target):
         name
         for name in source_files()
         if name.endswith(".md") or name.startswith(("docs/", "config/examples/"))
+        or name in {
+            "packaging/deployment/service.example.json",
+            "packaging/deployment/service.cuda.example.json",
+            "packaging/deployment/openlocalasr.service",
+            "packaging/compose.cuda.yaml",
+            "scripts/install-engine.py",
+        }
     }
     names.update(
         (
@@ -171,7 +178,7 @@ def collect(platform, arch):
                 candidates.append(
                     (
                         path,
-                        f"{name}_{version}_{platform}_{arch}_{'docker' if variant.name == 'container' else 'local-' + variant.name if platform == 'linux' and variant.name != 'local' else variant.name}{extension}",
+                        f"{name}_{version}_{platform}_{arch}_{variant.name.replace('container', 'docker', 1) if variant.name.startswith('container') else 'local-' + variant.name if platform == 'linux' and variant.name != 'local' else variant.name}{extension}",
                         variant.name,
                     )
                 )
@@ -217,7 +224,7 @@ def collect(platform, arch):
                     "platform": platform,
                     "architecture": arch,
                     "deployment": "docker"
-                    if variant == "container"
+                    if variant.startswith("container")
                     else "windows"
                     if platform == "windows"
                     else "local",

@@ -46,7 +46,8 @@ def main():
             "--no-index",
             "--find-links",
             str(root / "wheels"),
-            "openlocalasr[funasr]==" + manifest["version"],
+            *(["torch==2.9.1", "torchaudio==2.9.1"] if manifest.get("torch_index") == "cu128" else []),
+            "openlocalasr" + ("[" + manifest["engine"] + "]" if manifest["engine"] != "none" else "") + "==" + manifest["version"],
         ],
         check=True,
     )

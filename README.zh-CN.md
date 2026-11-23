@@ -6,6 +6,9 @@
 
 ## 文档导航
 
+- **共享服务**：[CPU/CUDA、多模型副本、自动下载与会话热词](docs/shared-service.zh-CN.md)。
+- **网页管理**：[无桌面管理与自包含运行环境包](docs/administration.zh-CN.md)。
+
 - **部署和使用**：[Windows / Linux 手册](docs/user-guide.zh-CN.md)，包含真实健康查询截图。
 - **服务对接**：[识别与模型 API](docs/API.zh-CN.md)。
 - **内部设计**：[架构说明](docs/architecture.zh-CN.md)。
@@ -13,7 +16,7 @@
 - **验证标准**：[测试环境与约束](docs/testing.zh-CN.md)。
 - **版本变化**：[0.14.0 版本说明](docs/release.zh-CN.md)。
 
-实际 CPU 推理和离线依赖包使用 Python 3.12；本地 ZIP 不携带 Python 和模型权重，Docker 包携带运行环境但模型仍单独准备。服务无需 Electron、Node.js 或其他产品源码。
+推理环境使用 Python 3.12；原生 ZIP 可选内置 Python 与 CPU/CUDA 引擎，也提供仅 wheels 和容器变体。模型单独准备。`/admin` 网页管理无需服务器桌面、Electron 或 Node.js。
 
 模型、框架与 WeNet 等资源遵循各自许可证，见 [第三方说明](third_party/README.zh-CN.md)。文档人工维护；模型权重、环境、运行数据与发布包均不提交 Git。
 

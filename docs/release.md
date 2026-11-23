@@ -2,25 +2,37 @@
 
 **English** | [简体中文](release.zh-CN.md)
 
-Independent inference product **0.14.0**, public API v1, English-first bilingual documentation. No desktop recording UI.
+Independent shared ASR service **0.14.0**, public protocol v1. Product versions are independent.
 
 ## Capabilities
 
-- Unified `OpenASR/localasr` model/state/cache root for source and installed launches, shared download/service defaults, and an offline data preparation/migration command.
+- Headless service with English/Chinese `/admin`, authenticated management, persistent deployments
+  and default selection, model downloads, runtime installation/checks and device/status inspection.
+- Named multi-model CPU/CUDA deployments; isolated one-session workers, multiple replicas,
+  bounded admission and draining. Updates are saved and restored on restart.
+- FunASR, faster-whisper/CTranslate2, CPU sherpa-onnx and Qwen-ASR Transformers adapters.
+  Qwen uses an independent engine; whisper.cpp is only a design reference.
+- One HTTP file and DashScope-style WS contract across engines, immutable finals and capability-aware
+  language/hotwords. Portal discovers deployment capabilities and forwards supported unweighted terms.
+- Separate model artifacts, control process and inference environments; automatic preparation,
+  local-only loading, authenticated loopback workers and explicit readiness.
 
-- Model downloads/listing/loading and session-guarded switching.
-- HTTP audio inference and DashScope-compatible WS subset.
-- FunASR CPU and optional WeNet native integration.
-- Bearer business auth/public health; Portal adapts for clients.
+## Packages
 
-## Packages and docs
+Native ZIP flavors select engine(s), CPU/cu128 and optionally private Python through `--bundle-python`.
+Bundled variants launch with `run.sh`/`run.cmd`; wheels-only variants require Python 3.12/install.py.
+Linux builds use Python 3.12.10 / Debian 12; glibc 2.36 is the baseline. Windows needs the matching
+VC++ runtime. CUDA requires a compatible host driver; container GPU deployments additionally need
+device integration. Weights remain separate. See [administration](administration.md).
 
-Linux amd64/arm64 and Windows amd64 local.zip packages contain service/offline wheels/checksums/install.py/run.py, not Python/system libraries/weights. Linux docker.tar.gz contains image.tar/Compose; weights remain separate.
+Release output is flat under `release/0.14.0/`, with packages, bilingual original documentation,
+manifest and SHA256SUMS. Retain data/configuration on upgrade and recreate managed environments
+when dependencies change. Never copy venvs between machines or operating systems.
 
-OpenLocalASR_0.14.0_docs.zip contains complete bilingual authored docs. Read README.md, docs/user-guide.md, docs/API.md. Verify manifest.json/SHA256SUMS. Dependencies/weights retain their licenses.
+## Scope
 
-## Environment and upgrades
-
-CPU ZIPs use Python 3.12. Windows needs x64 VC++; Linux matching glibc/audio/OpenMP. Default FunASR ZIP omits WeNet. Retain models/configuration, rebuild dependencies after upgrade; never copy venv across OSs.
-
-unconfigured means no active model; recognition requires ready. No session personal hotwords. Record library loading, real models, performance, package acceptance separately, without substituting another platform's results.
+Unconfigured/installed/library-import/device-discovery states do not imply inference readiness.
+CUDA and multi-GPU acceptance require target hardware. AMD/Intel GPU adapters, vLLM native Qwen
+streaming, dynamic batching and single-model sharding are not implemented. HTTP file limit remains
+60 seconds. Model-specific streaming/hotword limits and verification rules are documented in
+[shared service](shared-service.md) and [testing](testing.md).

@@ -6,6 +6,9 @@
 
 ## Documentation
 
+- **Shared service:** [CPU/CUDA, multiple models/replicas, downloads and hotwords](docs/shared-service.md).
+- **Administration:** [headless web console and self-contained runtime packages](docs/administration.md).
+
 - **Deploy/use:** [Windows / Linux guide](docs/user-guide.md), with real health-response captures.
 - **Integrate:** [recognition/model API](docs/API.md).
 - **Design:** [architecture](docs/architecture.md).
@@ -13,7 +16,7 @@
 - **Verify:** [testing requirements](docs/testing.md).
 - **Changes:** [0.14.0 release notes](docs/release.md).
 
-Real CPU inference/offline dependencies use Python 3.12. Local ZIPs include neither Python nor model weights; Docker includes runtime but models remain separate. No Electron/Node/other-product sources are needed.
+Inference environments use Python 3.12. Native ZIPs optionally include private Python and selected CPU/CUDA engines; wheels-only and container variants are also available. Models remain separate. The `/admin` browser console needs no desktop, Electron or Node on the server.
 
 Models/frameworks/WeNet retain their own licenses; see [third-party notes](third_party/README.md). English/Chinese docs are authored manually. Weights, environments, runtime data, and release packages never enter Git.
 

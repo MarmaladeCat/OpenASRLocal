@@ -54,7 +54,7 @@ Binary little-endian PCM16, 16000 Hz, mono. Recommended chunks: 200 ms / 6400 by
 }
 ```
 
-Replace intermediate results for the same sentence_id; only sentence_end=true finalizes. Times are milliseconds relative to task audio. This subset supplies sentence-level timing and empty words arrays. Offline FunASR/SenseVoice uses VAD/periodic re-recognition previews; streaming WeNet uses its own decoding.
+Replace intermediate results for the same sentence_id; only sentence_end=true finalizes. Times are milliseconds relative to task audio. This subset supplies approximate sentence-level timing and empty words arrays. Offline adapters use segmented previews; sherpa-onnx uses its incremental decoder. Published finals are immutable.
 
 ### 3. Finish
 
@@ -67,7 +67,7 @@ Replace intermediate results for the same sentence_id; only sentence_end=true fi
 
 Await final result-generated/task-finished before closing. Failure uses task-failed with header.error_code/error_message, never fabricated success.
 
-Supported parameters: format, sample_rate, punctuation_prediction_enabled. heartbeat may be supplied; WS ping/pong maintains connections. Other cloud parameters, including semantic segmentation, hotword-table IDs, emotion, and speaker diarization, are unimplemented and return parameter errors.
+Supported parameters: format, sample_rate, punctuation_prediction_enabled, optional hotwords (string array) and language (engine-specific string). See [capabilities and limits](shared-service.md); unsupported options fail. task-started includes payload.hotwords_submitted, the deduplicated count passed to the engine. heartbeat may be supplied; WS ping/pong maintains connections. Other cloud parameters, including semantic segmentation, hotword-table IDs, emotion, and speaker diarization, are unimplemented and return parameter errors.
 
 ## HTTP WAV transcription
 
@@ -97,9 +97,25 @@ Supports 16 kHz mono PCM16 WAV Data URI, ≤60 seconds, body ≤4 MB. No public 
 
 ## Management
 
+HTTP recognition also accepts parameters.hotwords and parameters.language and returns hotwords_submitted. Offline file inference avoids preview re-decodes; native streaming adapters consume and finish files internally.
+
+- GET /v1/deployments: per-deployment states, configs, capabilities and replica capacity.
+- POST /v1/deployments: a deployment object → asynchronous preparation (202), e.g. `{"name":"live","model":"zipformer_zh_en","devices":["cpu"],"auto_download":true}`.
+- DELETE /v1/deployments/{name}: drain existing sessions, then unload; completes after draining.
+- GET /v1/devices: CPU/NVIDIA inventory and CUDA visibility, not inference verification.
+
 - GET /v1/models: active/status/error/sessions, catalog/download progress.
 - POST /v1/models/download: `{"model":"model-name"}` → 202.
-- PUT /v1/models/active: `{"model":"installed-model-name"}` → asynchronous 202, or 409 during sessions.
+- PUT /v1/models/active: `{"model":"deployment-name"}` → 200, persist the default choice. All other deployments continue serving.
 - No configured model: unconfigured. Missing/failed requested model: error. Inspect loading/ready explicitly. Download requires separate activation; 202 is not readiness.
 
 HTTP errors use JSON code/message: parameters 400, authentication 401, not-ready/model-conflict 409. Management bodies must be objects with nonempty string model; arrays/null/wrong types give 400 INVALID_PARAMETER without downloading/switching. HTTP audio/WS controls validate nested types too; WS errors use task-failed / INVALID_PARAMETER.
+
+`POST /v1/deployments` creates or replaces; `PUT /v1/deployments/{name}` requires a matching body name.
+Updates drain existing sessions before replacement. Deletes also remove desired state. Config is
+persisted before applying changes, and restored on restart. `GET /v1/config` omits executable paths.
+Deployments can name a managed `runtime`, and set default `hotwords`/`language`; request options override
+defaults, including an explicit empty hotword array. Executable `python` paths are local-file-only.
+`GET /v1/protocol` describes common wire paths and limits. All models use these same endpoints.
+`/admin` and its static assets are public; API access still needs Bearer auth. For runtime installation
+and checks (`/v1/runtimes`), see [administration](administration.md).

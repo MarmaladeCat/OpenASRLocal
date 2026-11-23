@@ -12,15 +12,15 @@ Weights live in a separate writable directory. Neither runtimes nor weights belo
 
 ## Models and sessions
 
-Management reports available/installed/active state. Switching is service-wide and rejected during active sessions. Request model must match active model; names are not implicit download requests.
+Named deployments bind an artifact, engine environment, precision and replica devices. Requests select a ready deployment by name independently of default selection. Downloads run during preparation, never recognition startup. Browser changes persist atomically before applying; startup restores desired state. See [shared service](shared-service.md).
 
 WS: run-task → task-started → PCM → finish-task → stable results → task-finished. HTTP reuses engine/model constraints. Adapters map preview/final semantics, then Portal converts to client v1 ledger; do not mix protocol names across layers.
 
 ## Runtimes and isolation
 
-FunASR CPU packages supply pinned/verified wheels. Windows still needs VC++ runtime; Linux audio/OpenMP libraries. WeNet native builds are a separate explicit toolchain with pinned commits/LibTorch, never another product's interpreter as fallback.
+Packages optionally bundle private Python and selected CPU/CUDA engines, or install offline wheels into a user-provided Python. Managed engine environments are product-owned; local config can select external interpreters. Qwen and other adapters do not depend on whisper.cpp. See [administration](administration.md).
 
-Business uses Bearer keys; health is public. This service owns model/download caches. Current sessions lack personal hotword injection; never modify global vocabularies to simulate private per-key hotwords.
+Business uses Bearer keys; health and browser assets are public. Workers use authenticated ephemeral loopback endpoints with private settings over stdin. Each replica has one slot, bounded admission and isolated session options/cache. Disconnect cleanup retains the slot until native inference ends; draining preserves existing leases. CUDA visibility precedes framework imports. Session hotwords use decoder bias or context prompts according to capabilities; unsupported direct options fail. Portal queries public capabilities and forwards supported terms.
 
 ## Verification boundaries
 

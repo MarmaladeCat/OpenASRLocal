@@ -5,7 +5,22 @@
     "src",
     "tests"
   ],
+  "prepareUI": [["node", "tests/setup_browser.cjs"]],
   "cases": [
+    {
+      "id": "web-administration",
+      "suite": "ui",
+      "title": "浏览器管理、双语、持久化与移动布局",
+      "expected": "真实浏览器验证鉴权、语言切换保留草稿、Qwen 离线部署保存、错误展示、删除和退出；不代表模型推理验收。",
+      "command": ["node", "tests/check_admin.cjs", "{python}"]
+    },
+    {
+      "id": "shared-service",
+      "suite": "core",
+      "title": "部署副本、设备映射、会话隔离与制品校验",
+      "expected": "无 GPU 下验证 CPU/CUDA 映射、准入/取消/排空、真实子进程认证与回收、模拟推理会话隔离、固定制品校验；不代表真实模型或 CUDA 验收。",
+      "command": ["{python}", "-m", "unittest", "-v", "test_deployments", "test_huggingface"]
+    },
     {
       "id": "service-startup",
       "suite": "core",

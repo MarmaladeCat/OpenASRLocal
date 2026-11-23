@@ -2,12 +2,14 @@
 
 [English](testing.md) | **简体中文**
 
+共享服务新增 CUDA 掩码映射、副本准入、有界等待、排队取消、排空、真实子进程回收、内部认证、会话热词隔离及制品校验测试。在选定的 Python 3.12 引擎环境执行 `tests/check_engines.py --model <目录ID>`，会下载公开模型/音频到 `test-results/engines`，验证 HTTP/WS 并保存文本和耗时。可先联网 `--prepare-only`，再在禁网容器验证离线资源闭包。非空输出只是烟雾测试，不是准确率评分；CUDA、多卡、热词召回/误插入和真实实时延迟需目标机器及语料单独验收。
+
 本文件是本产品开发与发布的验收约束；测试清单见 [可执行场景](../tests/functional/manifest.json)。
 必须能在只克隆本仓库的环境运行，不依赖父仓库或其他产品的源码/解释器。
 
 ## 本仓库内启动测试
 
-协议单元测试 Python 3.10+；实际 CPU 依赖包和模型推理使用 Python 3.12。服务没有 GUI，不需要 Node/Electron；浏览器仅可用于查看健康响应。
+协议单元测试 Python 3.10+，真实推理使用 Python 3.12。无桌面服务不依赖 Node；浏览器测试安装产品自己的 Playwright/Chromium。执行 `python scripts/test.py setup --suite ui` 和 `python scripts/test.py run --suite ui`，覆盖登录、双语草稿保留、Qwen 部署持久化/删除、错误、退出及桌面/移动布局。使用缺失的离线权重，不模拟识别成功。
 
 ```bash
 python scripts/test.py list --suite core
@@ -26,11 +28,17 @@ python scripts/test.py run --suite core
 | 层次               | 必测内容                                                                                             |
 | ------------------ | ---------------------------------------------------------------------------------------------------- |
 | unit / core        | 模型目录/下载清单校验、安全解包、加载切换的会话锁、认证、HTTP/WS、标点与错误清理                     |
-| UI                 | 无独立图形 UI；管理与识别通过公开接口测试，不把缺少 UI 记为通过一项 UI 测试                          |
+| UI                 | 真实浏览器登录、语言切换、部署持久化增删改、错误、响应式布局与退出 |
 | 原生 / 安装 / 服务 | CPU 容器依赖/健康/认证；下载真实模型，以公开固定音频验证非空且正确的定稿；模型未就绪不能算识别通过   |
 | 性能               | 模型加载时间、固定音频 RTF、首个结果/总耗时、识别准确率、峰值 RSS；固定 CPU 线程、模型哈希和标点模式 |
 
 包级检查入口示例（须先构建匹配平台的候选包）：
+
+Linux 内置 Qwen ZIP 可执行 `python tests/check_native.py --package <ZIP>`，验证移动路径后的只读启动、
+包内网页、鉴权与配置重启恢复。容器禁网并隐藏 `/usr/local`，不能借用镜像系统 Python。
+通过 `tests/check_engines.py` 准备 Qwen 权重/公开音频后，追加 `--model qwen3_asr_06b --runtime-install`
+检查离线受管环境安装和真实 CPU HTTP/WS 识别。结果在 `test-results/native-*`，不代表准确率、
+CUDA、Windows 或真实实时延迟验收。
 
 ```bash
 python tests/check_container.py --image openlocalasr:test

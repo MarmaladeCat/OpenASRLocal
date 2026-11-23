@@ -19,7 +19,7 @@ docker compose ps
 docker compose logs -f asr
 ```
 
-Without the plugin, use docker-compose. First download needs network; offline users set OPENLOCALASR_MODELS_DIR to prepared weights and skip download. Container path remains /models; host data survives recreation. Default image lacks WeNet native libtorch; use the dedicated product WeNet image if needed.
+Without the plugin, use docker-compose. First download needs network; offline users set OPENLOCALASR_MODELS_DIR to prepared weights and skip download. Container path remains /models; host data survives recreation. Open `/admin` to create ready deployments and manage environments. `OPENLOCALASR_DATA` persists configuration and managed runtimes across recreation.
 
 Empty OPENLOCALASR_MODEL starts management/API only; download/load through model APIs later. Optional punctuation:
 
@@ -29,10 +29,17 @@ docker compose run --rm asr openlocalasr-download funasr_ct_punc --models-dir /m
 
 ## Connections and health
 
+Optional engine bundles record their engines/torchIndex in image.json. CUDA bundles include
+compose.cuda.yaml: select it explicitly, set OPENLOCALASR_CONFIG_DIR to a writable directory containing service.json,
+set the API key/model directory, and install NVIDIA Container Toolkit on the host. Adjust
+service.cuda.example.json to the visible GPUs/model size; omit python paths to use the image's
+interpreter. CPU multi-model configs can use service.example.json when the matching engines
+are installed. The default FunASR image does not contain every optional adapter.
+
 - Publishes host 127.0.0.1:10095 by default; set OPENLOCALASR_BIND=0.0.0.0 for external deployment.
 - GET /health is public. Docker healthy means API accessible, not recognition ready; require status=ready.
 - GET /v1/models uses `Authorization: Bearer <OPENLOCALASR_API_KEY>` to inspect catalog/loading.
-- Portal openlocalasr upstream: `ws://<service-host>:10095/api-ws/v1/inference`, matching .env key, funasr_sensevoice_small or actual active model ID.
+- Portal openlocalasr upstream: `ws://<service-host>:10095/api-ws/v1/inference`, matching .env key and a ready deployment's public name. Forward authenticated `/v1/deployments` for capability discovery too.
 - Within Portal's container, 127.0.0.1 means Portal itself. Use reachable LocalASR container/host addresses and matching published binding.
 
 ## Upgrade and stop

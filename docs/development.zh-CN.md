@@ -16,6 +16,8 @@ bash scripts/run.sh --model funasr_sensevoice_small
 
 ## 实现和验证
 
+可选引擎通过 `scripts/install-engine.py` 安装到产品自己的独立环境，参见 [共享服务](shared-service.zh-CN.md)。控制 API 不导入推理框架，工作进程配置及认证通过 stdin 传递，导入框架前完成设备绑定。文件/实时推理语义独立于 HTTP/WS 传输。
+
 改动引擎时保持 [API](API.zh-CN.md) 的任务顺序、模型匹配、稳定定稿和错误语义。模拟引擎可验证状态机；实际动态库、模型加载与准确率必须在目标环境运行。
 
 ```bash
@@ -36,7 +38,7 @@ python scripts/build.py --deployment docker --arch amd64
 python scripts/build.py --deployment windows --arch amd64
 ```
 
-Linux 使用 Python 3.12.10 / Debian 12 容器，Windows 使用隔离原生 Python 3.12.10。`build_native.py` 准备服务与离线 wheels，`build_image.py` 导出镜像和手写部署说明。ZIP 不携带 Python、系统 VC++ 运行库或模型权重；Docker 镜像不包含权重。
+Linux 使用 Python 3.12.10 / Debian 12 容器，Windows 使用隔离原生 Python 3.12.10。原生 `--engine`、`--torch-index` 选择推理依赖，`--bundle-python` 加入私有 Python 和已安装引擎；省略则仅交付 wheels。模型权重独立准备。详见 [运行环境包](administration.zh-CN.md)。
 
 版本为 0.14.0。候选在 `.cache/build/artifacts/<系统>/<架构>/<变体>/`，最终 `release/0.14.0/` 平铺 ZIP、镜像部署包、文档 ZIP、中英文 README、manifest.json 和 SHA256SUMS；禁止以 dist/ 为产品输出。发布器核验平台、版本、唯一候选与哈希，同源的其他平台产物才可合并。
 
@@ -46,6 +48,6 @@ Linux 使用 Python 3.12.10 / Debian 12 容器，Windows 使用隔离原生 Pyth
 
 单独预览文档时，先创建 `test-results/`，再运行 `python scripts/release.py --docs test-results/product-docs.zip`。全部人工 Markdown、图片和链接附件保留原始字节与相对目录。平铺发行目录在相同内容的 README 副本旁保留 `release.md` / `release.zh-CN.md`，确保语言链接有效。
 
-维护使用手册、API、架构、开发发布、测试约束和 [版本说明](release.zh-CN.md)。发行 README 原样复制版本说明，文档 ZIP 保留图片和第三方说明。服务没有 GUI，手册图展示实际 HTTP 状态，明确是否激活真实模型。
+维护使用手册、API、架构、开发发布、测试约束和 [版本说明](release.zh-CN.md)。发行 README 原样复制版本说明，文档 ZIP 保留图片和第三方说明。浏览器资源作为包数据发布，UI 验收使用真实 HTTP 与隔离状态。
 
 源码、模型注册描述、校验值、依赖约束、下载脚本和构建配方应提交；权重、第三方下载源码、运行时、模型缓存、真实配置与测试/发布产物忽略。第三方许可证不能被项目许可替代。审核后先推送本产品提交，再更新外层子模块引用。

@@ -2,25 +2,31 @@
 
 [English](release.md) | **简体中文**
 
-源码与安装启动统一使用 `OpenASR/localasr` 保存模型、状态及缓存；下载与服务共享默认目录，并提供离线目录准备和迁移命令。
+独立共享 ASR 服务 **0.14.0**，公开协议 v1，各产品版本独立。
 
-独立本地推理产品版本 **0.14.0**，公开 API v1。全部文档提供英文默认入口及中文链接。没有桌面录音界面。
+## 能力
 
-## 本版能力
+- 无桌面后台服务，中英文 `/admin` 管理页；鉴权管理、部署/默认选择持久化、模型下载、
+  运行环境安装/检查、设备与状态查询。
+- CPU/CUDA 具名多模型部署、独立单会话工作进程、多副本、有界准入与排空，修改保存并在重启恢复。
+- FunASR、faster-whisper/CTranslate2、CPU sherpa-onnx、Qwen-ASR Transformers 适配器。
+  Qwen 使用独立引擎；whisper.cpp 仅为设计参考。
+- 所有引擎共用 HTTP 文件与 DashScope 风格 WS 协议，定稿不可变，按能力处理语言/热词。
+  Portal 查询部署能力并透传支持的无权重词条。
+- 模型制品、控制进程和推理环境独立，支持自动准备、本地加载、鉴权回环工作进程与明确就绪状态。
 
-- 模型下载、列表、加载与受活动会话约束的切换。
-- HTTP 音频推理和 DashScope 兼容 WebSocket 子集。
-- FunASR CPU 推理与可选 WeNet 原生运行时集成。
-- Bearer 业务认证与公开健康状态，可通过 Portal 接入客户端。
+## 发布包
 
-## 包型与文档
+原生 ZIP 可选择引擎组合、CPU/cu128，并通过 `--bundle-python` 内置 Python。
+内置变体使用 `run.sh`/`run.cmd`，仅 wheels 变体需要 Python 3.12 与 install.py。
+Linux 基于 Python 3.12.10 / Debian 12，glibc 2.36 为基线；Windows 需要匹配的 VC++ 运行库。
+CUDA 需要兼容宿主驱动，GPU 容器还需设备接入。模型权重单独准备，详见 [网页管理](administration.zh-CN.md)。
 
-Linux amd64/arm64、Windows amd64 的 `*_local.zip` 提供服务、离线 wheels、校验清单、install.py 与 run.py，不含 Python、系统动态库或模型权重。Linux `*_docker.tar.gz` 含 image.tar 和 Compose 配方，模型仍单独下载。
+发行目录 `release/0.14.0/` 平铺软件包、中英文原始文档、清单与 SHA256SUMS。
+升级保留数据/配置，依赖改变时重建受管环境，不跨机器/系统复制 venv。
 
-完整人工文档为 `OpenLocalASR_0.14.0_docs.zip`，解压后阅读 README.md、docs/user-guide.md 和 docs/API.md 并切换中文。核对 manifest.json、SHA256SUMS；依赖与权重另遵守各自许可。
+## 范围
 
-## 环境与升级
-
-CPU ZIP 使用 Python 3.12；Windows 需要 x64 VC++ 运行库，Linux 依赖匹配的 glibc、音频和 OpenMP 库。WeNet 不包含在默认 FunASR ZIP 中。保留模型目录与本地配置，升级后重新建立依赖环境，不跨系统复制 venv。
-
-健康为 unconfigured 只表示未激活模型；ready 才能识别。当前不提供会话级个人热词。动态库加载、真实模型、性能和安装包验收需要分别记录，不能用其他平台结果代替。
+未配置、权重已安装、库导入、设备发现都不等于推理就绪。CUDA 与多 GPU 需要目标硬件验收。
+尚未实现 AMD/Intel GPU 适配、Qwen vLLM 原生流式、动态合批或单模型跨卡切分。
+HTTP 文件限制仍为 60 秒。模型能力和验收规则见 [共享服务](shared-service.zh-CN.md) 与 [测试要求](testing.zh-CN.md)。

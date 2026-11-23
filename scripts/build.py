@@ -15,6 +15,9 @@ def main():
     parser.add_argument("--deployment", choices=("local", "docker", "windows"), required=True)
     parser.add_argument("--arch", choices=("amd64", "arm64"), default="amd64")
     parser.add_argument("--build-network")
+    parser.add_argument("--engine", default="funasr", help="Engine extras, comma-separated; none for control-only")
+    parser.add_argument("--bundle-python", action="store_true", help="Include a private Python and installed engine in native ZIP")
+    parser.add_argument("--torch-index", choices=("cpu", "cu128"), default="cpu")
     args = parser.parse_args()
     target = "windows" if args.deployment == "windows" else "linux"
     before = prepare_candidates(target, args.arch)
@@ -26,6 +29,11 @@ def main():
     ]
     if args.deployment != "docker":
         command += ["--platform", target]
+        command += ["--engine", args.engine, "--torch-index", args.torch_index]
+        if args.bundle_python:
+            command += ["--bundle-python"]
+    else:
+        command += ["--engine", args.engine, "--torch-index", args.torch_index]
     if args.build_network:
         command += ["--build-network", args.build_network]
     subprocess.run(command, cwd=ROOT, check=True)

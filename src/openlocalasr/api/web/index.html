@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenLocalASR</title><link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/app.js"></script></head>
+<body>
+<header><div><strong>OpenLocalASR</strong><span data-i="subtitle">Shared inference service</span></div>
+<div class="actions"><select id="locale" aria-label="Language"><option value="en">English</option><option value="zh">简体中文</option></select>
+<button id="refresh" data-i="refresh" hidden>Refresh</button><button id="logout" data-i="logout" hidden>Disconnect</button></div></header>
+<main>
+<p id="notice" role="status" aria-live="polite"></p>
+<section id="login"><h1 data-i="connect">Connect to your service</h1><p data-i="keyHelp">Use the service API key configured on the server. It stays in this page's memory.</p>
+<form id="loginForm"><label><span data-i="key">API key</span><input id="key" type="password" required autocomplete="off"></label><button class="primary" data-i="connect">Connect to your service</button></form></section>
+<div id="workspace" hidden>
+<section><div class="heading"><h1 data-i="overview">Service overview</h1><span id="status" class="badge"></span></div><p data-i="headless">The service keeps running when this browser is closed. GPU discovery is not an inference test.</p><pre id="devices"></pre></section>
+<section><h2 data-i="deployments">Deployments</h2><p data-i="persist">Changes are saved on the server and restored at startup. Updating a deployment drains its current sessions first.</p><div id="deploymentList" class="grid"></div>
+<details id="editor"><summary data-i="editDeployment">Create / edit deployment</summary>
+<form id="deploymentForm" class="grid form">
+<label><span data-i="name">Public model name</span><input id="name" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,99}"></label>
+<label><span data-i="model">Model artifact</span><select id="model" required></select></label>
+<label><span data-i="runtime">Inference environment</span><select id="runtime"><option value="">Service interpreter / local configuration</option></select></label>
+<label><span data-i="replicas">Replica devices (comma-separated)</span><input id="replicas" value="cpu" placeholder="cpu / cuda:0,cuda:1" required></label>
+<label><span data-i="precision">Precision</span><select id="precision"><option>default</option><option>float32</option><option>float16</option><option>bfloat16</option><option>int8</option><option>int8_float16</option><option>int8_float32</option></select></label>
+<label><span data-i="threads">CPU threads per replica</span><input id="threads" type="number" min="1" max="256" value="4" required></label>
+<label><span data-i="queue">Queue capacity</span><input id="queue" type="number" min="0" max="1024" value="0" required></label>
+<label><span data-i="queueTime">Queue timeout (seconds)</span><input id="queueTime" type="number" min="1" max="5" value="3" required></label>
+<label><span data-i="loadTime">Load timeout (seconds)</span><input id="loadTime" type="number" min="1" max="3600" value="300" required></label>
+<label><span data-i="language">Default recognition language (optional)</span><input id="language" placeholder="Chinese / en"></label>
+<label class="wide"><span data-i="hotwords">Default hotwords (one per line; supported models only)</span><textarea id="hotwords" rows="3"></textarea></label>
+<label class="check"><input id="autoDownload" type="checkbox" checked><span data-i="autoDownload">Download missing model automatically</span></label>
+<label class="check"><input id="offline" type="checkbox"><span data-i="offline">Offline: use local weights only</span></label>
+<div class="actions wide"><button class="primary" data-i="save">Save and prepare</button><button id="clear" type="button" data-i="clear">New deployment</button></div>
+</form></details></section>
+<section><h2 data-i="models">Model catalog</h2><p data-i="modelHelp">Download weights here or let a deployment prepare them. For offline import, place the complete artifact in the configured models directory under its catalog ID.</p><div id="modelList" class="grid"></div></section>
+<section><h2 data-i="environments">Inference environments</h2><p data-i="environmentHelp">Install a product-owned environment or select an existing one. CUDA packages can be prepared without a GPU; device availability and real inference are separate checks. User-managed interpreter paths are set in the local configuration.</p>
+<form id="runtimeForm" class="actions"><label><span data-i="engine">Engine</span><select id="engine"><option>funasr</option><option>whisper</option><option>sherpa</option><option>qwen</option></select></label><label><span data-i="device">Backend</span><select id="device"><option>cpu</option><option>cuda</option></select></label><button data-i="install">Install environment</button></form>
+<label class="check"><input id="runtimeOffline" type="checkbox"><span data-i="runtimeOffline">Install only from this release's offline wheels</span></label>
+<div id="runtimeList" class="grid"></div><div id="jobs"></div></section>
+<section><h2 data-i="integration">Portal connection</h2><p data-i="portalHelp">Choose LocalASR realtime or file in Portal. Use this service address, its API key and a ready deployment's public model name. All engines share the same v1 protocol.</p><code id="endpoint"></code></section>
+</div></main><footer>OpenLocalASR · 0.14.0 · HTTP / WebSocket v1</footer>
+</body></html>
