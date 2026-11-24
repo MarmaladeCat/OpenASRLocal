@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
+from websockets.exceptions import ConnectionClosed
 from websockets.legacy.client import connect
 
 from ..application.administration import Administration
@@ -25,6 +26,7 @@ from ..foundation.paths import data_directory, models_directory
 from ..processing.punctuator import punctuate
 from ..runtimes.punctuation_runtime import funasr_punctuation
 from ..storage.settings import Settings
+from .settings import settings as settings_page
 
 WS_PATH = "/api-ws/v1/inference"
 HTTP_PATH = "/api/v1/services/aigc/multimodal-generation/generation"
@@ -88,11 +90,12 @@ class Recognizer:
     async def open(self):
         self.socket = await connect(
             self.url, open_timeout=5, close_timeout=1, max_size=4 * 1024 * 1024,
-            extra_headers=self.headers, max_queue=8
+            extra_headers=self.headers, max_queue=8, ping_interval=None
         )
         await self.socket.send(
             json.dumps({"signal": "start", "nbest": 1, "continuous_decoding": True,
-                        "options": self.options, "mode": self.mode})
+                        "options": self.options, "mode": self.mode,
+                        **({"openlocalasr_mode": "utterance"} if self.mode == "file" else {})})
         )
         response = json.loads(await asyncio.wait_for(self.socket.recv(), 10))
         if response.get("type") != "server_ready":
@@ -147,7 +150,8 @@ class Recognizer:
 
     async def close(self):
         if self.socket:
-            await self.socket.close()
+            with suppress(ConnectionClosed, ConnectionError):
+                await self.socket.close()
 
 
 def model_name(body):
@@ -157,6 +161,19 @@ def model_name(body):
     if not isinstance(model, str) or not model.strip():
         raise ValueError("model 必须为非空字符串")
     return model
+
+
+def transcript(sentences):
+    parts = []
+    for sentence in sentences:
+        text = sentence["text"]
+        if not text:
+            continue
+        if parts and parts[-1][-1].isascii() and not parts[-1][-1].isspace():
+            if text[0].isascii() and text[0].isalnum():
+                parts.append(" ")
+        parts.append(text)
+    return "".join(parts)
 
 
 def create_app(manager, api_key, punctuation="auto", administration=None, environments=None):
@@ -180,7 +197,7 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
 
     @web.middleware
     async def authentication(request, handler):
-        if request.path not in {"/health", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/"}:
+        if request.path not in {"/health", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/"}:
             if not secrets.compare_digest(
                 request.headers.get("Authorization", "").encode(), ("Bearer " + api_key).encode()
             ):
@@ -217,7 +234,8 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
         return web.json_response(await inventory())
 
     async def models(request):
-        return web.json_response({**manager.status(), "models": [item for item in manager.downloads.entries([])
+        return web.json_response({**manager.status(), "servingMode": "shared" if administration and administration.shared else "single",
+                                 "models": [item for item in manager.downloads.entries([])
                                  if item["runtime"] in ENGINES and item["task"] == "asr"]})
 
     async def activate(request):
@@ -349,7 +367,7 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
 
                 async def deadline():
                     await ended.wait()
-                    await asyncio.sleep(60)
+                    await asyncio.sleep(manager.timeout(model) if hasattr(manager, "timeout") else 60)
                     raise RuntimeError("等待最终识别结果超时")
 
                 sender = asyncio.create_task(upload())
@@ -452,7 +470,8 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
                 sentences = []
                 try:
                     while True:
-                        sentence, last = await asyncio.wait_for(recognizer.receive(), 60)
+                        sentence, last = await asyncio.wait_for(
+                            recognizer.receive(), manager.timeout(model) if hasattr(manager, "timeout") else 60)
                         if sentence and sentence["sentence_end"]:
                             sentences.append(sentence)
                         if last:
@@ -461,12 +480,7 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
                 finally:
                     sender.cancel()
                     await asyncio.gather(sender, return_exceptions=True)
-                text = ""
-                for sentence in sentences:
-                    part = sentence["text"]
-                    if text and part and text[-1].isascii() and text[-1].isalnum() and part[0].isascii() and part[0].isalnum():
-                        text += " "
-                    text += part
+                text = transcript(sentences)
                 return web.json_response(
                     {
                         "request_id": str(uuid.uuid4()),
@@ -482,6 +496,7 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
                 await recognizer.close()
 
     app.router.add_get("/health", health)
+    app.router.add_get("/settings", settings_page)
     for path in ("/", "/admin", "/admin/", "/admin/app.js", "/admin/style.css"):
         app.router.add_get(path, admin_page)
     app.router.add_get("/v1/protocol", protocol)
@@ -513,7 +528,11 @@ def main():
     parser.add_argument("--model", default=os.getenv("OPENLOCALASR_MODEL", ""))
     parser.add_argument("--config", default=os.getenv("OPENLOCALASR_CONFIG", str(data_directory() / "service.json")),
                         help="JSON file with a deployments array and optional default")
-    parser.add_argument("--devices", default=os.getenv("OPENLOCALASR_DEVICES", "cpu"),
+    parser.add_argument("--binary", help="path to the native WeNet websocket_server_main")
+    parser.add_argument("--serving-mode", choices=("single", "shared"),
+                        default=os.getenv("OPENLOCALASR_SERVING_MODE", "single"))
+    parser.add_argument("--devices", default=os.getenv("OPENLOCALASR_DEVICES",
+                        "single" if os.getenv("OPENLOCALASR_FUNASR_DEVICE") == "cuda" else "cpu"),
                         help="comma-separated replica devices, e.g. cpu or cuda:0,cuda:1")
     parser.add_argument("--compute-type", default="default")
     parser.add_argument("--offline", action="store_true")
@@ -530,23 +549,28 @@ def main():
         parser.error("OPENLOCALASR_API_KEY 不能为空或包含控制字符")
     os.environ["OPENLOCALASR_MODELS_DIR"] = str(Path(args.models_dir).resolve())
     environments = Environments(data_directory() / "runtimes", os.getenv("OPENLOCALASR_WHEELHOUSE"))
-    manager = ServiceManager(args.models_dir, environments=environments)
+    manager = ServiceManager(args.models_dir, args.binary, environments, args.devices)
     try:
         settings = Settings(args.config)
         if args.model and not settings.data["deployments"]:
+            from ..domain.model_registry import load_catalog
+            spec = load_catalog(manager.root).get(args.model)
+            if spec is None or spec.task != "asr":
+                raise ValueError("unknown startup model")
             settings.save({"deployments": [{"name": args.model, "model": args.model,
-                "devices": args.devices.split(","), "compute_type": args.compute_type,
+                "devices": asyncio.run(manager.replica_devices(spec)), "compute_type": args.compute_type,
                 "offline": args.offline, "auto_download": args.auto_download}]})
         configurations = [Deployment.parse(item) for item in settings.data["deployments"]]
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(str(error))
-    administration = Administration(manager, settings)
+    administration = Administration(manager, settings, shared=args.serving_mode == "shared")
     app = create_app(manager, key, args.punctuation, administration, environments)
 
     async def startup(app):
         if configurations:
             for config in configurations:
-                await manager.deploy(config)
+                if administration.shared or config.name == settings.data["default"]:
+                    await manager.deploy(config)
             manager.active = settings.data["default"]
 
     async def cleanup(app):

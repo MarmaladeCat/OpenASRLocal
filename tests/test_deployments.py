@@ -223,7 +223,7 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
                     "from test_deployments import FakeEngine; "
                     "e.load_engine=lambda *args: FakeEngine(); "
                     "from openlocalasr.runtimes.worker import main; main()")
-            child = await spawn(sys.executable, "-c", code, **kwargs)
+            child = await spawn(sys.executable, "-c", code, "--libraries-ready", **kwargs)
             children.append(child)
             return child
 

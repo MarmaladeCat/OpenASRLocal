@@ -7,8 +7,9 @@ from ..domain.deployments import Deployment
 
 
 class Administration:
-    def __init__(self, manager, settings):
+    def __init__(self, manager, settings, shared=False):
         self.manager, self.settings = manager, settings
+        self.shared = shared
         self.lock = asyncio.Lock()
         self.tasks = set()
 
@@ -50,19 +51,32 @@ class Administration:
                 if default == value:
                     default = next(iter(entries), "")
             elif action == "default":
-                if not isinstance(value, str) or value not in entries:
+                if not isinstance(value, str):
                     raise ValueError("unknown deployment")
+                if value not in entries:
+                    config = await self.manager.catalog_config(value)
+                    self.manager.validate(config)
+                    entries[value] = asdict(config)
+                if not self.shared and any(
+                    d.waiting or any(r.busy for r in d.replicas)
+                    or d.state in {"preparing", "loading", "draining"}
+                    for d in self.manager.deployments.values()
+                ):
+                    raise RuntimeError("cannot switch while loading or serving a session")
                 default = value
             else:
                 raise ValueError("unknown operation")
             # Disk failure leaves the running configuration untouched.
             self.settings.save({"deployments": list(entries.values()), "default": default})
-            if action == "save":
-                if config.name in self.manager.deployments:
-                    await self.manager.unload(config.name)
-                await self.manager.deploy(config)
-            elif action == "delete" and value in self.manager.deployments:
-                await self.manager.unload(value)
+            desired = set(entries) if self.shared else {default} - {""}
+            for name in list(self.manager.deployments):
+                if name not in desired or (action == "save" and name == config.name) or (
+                    action == "default" and name == default and self.manager.deployments[name].state == "error"
+                ):
+                    await self.manager.unload(name)
+            for name in entries:
+                if name in desired and name not in self.manager.deployments:
+                    await self.manager.deploy(Deployment.parse(entries[name]))
             self.manager.active = default
             return self.settings.public()
 

@@ -3,6 +3,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+from ..domain.model_registry import NATIVE_STREAMS
 from .recognition_engines import normalize_result
 
 
@@ -47,7 +48,8 @@ class OfflineSession:
             events = []
             for offset in range(0, len(self.buffer), 30 * 32000):
                 pcm = bytes(self.buffer[offset:offset + 30 * 32000])
-                text = self.transcribe(pcm)
+                from ..runtimes.sensevoice_server import decode_pcm
+                text = decode_pcm(self, pcm)
                 if text:
                     events.append(result("final_result", text, offset / 32,
                                          (offset + len(pcm)) / 32))
@@ -185,10 +187,55 @@ class SherpaSession:
         return self.decode(final=True)
 
 
+class CatalogSession:
+    def __init__(self, decoder):
+        self.decoder = decoder
+
+    def feed(self, pcm):
+        return self.decoder.feed(pcm)
+
+    def finish(self):
+        text, begin, end = self.decoder.flush()
+        return [result("final_result", text, begin, end)] if text else []
+
+    def close(self):
+        if hasattr(self.decoder, "close"):
+            self.decoder.close()
+
+
+class CatalogEngine:
+    def __init__(self, runtime, directory, device, precision, threads):
+        from .recognition_engines import create_engine
+
+        if precision != "default":
+            raise ValueError("this adapter selects its own model precision")
+        self.runtime = runtime
+        self.model = create_engine("sensevoice" if runtime == "python" else runtime,
+                                   directory, threads)
+        slow = device == "cpu" and runtime in {"qwen3_asr", "qwen3_asr_0_6b", "whisper",
+                                              "vibevoice_asr", "fun_asr_nano"}
+        self.args = SimpleNamespace(speech_db=-52, min_speech_ms=260, min_segment_ms=600,
+                                    partial_interval_ms=float("inf") if slow else 1200,
+                                    final_silence_ms=800, max_segment_ms=18000)
+
+    def session(self, options, mode):
+        from ..runtimes.sensevoice_server import NativeStream, Segmenter, Utterance
+
+        if options["hotwords"] or options["language"]:
+            raise ValueError("this adapter has no per-session language or hotword support")
+        if mode == "file":
+            return CatalogSession(Utterance(self.model))
+        decoder = NativeStream if self.runtime in NATIVE_STREAMS else Segmenter
+        return CatalogSession(decoder(self.model, self.args))
+
+
 def load_engine(runtime, directory, device, precision, threads):
-    engine = {"funasr": FunASR, "faster-whisper": Whisper,
-              "sherpa-onnx": Sherpa, "qwen-asr": Qwen}[runtime](
-                  directory, device, precision, threads)
+    engines = {"funasr": FunASR, "faster-whisper": Whisper, "sherpa-onnx": Sherpa, "qwen-asr": Qwen}
+    if runtime == "sherpa-onnx" and not (Path(directory) / "bpe.vocab").is_file():
+        runtime = "zipformer_zh_en"
+    if runtime not in engines:
+        return CatalogEngine(runtime, directory, device, precision, threads)
+    engine = engines[runtime](directory, device, precision, threads)
     # Real inference warmup must succeed before the worker announces readiness.
     session = engine.session({"hotwords": [], "language": None}, "file")
     session.feed(b"\0\0" * 16000)

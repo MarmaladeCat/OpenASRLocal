@@ -8,21 +8,46 @@ import uuid
 import wave
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp import ClientSession, WSServerHandshakeError
 from aiohttp.test_utils import TestServer
+from websockets.exceptions import ConnectionClosedError
+from websockets.legacy.client import WebSocketClientProtocol
 from websockets.legacy.server import serve
 
-from openlocalasr.api.server import HTTP_PATH, WS_PATH, create_app
+from openlocalasr.api.server import HTTP_PATH, WS_PATH, create_app, transcript
+
+
+class EndpointTranscriptTests(unittest.TestCase):
+    def test_final_segments_preserve_word_boundaries(self):
+        for parts, expected in [
+            (["ask not", "", "what you can do"], "ask not what you can do"),
+            (["Good.", "Next sentence"], "Good. Next sentence"),
+            (["hello ", "world"], "hello world"),
+            (["我认为", "跑步很重要"], "我认为跑步很重要"),
+        ]:
+            self.assertEqual(transcript([{"text": part} for part in parts]), expected)
 
 
 class ApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_http_final_survives_worker_disconnect_during_cleanup(self):
+        close_socket = WebSocketClientProtocol.close
+
+        async def peer_closed(socket, *args, **kwargs):
+            await close_socket(socket, *args, **kwargs)
+            raise ConnectionClosedError(None, None)
+
+        with patch.object(WebSocketClientProtocol, "close", peer_closed):
+            await self.test_http_wav_contract()
+        self.assertEqual(self.manager.sessions, 0)
+
     async def asyncSetUp(self):
         self.received = bytearray()
 
         async def worker(socket):
-            self.assertEqual(json.loads(await socket.recv())["signal"], "start")
+            self.worker_start = json.loads(await socket.recv())
+            self.assertEqual(self.worker_start["signal"], "start")
             await socket.send('{"type":"server_ready"}')
             async for data in socket:
                 if isinstance(data, bytes):
@@ -52,6 +77,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
 
         class Manager:
             sessions = 0
+            result_timeout = 60
             downloads = SimpleNamespace(entries=lambda _: [])
 
             def status(self):
@@ -164,6 +190,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(final["payload"]["output"]["sentence"]["begin_time"], 100)
             self.assertEqual((await ws.receive_json())["header"]["event"], "task-finished")
         self.assertEqual(len(self.received), 6400)
+        self.assertNotIn("openlocalasr_mode", self.worker_start)
         self.assertEqual(self.manager.sessions, 0)
 
     async def test_invalid_format_or_task_id_fails_and_releases_session(self):
@@ -218,3 +245,4 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         ) as response:
             self.assertEqual(response.status, 200)
             self.assertEqual((await response.json())["output"]["text"], "最终正确文本。")
+            self.assertEqual(self.worker_start["openlocalasr_mode"], "utterance")

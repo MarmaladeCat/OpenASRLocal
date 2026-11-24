@@ -22,6 +22,13 @@
       "command": ["{python}", "-m", "unittest", "-v", "test_deployments", "test_huggingface"]
     },
     {
+      "id": "quiet-audio-framing",
+      "suite": "core",
+      "title": "低电平整段及流式录音",
+      "expected": "保留弱语音定稿、跳过静音与恒定直流，网络分块不改变端点且缓冲有界；不加载模型权重。",
+      "command": ["{python}", "tests/functional/check_audio_levels.py"]
+    },
+    {
       "id": "service-startup",
       "suite": "core",
       "title": "空模型环境启动、管理与重启",

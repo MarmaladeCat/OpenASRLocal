@@ -4,6 +4,8 @@ import os
 import sys
 from pathlib import Path
 
+from ..domain.model_registry import ASSETS, CHECKPOINTS
+
 
 class PythonRuntime:
     def __init__(self, engine):
@@ -66,6 +68,8 @@ class LibTorchRuntime:
 
 
 RUNTIMES = {
+    **{engine: PythonRuntime(engine) for engine in CHECKPOINTS},
+    **{engine: PythonRuntime(engine) for engine in ASSETS},
     "funasr": PythonRuntime("funasr"),
     "python": PythonRuntime("sensevoice"),
     "libtorch": LibTorchRuntime(),

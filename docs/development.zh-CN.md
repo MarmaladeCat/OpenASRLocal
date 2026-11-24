@@ -51,3 +51,5 @@ Linux 使用 Python 3.12.10 / Debian 12 容器，Windows 使用隔离原生 Pyth
 维护使用手册、API、架构、开发发布、测试约束和 [版本说明](release.zh-CN.md)。发行 README 原样复制版本说明，文档 ZIP 保留图片和第三方说明。浏览器资源作为包数据发布，UI 验收使用真实 HTTP 与隔离状态。
 
 源码、模型注册描述、校验值、依赖约束、下载脚本和构建配方应提交；权重、第三方下载源码、运行时、模型缓存、真实配置与测试/发布产物忽略。第三方许可证不能被项目许可替代。审核后先推送本产品提交，再更新外层子模块引用。
+
+Linux x86-64 使用 `python scripts/build.py --deployment docker-full --arch amd64` 构建扩展模型镜像，其中包含 `catalog` 依赖、固定版本的 FireRed 前端及 WeNet 原生程序。单独的 `qwen` 依赖需安装在独立环境。`asr_assets.json` 和网页资源均为必需包数据。

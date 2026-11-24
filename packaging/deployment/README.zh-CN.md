@@ -50,3 +50,5 @@ docker compose run --rm asr openlocalasr-download funasr_ct_punc --models-dir /m
 
 升级时加载新 `image.tar`，保留原来的 `.env` 和模型目录；镜像标签变化时更新 `.env`，再运行
 `docker compose up -d --force-recreate`。停止使用 `docker compose down`，模型文件仍然保留。
+
+Linux amd64 的 `docker-full` 包内含原生 WeNet 和扩展模型运行时。CPU 使用 `compose.yaml`；GPU 需 NVIDIA Container Toolkit，运行 `docker compose -f compose.yaml -f compose.gpu.yaml up -d`。`OPENLOCALASR_DEVICES` 可设为 `single`、`all` 或可见卡列表。权重单独存放，在 `/settings` 选择已安装模型。

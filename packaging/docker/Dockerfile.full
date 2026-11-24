@@ -1,0 +1,24 @@
+FROM python:3.12.10-slim-bookworm AS native
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential curl unzip ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+COPY scripts/build-wenet.sh scripts/fetch-wenet-deps.sh scripts/local-env.sh ./scripts/
+COPY seed/ ./
+RUN bash scripts/build-wenet.sh
+
+FROM python:3.12.10-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends libsndfile1 ffmpeg libgomp1 && rm -rf /var/lib/apt/lists/*
+ARG OPENLOCALASR_TORCH_INDEX=https://download.pytorch.org/whl/cu126
+ARG PIP_INDEX_URL=https://pypi.org/simple
+RUN --mount=type=bind,source=wheels,target=/wheels --mount=type=cache,target=/root/.cache/pip \
+    if ls /wheels/torch-*.whl >/dev/null 2>&1 && ls /wheels/torchaudio-*.whl >/dev/null 2>&1; then \
+    python -m pip install --no-index --no-deps /wheels/*.whl; else \
+    python -m pip install --no-deps --index-url "$OPENLOCALASR_TORCH_INDEX" 'torch==2.9.1+cu126' 'torchaudio==2.9.1+cu126'; fi
+WORKDIR /app
+COPY pyproject.toml LICENSE ./
+COPY src ./src
+RUN --mount=type=cache,target=/root/.cache/pip python -m pip install '.[catalog]' && python -m openlocalasr.entrypoints.install_firered && python -m pip check
+COPY --from=native /build/runtime /opt/openlocalasr
+ENV OPENLOCALASR_BINARY=/opt/openlocalasr/websocket_server_main WENET_PYTHON_DIR=/opt/openlocalasr/wenet OPENLOCALASR_MODELS_DIR=/models OPENLOCALASR_HOST=0.0.0.0 PYTHONDONTWRITEBYTECODE=1
+EXPOSE 10095
+HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:10095/health', timeout=3).close()"
+CMD ["python", "-m", "openlocalasr"]

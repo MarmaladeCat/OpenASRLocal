@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+import os
 import secrets
+import socket
 import sys
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
@@ -18,8 +20,11 @@ from ..domain.deployments import (
     session_options,
 )
 from ..domain.model_registry import load_catalog
+from ..foundation.paths import binary_path
 from ..foundation.worker_bootstrap import BOOTSTRAP
-from ..storage.model_catalog import ModelDownloads, valid_weights
+from ..runtimes.devices import devices
+from ..runtimes.runtime_adapters import LibTorchRuntime
+from ..storage.model_catalog import ModelDownloads, local_capabilities, valid_weights
 
 
 @dataclass
@@ -30,6 +35,8 @@ class Replica:
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     busy: bool = False
     state: str = "loading"
+    requests: int = 0
+    native_binary: bool = False
 
 
 @dataclass
@@ -44,8 +51,10 @@ class RunningDeployment:
 
 
 class ServiceManager:
-    def __init__(self, root, binary=None, environments=None):
+    def __init__(self, root, binary=None, environments=None, policy="cpu"):
         self.root = Path(root).resolve()
+        self.binary = Path(binary or binary_path()).resolve()
+        self.policy = policy
         self.downloads = ModelDownloads(self.root)
         self.environments = environments
         self.deployments = {}
@@ -66,15 +75,18 @@ class ServiceManager:
                 item.state, item.error = "error", "all inference workers exited"
             result.append({**item.config.public(), "status": item.state, "error": item.error,
                            "waiting": item.waiting,
-                           "capabilities": capabilities(catalog[item.config.model]),
+                           "capabilities": local_capabilities(catalog[item.config.model], self.root / item.config.model),
                            "replicas": [{"device": r.device, "status": r.state,
-                                         "sessions": int(r.busy)} for r in item.replicas]})
+                                         "sessions": int(r.busy), "requests": r.requests} for r in item.replicas]})
         return result
 
     def status(self):
         entries = self.describe()
         selected = self.deployments.get(self.active)
         return {"active": self.active, "status": selected.state if selected else self.state,
+                "devicePolicy": self.policy,
+                "replicas": [{**r, "device": r["device"].removeprefix("cuda:")}
+                             for d in entries if d["name"] == self.active for r in d["replicas"]],
                 "error": selected.error if selected else self.error,
                 "sessions": sum(int(r.busy) for d in self.deployments.values() for r in d.replicas),
                 "deployments": entries}
@@ -85,7 +97,35 @@ class ServiceManager:
         if spec is None:
             raise ValueError("unknown served model")
         defaults = {"hotwords": list(item.config.hotwords), "language": item.config.language} if item else {}
-        return session_options({**defaults, **params}, spec)
+        options = session_options({**defaults, **params}, spec)
+        if (options["hotwords"] and spec.runtime == "sherpa-onnx"
+                and not (self.root / spec.name / "bpe.vocab").is_file()):
+            raise ValueError("Zipformer hotwords require bpe.vocab from the pinned checkpoint")
+        return options
+
+    async def catalog_config(self, name):
+        spec = load_catalog(self.root).get(name)
+        if not spec or spec.task != "asr" or not valid_weights(self.root / name, spec.runtime):
+            raise ValueError("select an installed ASR model")
+        return Deployment(name=name, model=name, devices=await self.replica_devices(spec),
+                          auto_download=False)
+
+    async def replica_devices(self, spec):
+        if "cuda" not in capabilities(spec)["devices"]:
+            return ("cpu",)
+        tokens = self.policy.split(",")
+        if all(d == "cpu" or d.startswith("cuda:") for d in tokens):
+            return tuple(tokens)
+        return tuple("cuda:" + d for d in await devices(self.policy, spec.runtime))
+
+    def timeout(self, name):
+        item = self.deployments.get(name)
+        if item and all(d == "cpu" for d in item.config.devices) and item.config.model in {
+            "qwen3_asr_1_7b", "whisper_large_v3_turbo", "qwen3_asr_0_6b",
+            "vibevoice_asr", "voxtral_realtime", "fun_asr_nano",
+        }:
+            return 300
+        return 60
 
     async def start(self, name):
         """Select an existing deployment or prepare a catalog model."""
@@ -144,13 +184,24 @@ class ServiceManager:
             for device in config.devices:
                 replica = Replica(device)
                 item.replicas.append(replica)
-                env, resolved = device_environment(device)
+                python = self.environments.resolve(config.runtime, spec.runtime, config.devices) \
+                    if config.runtime else config.python or os.getenv("OPENLOCALASR_INFERENCE_PYTHON", sys.executable)
+                selector = device
+                mask = os.getenv("CUDA_VISIBLE_DEVICES", "").split(",")
+                if device.startswith("cuda:GPU-") and any(d.strip().isdigit() for d in mask):
+                    # Match the physical UUID against what this masked
+                    # interpreter actually sees before narrowing its mask.
+                    visible = await devices("all", spec.runtime, python)
+                    selector = "cuda:" + str(visible.index(device[5:]))
+                env, resolved = device_environment(selector)
+                env["OPENLOCALASR_FUNASR_DEVICE"] = "cpu" if resolved == "cpu" else "cuda"
                 env.update({"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
                             "HF_HUB_DISABLE_TELEMETRY": "1", "OMP_NUM_THREADS": str(config.threads)})
                 # Source checkout and installed package both work in a product-owned engine venv.
                 env["OPENLOCALASR_WORKER_PACKAGE"] = str(Path(__file__).resolve().parents[1])
-                python = self.environments.resolve(config.runtime, spec.runtime, config.devices) \
-                    if config.runtime else config.python or sys.executable
+                if spec.runtime == "libtorch":
+                    await self._prepare_binary(replica, spec, config, env)
+                    continue
                 spawning = asyncio.create_task(asyncio.create_subprocess_exec(
                     python, "-c", BOOTSTRAP,
                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, env=env))
@@ -181,6 +232,37 @@ class ServiceManager:
             async with self.condition:
                 self.condition.notify_all()
 
+    async def _prepare_binary(self, replica, spec, config, env):
+        directory = self.root / spec.name
+        weight = next(n for n in ("final.quant.zip", "final.zip") if (directory / n).is_file())
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            replica.port = probe.getsockname()[1]
+        replica.native_binary = True
+        env["LD_LIBRARY_PATH"] = str(self.binary.parent / "lib") + os.pathsep + env.get("LD_LIBRARY_PATH", "")
+        command = LibTorchRuntime().command(str(directory), weight, replica.port, str(self.binary))
+        command[command.index("--core_number") + 1] = str(config.threads)
+        spawning = asyncio.create_task(asyncio.create_subprocess_exec(*command, env=env))
+        try:
+            replica.child = await asyncio.shield(spawning)
+        except asyncio.CancelledError:
+            replica.child = await spawning
+            await self._stop(replica)
+            raise
+        async def listen():
+            while replica.child.returncode is None:
+                try:
+                    _, writer = await asyncio.open_connection("127.0.0.1", replica.port)
+                except OSError:
+                    await asyncio.sleep(.1)
+                    continue
+                writer.close()
+                await writer.wait_closed()
+                return
+            raise RuntimeError("WeNet binary exited while preparing")
+        await asyncio.wait_for(listen(), config.load_timeout)
+        replica.state = "ready"
+
     async def _health(self, replica):
         async with ClientSession(timeout=ClientTimeout(total=2)) as session:
             async with session.get(f"http://127.0.0.1:{replica.port}/health",
@@ -202,8 +284,8 @@ class ServiceManager:
                 raise RuntimeError("deployment is not ready")
 
             def available():
-                return next((r for r in item.replicas if r.state == "ready" and not r.busy
-                             and r.child.returncode is None), None)
+                return min((r for r in item.replicas if r.state == "ready" and not r.busy
+                            and r.child.returncode is None), key=lambda r: r.requests, default=None)
 
             replica = available()
             if replica is None:
@@ -220,9 +302,13 @@ class ServiceManager:
                 if item.state != "ready" or self.closing or replica is None:
                     raise RuntimeError("deployment unavailable")
             replica.busy = True
+            replica.requests += 1
         try:
-            yield {"url": f"ws://127.0.0.1:{replica.port}/inference",
-                   "headers": {"Authorization": "Bearer " + replica.token}}
+            if replica.native_binary:
+                yield f"ws://127.0.0.1:{replica.port}"
+            else:
+                yield {"url": f"ws://127.0.0.1:{replica.port}/inference",
+                       "headers": {"Authorization": "Bearer " + replica.token}}
         finally:
             # Cancellation releases admission only after inference has really stopped.
             task = asyncio.create_task(self._release(replica))
@@ -232,6 +318,8 @@ class ServiceManager:
 
     async def _release(self, replica):
         try:
+            if replica.native_binary:
+                return
             async def idle():
                 while (await self._health(replica))["busy"]:
                     await asyncio.sleep(0.05)

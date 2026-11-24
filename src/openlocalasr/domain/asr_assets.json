@@ -1,0 +1,256 @@
+{
+  "qwen3_asr_0_6b": {
+    "repository": "Qwen/Qwen3-ASR-0.6B-hf",
+    "revision": "7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c",
+    "files": {
+      "chat_template.jinja": [
+        1434,
+        "491fff331513a97316daf53591c7b9b9da53ef8c"
+      ],
+      "config.json": [
+        2398,
+        "3b4221f651b59ec21f545e5852b4d6cb23420b09"
+      ],
+      "generation_config.json": [
+        165,
+        "3ed98c80087572bad932a83279c5602e58bbfc5c"
+      ],
+      "model.safetensors": [
+        1564928088,
+        "d3f212dd20abecd315d830bc54ae3865e56ebfc3276484e57b771288ba27fd35"
+      ],
+      "processor_config.json": [
+        487,
+        "a07dff48032bed341260501d6688036c6fd7f3ef"
+      ],
+      "tokenizer.json": [
+        11429653,
+        "fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05"
+      ],
+      "tokenizer_config.json": [
+        998,
+        "aa62b6c06ab8a704dc0895420fb1d2515954a49c"
+      ]
+    }
+  },
+  "voxtral_realtime": {
+    "repository": "mistralai/Voxtral-Mini-4B-Realtime-2602",
+    "revision": "2769294da9567371363522aac9bbcfdd19447add",
+    "files": {
+      "config.json": [
+        1572,
+        "442f2f739e26ebaf7dd3d4ebe2280c404f5adaf1"
+      ],
+      "generation_config.json": [
+        191,
+        "81a5cdc3fca9825bd91576588333f05bf7ac7542"
+      ],
+      "model.safetensors": [
+        8859446848,
+        "e745e4902df6a4c48f29f2f8dc1f6d0fb4cc73c7156bc45923451a5bcdfcd1d6"
+      ],
+      "processor_config.json": [
+        384,
+        "806b2e13fc82235ad644cf89e351d5632c196a34"
+      ],
+      "tekken.json": [
+        14910348,
+        "8434af1d39eba99f0ef46cf1450bf1a63fa941a26933a1ef5dbbf4adf0d00e44"
+      ]
+    }
+  },
+  "nemotron_streaming": {
+    "repository": "nvidia/nemotron-3.5-asr-streaming-0.6b",
+    "revision": "ea30d66debe3740a08b573244286791d423d6b3e",
+    "files": {
+      "config.json": [
+        1376,
+        "3ba627e56b655f0600b652b273c6d1e05fbc78e4"
+      ],
+      "generation_config.json": [
+        193,
+        "b7ca70126139d1bfe866146bb414f372903effdb"
+      ],
+      "model.safetensors": [
+        2552062944,
+        "9eebdd6590289cb3030f310858f3df93256600a800a3e8200c5993d5f967e174"
+      ],
+      "processor_config.json": [
+        2519,
+        "d430fe73aa4a2a97b2a0ea606f768b5e71765c3d"
+      ],
+      "tokenizer.json": [
+        752051,
+        "425c659bba34d7116233c6e102d2948c26e114f7"
+      ],
+      "tokenizer_config.json": [
+        881,
+        "33e468c971b257265e23a56ca113d2e86b363b30"
+      ]
+    }
+  },
+  "vibevoice_asr": {
+    "repository": "microsoft/VibeVoice-ASR-HF",
+    "revision": "f22241c2062b3b25272bf117397e03d73381037a",
+    "files": {
+      "chat_template.jinja": [
+        1243,
+        "7f32a3bac623b628f0ce9d212e5583607a9841e5"
+      ],
+      "config.json": [
+        2920,
+        "31a7f439f4d179a6812e106182dbabc54192e90e"
+      ],
+      "generation_config.json": [
+        281,
+        "6a19aaa17efc616bb3d7c5edaa2a13b920494b28"
+      ],
+      "model-00001-of-00008.safetensors": [
+        2488346304,
+        "580189757a1c737ecc6fad16e633b922bc73220268356e31362c24365f081095"
+      ],
+      "model-00002-of-00008.safetensors": [
+        2389316008,
+        "65e419d28fc8c87d6938ec611c7b425b38e391c80a2df59c2b4935f6fd65c7c2"
+      ],
+      "model-00003-of-00008.safetensors": [
+        2466376400,
+        "30f574c764550d26c654cc3f5dd000b90b0c3305db955267c577001c1013fdf7"
+      ],
+      "model-00004-of-00008.safetensors": [
+        2466376432,
+        "8fa3d9350f0a8cc97524617ff582e451159bfdba2ef0b2e372a627518ef681b1"
+      ],
+      "model-00005-of-00008.safetensors": [
+        2499431160,
+        "5015ecacc86d897d20d5e42ba52ef83355d42f587d3b158ff897ec94847bd083"
+      ],
+      "model-00006-of-00008.safetensors": [
+        1831435704,
+        "7463d75607185c118925cea6a60a5698aaa6f428e626bcee774572bdc28ef55d"
+      ],
+      "model-00007-of-00008.safetensors": [
+        2482226384,
+        "b52aa2fab9640bcac5201a278f540b018c439ed4e99516d9ff30ea1ae399525e"
+      ],
+      "model-00008-of-00008.safetensors": [
+        37262376,
+        "a66ced85b619507e1970dc51be45786ff55803ccc63658765e412ea23d9a8ace"
+      ],
+      "model.safetensors.index.json": [
+        91965,
+        "f561f7de1dc8d6ef3b071dc06bb7fba8e81a8e2b"
+      ],
+      "processor_config.json": [
+        537,
+        "c6dd299f9d3cb6beb737b92bee63b7ed5f85743d"
+      ],
+      "tokenizer.json": [
+        11421892,
+        "3fd169731d2cbde95e10bf356d66d5997fd885dd8dbb6fb4684da3f23b2585d8"
+      ],
+      "tokenizer_config.json": [
+        714,
+        "6dd91914eff1204550a117eec5479027e50a8ff9"
+      ]
+    }
+  },
+  "zipformer_zh_en": {
+    "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20",
+    "revision": "98590b7ed6443e77b714204da2757d75e1a642f4",
+    "files": {
+      "bpe.model": [
+        244836,
+        "bcae393dbc5611be5ffa4c7ae0841558978a5a4f484008cb9dff3a2cc97ebe01"
+      ],
+      "bpe.vocab": [
+        12564,
+        "e294b6f31228a7662fa1ddf2edf79d87e3f22c99"
+      ],
+      "decoder-epoch-99-avg-1.onnx": [
+        13876452,
+        "2e3b5ec371f8899ee6acd829fd753ba45772df57a91bdf37cde3136354e7db7d"
+      ],
+      "encoder-epoch-99-avg-1.onnx": [
+        330083505,
+        "709f0ed53a734b7942f170127e7547b566cb29c4afc5e67719f314c3d63ccb10"
+      ],
+      "joiner-epoch-99-avg-1.onnx": [
+        12833618,
+        "5f2adc585dd1bec6421c8bb8660d2a73fc8b9ceb24491ef51399ba2a2f0fc31b"
+      ],
+      "tokens.txt": [
+        56317,
+        "980dd6cd2d71532898b1eac4a4ac9a91302083b6"
+      ]
+    }
+  },
+  "fun_asr_nano": {
+    "repository": "FunAudioLLM/Fun-ASR-Nano-2512",
+    "revision": "272c57b82523ada6fd87095e955f8e29100979ab",
+    "files": {
+      "Qwen3-0.6B/config.json": [
+        726,
+        "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd"
+      ],
+      "Qwen3-0.6B/generation_config.json": [
+        239,
+        "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2"
+      ],
+      "Qwen3-0.6B/merges.txt": [
+        1671853,
+        "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7"
+      ],
+      "Qwen3-0.6B/tokenizer.json": [
+        11422654,
+        "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+      ],
+      "Qwen3-0.6B/tokenizer_config.json": [
+        9732,
+        "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+      ],
+      "Qwen3-0.6B/vocab.json": [
+        2776833,
+        "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      ],
+      "config.yaml": [
+        3140,
+        "1fb7aa3cff4496048cc80d1906c82e0ca5572ac1"
+      ],
+      "configuration.json": [
+        398,
+        "b64a3a55d35bcbe2cf4d31f2d3ef25a423d3ba2ebff203298c27fa055f3c7612"
+      ],
+      "model.pt": [
+        1971149431,
+        "55ae0d2fee369f0f11cce0795f6927934ad17cf11b278a7e56a51272074160bb"
+      ],
+      "multilingual.tiktoken": [
+        907395,
+        "ac47fe685d24565030965a94c0d98e00e0331eaa"
+      ]
+    }
+  },
+  "firered_asr2": {
+    "repository": "FireRedTeam/FireRedASR2-AED",
+    "revision": "2304afed56eacfee6256dee5937ed22ffa0b64ec",
+    "files": {
+      "cmvn.ark": [
+        1311,
+        "e26b4a310132492d05bfdd506ab3f6bbf89d9059"
+      ],
+      "dict.txt": [
+        79172,
+        "50ac9cbd43d638b58f875e90b118ad8c9be51718"
+      ],
+      "model.pth.tar": [
+        4731558506,
+        "4677cbd30988d63ed3e777f6a42a1e5260a3865317f6e15e488bef40954f7054"
+      ],
+      "train_bpe1000.model": [
+        251707,
+        "473bbc157cb4eade2059b30a3c877a1c29bd50cadbfbed869ae36eeade7fee07"
+      ]
+    }
+  }
+}

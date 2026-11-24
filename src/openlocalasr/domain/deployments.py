@@ -4,8 +4,11 @@ import os
 import re
 from dataclasses import asdict, dataclass
 
+from .model_registry import ASSETS, CHECKPOINTS, NATIVE_STREAMS
+
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
-ENGINES = {"funasr", "faster-whisper", "sherpa-onnx", "qwen-asr"}
+ENGINES = {"funasr", "faster-whisper", "sherpa-onnx", "qwen-asr", "python", "libtorch",
+           *CHECKPOINTS, *ASSETS} - {"zipformer_zh_en"}
 
 
 def integer(value, name, minimum, maximum):
@@ -67,7 +70,9 @@ class Deployment:
         if not isinstance(devices, (list, tuple)) or not 1 <= len(devices) <= 32:
             raise ValueError("devices must contain 1..32 replica devices")
         for device in devices:
-            device_environment(device)
+            # A saved profile can be inspected on another host. Validate the
+            # selector syntax here and the actual CUDA mask when spawning it.
+            device_environment(device, {})
         value["devices"] = tuple(devices)
         result = cls(**value)
         for field, low, high in (("threads", 1, 256), ("queue_size", 0, 1024),
@@ -99,7 +104,7 @@ class Deployment:
 
 
 def capabilities(spec):
-    native = spec.runtime in {"sherpa-onnx", "libtorch"}
+    native = spec.runtime in NATIVE_STREAMS
     hotwords = {"faster-whisper": "context_prompt", "qwen-asr": "context_prompt",
                 "sherpa-onnx": "decoder_bias"}.get(spec.runtime, "none")
     if spec.name == "funasr_seaco_paraformer":
@@ -110,7 +115,7 @@ def capabilities(spec):
             "max_hotwords": 100 if hotwords != "none" else 0,
             "language": spec.runtime in {"faster-whisper", "qwen-asr"}
                         or spec.name == "funasr_sensevoice_small",
-            "devices": ["cpu", "cuda"] if spec.runtime in ENGINES - {"sherpa-onnx"} else ["cpu"]}
+            "devices": ["cpu", "cuda"] if spec.runtime in ENGINES - {"sherpa-onnx", "libtorch"} else ["cpu"]}
 
 
 def session_options(params, spec=None):

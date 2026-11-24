@@ -106,7 +106,7 @@ HTTP recognition also accepts parameters.hotwords and parameters.language and re
 
 - GET /v1/models: active/status/error/sessions, catalog/download progress.
 - POST /v1/models/download: `{"model":"model-name"}` → 202.
-- PUT /v1/models/active: `{"model":"deployment-name"}` → 200, persist the default choice. All other deployments continue serving.
+- PUT /v1/models/active: `{"model":"deployment-name"}` → 200, persist a deployment name or installed catalog ID. Single mode unloads the previous deployment; switching during an active session or load returns 409.
 - No configured model: unconfigured. Missing/failed requested model: error. Inspect loading/ready explicitly. Download requires separate activation; 202 is not readiness.
 
 HTTP errors use JSON code/message: parameters 400, authentication 401, not-ready/model-conflict 409. Management bodies must be objects with nonempty string model; arrays/null/wrong types give 400 INVALID_PARAMETER without downloading/switching. HTTP audio/WS controls validate nested types too; WS errors use task-failed / INVALID_PARAMETER.

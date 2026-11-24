@@ -54,8 +54,8 @@ Open `http://127.0.0.1:10095/admin`, enter the service API key, then:
 2. Download a model or import a complete artifact under `models/<catalog-id>`.
 3. Create a deployment: public model name, artifact, runtime, device(s), precision and capacity.
    Missing weights can download automatically unless offline mode is enabled.
-4. Wait for `ready`, which requires loading and inference warmup. Inspect errors if preparation fails.
-5. Set a default deployment if desired. Other ready deployments remain independently selectable.
+4. Wait for all replicas of the active deployment to report `ready`. Inspect errors if preparation fails.
+5. By default you can save several named deployments but only the selected one loads, including after restart. Recognition requests never download or switch models. To keep several models resident on one port, start with `--serving-mode shared` (or `OPENLOCALASR_SERVING_MODE=shared`).
 
 Changes persist atomically and restore on restart. Updating/removing a deployment waits for active
 sessions to drain. Closing the browser leaves service and inference running. An empty installation
@@ -113,3 +113,33 @@ with a new destination, retains the source and does not replace existing data.
 library imports and successful real recognition are different checks. [Testing](testing.md) records
 platform-specific acceptance; no GPU execution is inferred from CPU success. Frameworks and weights
 retain their own [licenses](../third_party/README.md).
+
+### 2.8 Additional multilingual checkpoints
+
+| Model ID | Upstream model | Language/use | Weight download |
+|---|---|---|---:|
+| `parakeet_tdt_v3` | NVIDIA Parakeet TDT 0.6B v3 | 25 European languages including English; **no Mandarin** | 2.51 GB |
+| `qwen3_asr_1_7b` | Qwen3-ASR 1.7B (official Transformers checkpoint) | Multilingual, including Mandarin and English; automatic language detection | 4.08 GB |
+| `whisper_large_v3_turbo` | OpenAI Whisper large-v3-turbo | Multilingual transcription in the spoken language | 1.62 GB |
+
+Use the updated inference environment (`scripts/setup.sh --cuda` for GPU), then run `bash scripts/download-model.sh qwen3_asr_1_7b` or submit its ID to `POST /v1/models/download`. Repeat for other desired IDs. These use pinned Hugging Face revisions; only inference assets are fetched, weights are SHA-256 checked, and an installed model directory works offline. Allow space for both the download cache and installed directory. On an offline host copy the **entire** installed directory into the configured models root. Select it at `/settings` or pass `--model` and `--devices` at startup. All three support CPU and one replica per selected GPU. WS previews re-decode buffered speech; these are not native streaming models. Downloading does not activate a model.
+
+On CPU, Qwen and Whisper emit final segments at pauses or at the end of the task instead of re-decoding every partial preview. Allow up to five minutes for a final result on slower CPUs; the HTTP audio length limit remains 60 seconds.
+
+### 2.9 Additional models and streaming modes (Linux x86-64)
+
+Use `openlocalasr-download --help` for installation options. Refresh `/settings` after installation and select a model. `streamingMode` in `GET /v1/models` describes the decoder used by the service: `native` updates model state with new audio; `segmented` decodes growing segments or complete utterances; `not-applicable` denotes punctuation. Both ASR modes accept HTTP and WebSocket audio. Interim text by itself does not establish native streaming.
+
+| Model ID | Live decoder | Intended use |
+|---|---|---|
+| `voxtral_realtime` | Native streaming | Voxtral Mini 4B multilingual dictation |
+| `nemotron_streaming` | Native streaming | Nemotron 3.5 ASR 0.6B multilingual dictation |
+| `zipformer_zh_en` | Native streaming | Chinese and English on CPU |
+| `firered_asr2` | Segmented | FireRedASR2-AED, Chinese dialects and code switching |
+| `fun_asr_nano` | Segmented | Fun-ASR-Nano-2512, Chinese, English and Japanese |
+| `qwen3_asr_0_6b` | Segmented | Smaller Qwen3-ASR |
+| `vibevoice_asr` | Segmented | VibeVoice-ASR transcript only; HTTP retains its 60-second cap, with no speaker track |
+
+These seven installers reuse pinned Hub cache entries first and otherwise download directly from `https://hf-mirror.com` without system proxies. Only verified inference assets are installed; runtime is offline. The four WeNet U2 models also use native streaming. SenseVoice, Paraformer, Parakeet TDT v3, Whisper turbo and Qwen3-ASR 1.7B use segmented decoding here.
+
+For the Linux x86-64 catalog use `bash scripts/setup.sh --cuda` (omit `--cuda` for CPU); build the four native WeNet runtimes with `bash scripts/build-wenet.sh`. CLI device policies are `cpu`, `single`, `all` or a comma-separated list of visible indices/UUIDs. Each selected GPU holds one replica for a different concurrent request. `/settings` selects an installed ASR; `/admin` also configures its deployment and queue. The Qwen `06b`/`17b` IDs use the separate qwen-asr engine and weights; the `_0_6b`/`_1_7b` IDs use the catalog Transformers environment. Zipformer works with its four core files; decoder hotwords additionally require the pinned `bpe.vocab`.

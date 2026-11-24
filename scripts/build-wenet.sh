@@ -13,17 +13,22 @@ mkdir -p "$CACHE" "$SOURCES" "$ROOT/runtime/lib"
 
 fetch() {
   if [ ! -f "$2" ]; then
-    curl -fL --retry 3 -o "$2.part" "$1"
+    if ! curl -fsSL --retry 1 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$2.part" "$1"; then
+      [[ "$1" == https://github.com/* ]] || return 1
+      curl -fsSL --retry 2 --max-time 300 -o "$2.part" "https://gh-proxy.com/$1"
+    fi
     mv "$2.part" "$2"
   fi
 }
 
 if [ ! -d "$SOURCE" ]; then
   fetch "https://codeload.github.com/wenet-e2e/wenet/tar.gz/$COMMIT" "$CACHE/wenet.tar.gz"
+  echo "b328889e72b78db2f33b5882b54b44af4a5665c09fcc881c5b734a0167df43ec  $CACHE/wenet.tar.gz" | sha256sum -c -
   tar -xzf "$CACHE/wenet.tar.gz" -C "$SOURCES"
 fi
 if [ ! -x "$CMAKE" ]; then
   fetch "https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-x86_64.tar.gz" "$CACHE/cmake.tar.gz"
+  echo "931e3c0d546ee03ca72bb147ccd9b49e3b6252f765f66bf21b9d165519940458  $CACHE/cmake.tar.gz" | sha256sum -c -
   tar -xzf "$CACHE/cmake.tar.gz" -C "$CACHE"
 fi
 if [ ! -d "$CACHE/boost_1_75_0" ]; then
@@ -73,4 +78,8 @@ PY
 "$CMAKE" --build "$CACHE/build" --target websocket_server_main -j"${BUILD_JOBS:-4}"
 cp "$CACHE/build/bin/websocket_server_main" "$ROOT/runtime/"
 cp -P "$DEPS/libtorch/lib/"*.so* "$ROOT/runtime/lib/"
+if [ ! -d "$ROOT/runtime/wenet" ]; then
+  cp -a "$SOURCE/wenet" "$ROOT/runtime/wenet"
+fi
+cp "$SOURCE/LICENSE" "$ROOT/runtime/WENET_LICENSE"
 echo "[runtime] ready at $ROOT/runtime"

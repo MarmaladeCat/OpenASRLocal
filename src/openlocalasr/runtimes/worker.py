@@ -40,6 +40,7 @@ def worker_app(engine, token):
         busy = True
         ws = web.WebSocketResponse(max_msg_size=1024 * 1024, heartbeat=20)
         pending = None
+        session = None
 
         async def call(function, *args):
             nonlocal pending, healthy
@@ -96,6 +97,8 @@ def worker_app(engine, token):
             if pending is not None:
                 await asyncio.shield(asyncio.gather(pending, return_exceptions=True))
             try:
+                if session is not None and hasattr(session, "close"):
+                    await call(session.close)
                 await ws.close()
             finally:
                 busy = False

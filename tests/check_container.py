@@ -20,6 +20,7 @@ def main():
     parser.add_argument("--image", default="openlocalasr:local")
     parser.add_argument("--bundle", type=Path, help="also validate an exported deployment archive")
     args = parser.parse_args()
+    full = False
     if args.bundle:
         with tarfile.open(args.bundle) as archive:
             record = json.load(archive.extractfile("OpenLocalASR/image.json"))
@@ -36,7 +37,10 @@ def main():
                 "OpenLocalASR/service.cuda.example.json",
                 "OpenLocalASR/openlocalasr.service",
             }
-            if record.get("torchIndex", "cpu") != "cpu":
+            if record.get("engines") == ["catalog"]:
+                full = True
+                expected.add("OpenLocalASR/compose.gpu.yaml")
+            elif record.get("torchIndex", "cpu") != "cpu":
                 expected.add("OpenLocalASR/compose.cuda.yaml")
             assert set(archive.getnames()) == expected, "unexpected files in deployment bundle"
             assert archive.getmember("OpenLocalASR/image.tar").size > 0
@@ -100,7 +104,9 @@ def main():
             name,
             "python",
             "-c",
-            "import torch,torchaudio,funasr,modelscope; assert torch.version.cuda is None",
+            "import torch,torchaudio,funasr,modelscope; "
+            + ("assert torch.version.cuda and not torch.cuda.is_available()" if full
+               else "assert torch.version.cuda is None"),
         )
         assert "models-dir" in docker("exec", name, "openlocalasr-download", "--help")
         for _ in range(50):

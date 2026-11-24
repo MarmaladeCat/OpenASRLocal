@@ -81,6 +81,35 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
             await self.admin.change("save", {**value, "python": "/arbitrary"})
         self.assertFalse(self.settings.path.exists())
 
+    async def test_single_mode_preserves_profiles_without_loading_or_implicit_switch(self):
+        for name in ("first", "second"):
+            await self.admin.change("save", {"name": name, "model": "whisper_small", "offline": True})
+        self.assertEqual(set(self.manager.deployments), {"first"})
+        await self.manager.deployments["first"].task
+        async with self.client.post(self.server.make_url("/v1/deployments"),
+                                    json={"name": "third", "model": "whisper_large_v3", "offline": True}) as r:
+            self.assertEqual(r.status, 202)
+        with self.assertRaises(ValueError):
+            async with self.manager.acquire("second"):
+                self.fail("inactive deployment accepted inference")
+        self.manager.deployments["first"].waiting = 1
+        with self.assertRaises(RuntimeError):
+            await self.admin.change("default", "second")
+        self.assertEqual(Settings(self.settings.path).data["default"], "first")
+        self.manager.deployments["first"].waiting = 0
+        await self.admin.change("default", "second")
+        self.assertEqual(set(self.manager.deployments), {"second"})
+        self.assertEqual(Settings(self.settings.path).data["default"], "second")
+        self.assertEqual(len(self.settings.public()["deployments"]), 3)
+
+    async def test_shared_mode_keeps_independent_deployments(self):
+        self.admin.shared = True
+        for name in ("east", "west"):
+            await self.admin.change("save", {"name": name, "model": "whisper_small", "offline": True})
+        await self.admin.change("default", "west")
+        self.assertEqual(self.manager.active, "west")
+        self.assertEqual(set(self.manager.deployments), {"east", "west"})
+
     async def test_cancelled_http_caller_finishes_persisted_operation(self):
         entered, release = asyncio.Event(), asyncio.Event()
         original = self.manager.deploy

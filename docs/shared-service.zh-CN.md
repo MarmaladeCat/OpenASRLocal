@@ -2,7 +2,7 @@
 
 [English](shared-service.md) | **简体中文**
 
-服务将模型制品、推理适配器和具名部署分开。同一 HTTP/WS 端口可服务多个模型。
+服务将模型制品、推理适配器和具名部署分开。默认可以保存多个具名部署，但只加载选中的一个；重启恢复这个选择。普通识别请求不会下载或切换模型。如需多个模型同时常驻，启动时显式使用 `--serving-mode shared`（或 `OPENLOCALASR_SERVING_MODE=shared`）。
 部署的 `name` 是客户端请求中的 model，`model` 指向模型目录中的制品 ID；
 `devices` 每个元素对应一个独立进程副本，每副本同时执行一个会话。
 
@@ -109,14 +109,14 @@ Portal 查询所选部署能力，在 HTTP/WS 中透传支持的无权重词条�
 带 Bearer Key 的管理入口：
 
 - `GET /v1/deployments`：配置、能力、状态、副本设备/会话数及等待数。
-- `POST /v1/deployments` 或 `PUT /v1/deployments/{name}`：持久化部署对象，返回 202，后台依次准备、下载、加载、预热；更新前先排空旧部署。
+- `POST /v1/deployments` 或 `PUT /v1/deployments/{name}`：持久化部署对象，返回 202，待用部署仅保存配置，活动部署在后台加载；更新前先排空旧部署。
   `python` 解释器路径只允许本地配置指定，不接受 HTTP 设置。
 - `DELETE /v1/deployments/{name}`：进入 draining，拒绝新会话，等现有会话结束后卸载。
   HTTP 在排空后完成，调用方应设置足够长的超时。
-- `PUT /v1/models/active`：持久化选择现有默认部署，其他部署继续服务。
+- `PUT /v1/models/active`：手动选择部署或已安装的目录模型。单活动模式会先卸载前一部署；有会话或加载任务时返回 409。
 
 状态包括 `preparing`、`loading`、`ready`、`draining`、`error`。
-所有配置副本加载并实际推理预热后才 ready。`/health` 报告默认部署状态，其他模型应查询各自部署。
+活动部署的所有副本加载成功后才 ready。`/health` 报告默认部署状态，其他模型应查询各自部署。
 管理 API 原子保存配置并在重启后恢复。详见 [网页管理与运行环境包](administration.zh-CN.md)。
 
 ## CUDA 与容器

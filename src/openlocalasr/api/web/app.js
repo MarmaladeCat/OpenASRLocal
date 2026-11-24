@@ -26,14 +26,15 @@ function render(data){
   options('model',models.models.map(item=>[item.name,item.title+' · '+item.runtime]));
   options('runtime',[['',t('current')],...runtimes.runtimes.map(item=>[item.name,item.name])]);
   $('deploymentList').replaceChildren();
-  for(const item of models.deployments||[]){
+  for(const saved of config.deployments){
+    const item=models.deployments.find(item=>item.name===saved.name)||{...saved,status:'standby',waiting:0,replicas:[],capabilities:{}};
     const el=card(item.name+(config.default===item.name?' ★':''),`${item.model} · ${item.devices.join(', ')} · ${item.compute_type}`);
     el.append(node('span',item.status,'badge'),node('p',JSON.stringify(item.capabilities)),node('p',`Queue: ${item.waiting} · Sessions: ${item.replicas.reduce((n,r)=>n+r.sessions,0)}`));
     if(item.error)el.append(node('p',item.error,'error'));
     const actions=node('div',undefined,'actions');
     actions.append(button(t('edit'),()=>edit(config.deployments.find(d=>d.name===item.name)||item)),button(t('default'),()=>api('/v1/models/active','PUT',{model:item.name})),button(t('remove'),async()=>{await api('/v1/deployments/'+encodeURIComponent(item.name),'DELETE');notice(t('deleted'));}));el.append(actions);$('deploymentList').append(el);
   }
-  if(!(models.deployments||[]).length)$('deploymentList').append(node('p',t('noDeployments')));
+  if(!config.deployments.length)$('deploymentList').append(node('p',t('noDeployments')));
   $('modelList').replaceChildren();
   for(const item of models.models){const el=card(item.title,item.name+' · '+item.runtime);el.append(node('span',item.installed?t('installed'):item.download?.state||t('missing'),'badge'));if(item.download){el.append(node('p',`${item.download.received} / ${item.download.total} bytes`));if(item.download.error)el.append(node('p',item.download.error,'error'));}const action=button(t('download'),()=>api('/v1/models/download','POST',{model:item.name}));action.disabled=item.installed;el.append(action);$('modelList').append(el);}
   $('runtimeList').replaceChildren();

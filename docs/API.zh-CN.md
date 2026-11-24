@@ -116,7 +116,7 @@ HTTP 识别也接受 parameters.hotwords、parameters.language，响应增加 ho
 
 - `GET /v1/models`：active/status/error/sessions 和模型目录/下载进度。
 - `POST /v1/models/download`：`{"model":"模型名称"}`，返回 202。
-- `PUT /v1/models/active`：`{"model":"部署名称"}`，返回 200，持久化默认选择；其他部署继续服务。
+- `PUT /v1/models/active`：`{"model":"部署名称"}`，返回 200，持久化选择部署或已安装模型。单活动模式下切换期间卸载旧部署；有会话或正在加载时返回 409。
 
 `POST /v1/deployments` 创建或替换部署；`PUT /v1/deployments/{name}` 要求请求体名称与路径一致。
 更新先排空现有会话，删除同时移除期望配置。配置先持久化再应用，重启恢复。

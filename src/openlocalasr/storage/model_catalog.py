@@ -10,14 +10,30 @@ import threading
 import time
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlencode, urlparse
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener, urlopen
 
 from ..domain.deployments import capabilities
-from ..domain.model_registry import load_catalog
+from ..domain.model_registry import ASSETS, CHECKPOINTS, NATIVE_STREAMS, load_catalog
 
 TREE_URL = "https://modelscope.cn/api/v1/datasets/wenet/wenet_pretrained_models/oss/tree"
 MAX_ARCHIVE = 4 * 1024**3
 MAX_EXTRACTED = 8 * 1024**3
+
+
+def primary_asset(runtime):
+    if runtime in ASSETS:
+        files = ASSETS[runtime]["files"]
+        return max(files, key=lambda path: files[path][0])
+    return None
+
+
+def local_capabilities(spec, directory):
+    result = capabilities(spec)
+    # Older four-file Zipformer installations use the greedy decoder; never
+    # advertise decoder bias to Portal for an installation that cannot apply it.
+    if spec.runtime == "sherpa-onnx" and Path(directory).is_dir() and not (Path(directory) / "bpe.vocab").is_file():
+        result.update(hotwords="none", max_hotwords=0)
+    return result
 
 
 def valid_weights(directory, runtime):
@@ -25,9 +41,9 @@ def valid_weights(directory, runtime):
     if runtime == "faster-whisper":
         return all((root / name).is_file() for name in ("config.json", "model.bin", "tokenizer.json"))
     if runtime == "sherpa-onnx":
-        return all((root / name).is_file() for name in (
-            "encoder-epoch-99-avg-1.onnx", "decoder-epoch-99-avg-1.onnx",
-            "joiner-epoch-99-avg-1.onnx", "tokens.txt", "bpe.vocab"))
+        return all((root / path).is_file() and (root / path).stat().st_size == size
+                   for path, (size, _) in ASSETS["zipformer_zh_en"]["files"].items()
+                   if not path.startswith("bpe."))
     if runtime == "qwen-asr":
         if not all((root / name).is_file() for name in ("config.json", "preprocessor_config.json",
                                                        "tokenizer_config.json")):
@@ -40,6 +56,21 @@ def valid_weights(directory, runtime):
             except (ValueError, KeyError, TypeError):
                 return False
         return (root / "model.safetensors").is_file()
+    if runtime in ASSETS:
+        return all(
+            (root / path).is_file() and (root / path).stat().st_size == size
+            for path, (size, _) in ASSETS[runtime]["files"].items()
+        )
+    if runtime in CHECKPOINTS:
+        assets = CHECKPOINTS[runtime]
+        weights = root / "model.safetensors"
+        return (
+            weights.is_file()
+            and weights.stat().st_size == assets.weight_bytes
+            and all(
+                (root / name).is_file() and (root / name).stat().st_size for name in assets.files
+            )
+        )
     if runtime == "funasr":
         return (root / "config.yaml").is_file() and (root / "model.pt").is_file()
     if not (root / "units.txt").is_file():
@@ -151,9 +182,9 @@ class ModelDownloads:
             local = installed_by_name.get(name)
             spec = catalog.get(name)
             if local is None and spec and valid_weights(self.root / name, spec.runtime):
-                file = next(
+                file = primary_asset(spec.runtime) or next(
                     file
-                    for file in ("model.pt", "final.pt", "final.quant.zip", "final.zip",
+                    for file in ("model.safetensors", "model.pt", "final.pt", "final.quant.zip", "final.zip",
                                  "model.bin", "config.json", "tokens.txt")
                     if (self.root / name / file).is_file()
                 )
@@ -169,10 +200,17 @@ class ModelDownloads:
                     "description": spec.description if spec else "本地导入的识别模型",
                     "runtime": spec.runtime if spec else "",
                     "task": spec.task if spec else "asr",
+                    "streamingMode": (
+                        "not-applicable"
+                        if spec and spec.task != "asr"
+                        else "native"
+                        if spec and spec.runtime in NATIVE_STREAMS
+                        else "segmented"
+                    ),
                     "installed": local is not None,
                     "downloadable": name in catalog,
                     "download": jobs.get(name),
-                    "capabilities": capabilities(spec) if spec and spec.task == "asr" else {},
+                    "capabilities": local_capabilities(spec, self.root / name) if spec and spec.task == "asr" else {},
                     "revision": spec.revision if spec else "",
                 }
             )
@@ -230,8 +268,17 @@ class ModelDownloads:
             if destination.exists():
                 raise ValueError("模型目录已存在但不完整，请移走该目录后重试")
             temporary = Path(tempfile.mkdtemp(prefix=".opennotes-download-", dir=self.root))
+            if spec.runtime == "sherpa-onnx" and spec.name == "zipformer_zh_en":
+                self._install_locked(spec, temporary, destination)
+                return
             if spec.source == "huggingface":
                 self._download_huggingface(spec, temporary, destination)
+                return
+            if spec.runtime in ASSETS:
+                self._install_locked(spec, temporary, destination)
+                return
+            if spec.runtime in CHECKPOINTS:
+                self._download_checkpoint(spec, temporary, destination)
                 return
             if spec.runtime == "funasr":
                 self._download_snapshot(spec, temporary, destination)
@@ -308,6 +355,97 @@ class ModelDownloads:
                 shutil.rmtree(temporary, ignore_errors=True)
             with self.lock:
                 self.active = None
+
+    def _install_locked(self, spec, temporary, destination):
+        """Pinned files, including all shards. Mirror transfers bypass system proxies."""
+        try:
+            from huggingface_hub import try_to_load_from_cache
+        except ImportError:
+            try_to_load_from_cache = None
+
+        lock = ASSETS[spec.name]
+        files = lock["files"]
+        mirror = build_opener(ProxyHandler({}))
+        received = 0
+        self._update(spec.name, state="downloading", total=sum(size for size, _ in files.values()))
+        for path, (size, oid) in files.items():
+            cached = try_to_load_from_cache(spec.repository, path, revision=spec.revision) if try_to_load_from_cache else None
+            target = temporary / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(cached, str):
+                source = open(cached, "rb")
+            else:
+                if os.getenv("HF_HUB_OFFLINE", "").lower() in {"1", "on", "true", "yes"}:
+                    raise ValueError("离线缓存缺少文件：" + path)
+                url = f"https://hf-mirror.com/{spec.repository}/resolve/{spec.revision}/{path}"
+                source = mirror.open(url, timeout=90)
+            digest = hashlib.sha256() if len(oid) == 64 else hashlib.sha1(f"blob {size}\0".encode())
+            with source, target.open("xb") as output:
+                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    if output.tell() + len(chunk) > size:
+                        raise ValueError("模型文件超过锁定大小：" + path)
+                    digest.update(chunk)
+                    output.write(chunk)
+                    received += len(chunk)
+                    self._update(spec.name, received=received)
+            if digest.hexdigest() != oid or target.stat().st_size != size:
+                raise ValueError("模型文件校验失败：" + path)
+        (temporary / "opennotes-model.json").write_text(
+            json.dumps({"model": spec.name, **lock})
+        )
+        os.rename(temporary, destination)
+        self._update(spec.name, state="ready")
+
+    def _download_checkpoint(self, spec, temporary, destination):
+        try:
+            from huggingface_hub import hf_hub_download
+            from huggingface_hub.errors import LocalEntryNotFoundError
+        except ImportError as exc:
+            raise ValueError("请在服务环境中安装 openlocalasr[funasr] 以下载此模型") from exc
+        assets = CHECKPOINTS[spec.runtime]
+        received = 0
+        self._update(spec.name, state="downloading", total=assets.weight_bytes)
+        for name in (*assets.files, "model.safetensors"):
+            options = dict(repo_id=spec.repository, revision=spec.revision, filename=name)
+            target = temporary / name
+            try:
+                cached = hf_hub_download(**options, local_files_only=True)
+            except LocalEntryNotFoundError:
+                if os.getenv("HF_HUB_OFFLINE", "").lower() in {"1", "on", "true", "yes"}:
+                    raise ValueError("离线缓存缺少文件：" + name) from None
+                url = f"https://hf-mirror.com/{spec.repository}/resolve/{spec.revision}/{name}"
+                with (
+                    build_opener(ProxyHandler({})).open(url, timeout=90) as source,
+                    target.open("xb") as output,
+                ):
+                    shutil.copyfileobj(source, output, 1024 * 1024)
+            else:
+                shutil.copyfile(cached, target)
+            if name == "model.safetensors":
+                digest = hashlib.sha256()
+                with target.open("rb") as stream:
+                    for block in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(block)
+                if digest.hexdigest() != assets.sha256:
+                    raise ValueError("模型权重 SHA-256 不匹配")
+            received += target.stat().st_size
+            self._update(spec.name, received=received)
+        if not valid_weights(temporary, spec.runtime):
+            raise ValueError("模型权重或处理器文件不完整")
+        (temporary / "opennotes-model.json").write_text(
+            json.dumps(
+                {
+                    "model": spec.name,
+                    "repository": spec.repository,
+                    "revision": spec.revision,
+                    "sha256": assets.sha256,
+                    "runtime": spec.runtime,
+                },
+                indent=2,
+            )
+        )
+        os.rename(temporary, destination)
+        self._update(spec.name, state="ready", total=received)
 
     def _download_snapshot(self, spec, temporary, destination):
         """直接下载固定清单中的普通文件；逐文件校验 SHA-256，全部完成后原子安装。"""
@@ -400,8 +538,9 @@ class ModelDownloads:
         """Resolve a pinned commit; verify LFS SHA256 or Git blob SHA1 for every file."""
         self._update(spec.name, state="resolving")
         repo = quote(spec.repository, safe="/")
-        url = f"https://huggingface.co/api/models/{repo}/revision/{spec.revision}?blobs=true"
-        with self.opener(url, timeout=30) as response:
+        direct = build_opener(ProxyHandler({})).open if self.opener is urlopen else self.opener
+        url = f"https://hf-mirror.com/api/models/{repo}/revision/{spec.revision}?blobs=true"
+        with direct(url, timeout=30) as response:
             raw = response.read(4 * 1024**2 + 1)
         if len(raw) > 4 * 1024**2:
             raise ValueError("model manifest exceeds size limit")
@@ -445,9 +584,14 @@ class ModelDownloads:
             sha256 = hashlib.sha256()
             if len(expected) == 40:
                 digest.update(f"blob {size}\0".encode())
-            url = f"https://huggingface.co/{repo}/resolve/{spec.revision}/{quote(name, safe='/')}"
+            url = f"https://hf-mirror.com/{repo}/resolve/{spec.revision}/{quote(name, safe='/')}"
+            try:
+                from huggingface_hub import try_to_load_from_cache
+                cached = try_to_load_from_cache(spec.repository, name, revision=spec.revision)
+            except ImportError:
+                cached = None
             length = 0
-            with self.opener(url, timeout=60) as response, target.open("xb") as output:
+            with (open(cached, "rb") if isinstance(cached, str) else direct(url, timeout=60)) as response, target.open("xb") as output:
                 while chunk := response.read(512 * 1024):
                     length += len(chunk)
                     if length > size:

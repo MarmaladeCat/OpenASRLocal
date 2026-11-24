@@ -69,7 +69,7 @@ Installing CUDA packages on a machine without a GPU is preparation only, not CUD
   Missing/incomplete artifacts are reported. Downloaded weights are not yet a ready deployment.
 - **Deployments:** choose the public name, artifact, environment, replica devices, precision,
   threads, bounded queue, loading deadline, default language/hotwords and offline/download policy.
-  One replica means one simultaneous inference session. Save starts preparation and actual warmup.
+  One replica means one simultaneous inference session. Saving the first deployment starts it; other profiles remain on standby in single mode.
   Updating or removing drains active sessions first. Edit/save a failed deployment to retry.
 - **Existing environments:** set an absolute `python` interpreter path in the local config instead
   of `runtime`. HTTP does not accept executable paths; editing a locally configured deployment
@@ -80,8 +80,7 @@ Installing CUDA packages on a machine without a GPU is preparation only, not CUD
 
 Desired deployments and default selection are atomically written to `service.json` under the
 data directory, or the file selected by `--config` / `OPENLOCALASR_CONFIG`. This file must be writable
-by the service. A disk-write error leaves running deployments untouched. Startup restores desired
-deployments and prepares them again; preparation failures remain visible rather than implying ready.
+by the service. A disk-write error leaves running deployments untouched. Startup restores profiles and prepares the selected deployment (all deployments in shared mode); preparation failures remain visible rather than implying ready.
 Avoid editing the file externally while the service is running. A single service owns a config.
 
 `GET /v1/config` returns public desired state (excluding interpreter paths). `GET /v1/runtimes`

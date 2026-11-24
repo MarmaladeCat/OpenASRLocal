@@ -2,8 +2,7 @@
 
 **English** | [简体中文](shared-service.zh-CN.md)
 
-OpenLocalASR separates model artifacts, inference adapters and named deployments. Multiple models
-can share one HTTP/WS port. A deployment's `name` is the model identifier clients send; `model`
+OpenLocalASR separates model artifacts, inference adapters and named deployments. By default you can save several named deployments but only the selected one loads, including after restart. Recognition requests never download or switch models. To keep several models resident on one port, start with `--serving-mode shared` (or `OPENLOCALASR_SERVING_MODE=shared`). A deployment's `name` is the model identifier clients send; `model`
 selects a catalog artifact. Each entry in `devices` creates one isolated, one-session worker.
 
 ## Native installation (default)
@@ -123,14 +122,14 @@ unloaded; they do not activate an unloaded model.
 Authenticated management:
 
 - `GET /v1/deployments`: configs, capabilities, states, replica devices/session counts and waiting count.
-- `POST /v1/deployments` or `PUT /v1/deployments/{name}`: persist a deployment object → 202, then prepare/download/load/warm up asynchronously. Updating drains the old deployment first.
+- `POST /v1/deployments` or `PUT /v1/deployments/{name}`: persist a deployment object → 202, standby profiles are saved without loading; active deployments prepare asynchronously. Updating drains the old deployment first.
   `python` executable overrides are accepted only in the local config, not via HTTP.
 - `DELETE /v1/deployments/{name}`: enter `draining`, reject new requests, wait for active leases,
   then unload. The HTTP call completes after draining; use a sufficiently long client timeout.
-- `PUT /v1/models/active`: persist an existing deployment as default; other deployments continue serving.
+- `PUT /v1/models/active`: select a saved deployment or installed catalog model. In single mode the old deployment unloads first; selection during a session or load returns 409.
 
 States: `preparing`, `loading`, `ready`, `draining`, `error`. A downloaded model is not ready until
-each configured worker has loaded and passed inference warmup. `/health` reports the default
+all replicas of the running deployment have loaded. `/health` reports the default
 deployment's state; inspect per-deployment state when using other models. Management changes
 persist atomically and restore on restart. See [browser management and runtime packages](administration.md).
 

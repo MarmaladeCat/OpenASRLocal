@@ -72,3 +72,5 @@ Dockerfile、Compose 模板、测试脚本与依赖锁属于可复现源码，�
 `docs/images/linux-health.png`：Linux amd64 独立源码服务与 Chrome；`windows-health.png`：Windows 11 amd64 CPU ZIP 在隔离 Python 3.12 环境运行并用 Edge 查看。产品均为 1.0。使用新端口和空模型目录，显式关闭启动模型，再访问真实 `/health`；浏览器缩放 200% 以便阅读。
 
 两图均有意显示 unconfigured，说明 API 存活与模型就绪是两件事；没有模拟 ready，也没有加载真实权重。Windows 测试 Python 使用应用本地 VC++ DLL，不能把截图当作系统级运行库安装或真实推理验收。原始日志与脚本留 test-results/，公开图无私人路径和 Key。
+
+用 `tests/functional/check_device_matrix.py --help` 检查真实 HTTP/WS 与副本分配。在预留卡上测试 `cpu`、`single`、指定 GPU、`all` 和重排列表。`--realtime` 按录音速度测首字与定稿延迟。用 `tests/functional/score_fleurs.py` 为同一批 200 条录音及低音量子集的新预测评分，计入空文本与失败。验证 `/settings` 仅在空闲时切换，`/admin` 重启后恢复配置。

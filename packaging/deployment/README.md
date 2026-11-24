@@ -45,3 +45,5 @@ are installed. The default FunASR image does not contain every optional adapter.
 ## Upgrade and stop
 
 Load new image.tar, retain .env/model directory, update changed image tags, then `docker compose up -d --force-recreate`. Stop with docker compose down; models remain.
+
+The Linux amd64 `docker-full` bundle includes native WeNet and the expanded catalog runtime. Use `compose.yaml` for CPU; for GPUs use `docker compose -f compose.yaml -f compose.gpu.yaml up -d` with NVIDIA Container Toolkit. Choose `OPENLOCALASR_DEVICES=single`, `all` or a visible GPU list. Weights are separate. Open `/settings` to select an installed model.

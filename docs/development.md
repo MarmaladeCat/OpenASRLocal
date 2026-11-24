@@ -51,3 +51,5 @@ For a docs-only preview, create `test-results/`, then run `python scripts/releas
 Maintain both languages for usage/API/architecture/development/testing/[release notes](release.md). Release READMEs copy notes verbatim; docs ZIP retains images/third-party notes. Browser assets are shipped as package data; UI acceptance uses real HTTP and isolated state.
 
 Commit source, registry descriptions, checksums, constraints, download scripts, recipes. Ignore weights/downloaded third-party source/runtimes/model caches/real configuration/test and release outputs. Project licenses never replace third-party licenses. Review/push product before workspace references.
+
+Build the expanded catalog image on Linux x86-64 with `python scripts/build.py --deployment docker-full --arch amd64`. It uses the `catalog` extra, pinned FireRed frontend and native WeNet binary. Keep the separate `qwen` extra in its own environment. `asr_assets.json` and the browser assets are required package data.
