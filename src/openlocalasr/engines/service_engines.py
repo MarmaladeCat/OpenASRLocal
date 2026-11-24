@@ -237,7 +237,9 @@ def load_engine(runtime, directory, device, precision, threads):
         return CatalogEngine(runtime, directory, device, precision, threads)
     engine = engines[runtime](directory, device, precision, threads)
     # Real inference warmup must succeed before the worker announces readiness.
+    # Use a changing PCM signal: silence/DC is deliberately short-circuited by
+    # quiet-audio handling before the decoder.
     session = engine.session({"hotwords": [], "language": None}, "file")
-    session.feed(b"\0\0" * 16000)
+    session.feed((b"\xe8\x03" * 40 + b"\x18\xfc" * 40) * 200)
     session.finish()
     return engine

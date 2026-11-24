@@ -24,6 +24,17 @@ RESULTS = Path(__file__).resolve().parents[1] / "test-results"
 
 
 class ConfigTests(unittest.TestCase):
+    def test_warmup_cannot_skip_decoder_via_silence_filter(self):
+        from openlocalasr.engines.service_engines import OfflineEngine, load_engine
+
+        class BrokenEngine(OfflineEngine):
+            def transcribe(self, pcm, options):
+                raise RuntimeError("decoder unavailable")
+
+        with patch("openlocalasr.engines.service_engines.FunASR", return_value=BrokenEngine()):
+            with self.assertRaisesRegex(RuntimeError, "decoder unavailable"):
+                load_engine("funasr", ".", "cpu", "default", 1)
+
     def test_devices_respect_parent_mask_and_cpu_hides_cuda(self):
         env, actual = device_environment("cuda:1", {"CUDA_VISIBLE_DEVICES": "GPU-a,GPU-b"})
         self.assertEqual((env["CUDA_VISIBLE_DEVICES"], actual), ("GPU-b", "cuda:0"))

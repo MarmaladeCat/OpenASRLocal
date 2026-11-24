@@ -362,7 +362,6 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
                         if last:
                             if not ended.is_set():
                                 raise RuntimeError("推理连接提前结束")
-                            await client.send_json(event(task_id, "task-finished"))
                             return
 
                 async def deadline():
@@ -389,6 +388,9 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
                     await recognizer.close()
+            # A client may start the next utterance immediately after this event.
+            # Wait for lease release, including worker-side disconnect cleanup.
+            await client.send_json(event(task_id, "task-finished"))
         except Exception as error:
             if not client.closed:
                 message = (
