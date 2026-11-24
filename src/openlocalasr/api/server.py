@@ -6,6 +6,7 @@ import base64
 import binascii
 import io
 import json
+import logging
 import os
 import secrets
 import uuid
@@ -14,6 +15,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
+from websockets.exceptions import ConnectionClosed
 from websockets.legacy.client import connect
 
 from ..application.models import ModelManager
@@ -21,6 +23,7 @@ from ..domain.model_registry import DEFAULT_MODEL
 from ..foundation.paths import binary_path, models_directory
 from ..processing.punctuator import punctuate
 from ..runtimes.punctuation_runtime import funasr_punctuation
+from .settings import settings
 
 WS_PATH = "/api-ws/v1/inference"
 HTTP_PATH = "/api/v1/services/aigc/multimodal-generation/generation"
@@ -77,13 +80,16 @@ class Recognizer:
         self.sentence_id = 1
         self.duration = 0
 
-    async def open(self):
+    async def open(self, *, whole_utterance=False):
+        # Local workers decode synchronously and cannot pong mid-inference.
+        # Client WS heartbeat and explicit recognition deadlines are separate.
         self.socket = await connect(
-            self.url, open_timeout=5, close_timeout=1, max_size=4 * 1024 * 1024
+            self.url, open_timeout=5, close_timeout=1, ping_interval=None, max_size=4 * 1024 * 1024
         )
-        await self.socket.send(
-            json.dumps({"signal": "start", "nbest": 1, "continuous_decoding": True})
-        )
+        start = {"signal": "start", "nbest": 1, "continuous_decoding": True}
+        if whole_utterance:
+            start["openlocalasr_mode"] = "utterance"
+        await self.socket.send(json.dumps(start))
         response = json.loads(await asyncio.wait_for(self.socket.recv(), 10))
         if response.get("type") != "server_ready":
             raise RuntimeError("内部识别运行时未就绪")
@@ -137,7 +143,11 @@ class Recognizer:
 
     async def close(self):
         if self.socket:
-            await self.socket.close()
+            # A local worker may close its TCP socket immediately after speech_end.
+            # Cleanup must not turn a completed transcript into a 502 (or replace
+            # the original receive error if the stream ended prematurely).
+            with suppress(ConnectionClosed, ConnectionError):
+                await self.socket.close()
 
 
 def model_name(body):
@@ -149,10 +159,24 @@ def model_name(body):
     return model
 
 
+def transcript(sentences):
+    """Keep English words separate across VAD endpoints; do not space Chinese characters."""
+    parts = []
+    for sentence in sentences:
+        text = sentence["text"]
+        if not text:
+            continue
+        if parts and parts[-1][-1].isascii() and not parts[-1][-1].isspace():
+            if text[0].isascii() and text[0].isalnum():
+                parts.append(" ")
+        parts.append(text)
+    return "".join(parts)
+
+
 def create_app(manager, api_key, punctuation="auto"):
     @web.middleware
     async def authentication(request, handler):
-        if request.path != "/health":
+        if request.path not in ("/health", "/settings"):
             if not secrets.compare_digest(
                 request.headers.get("Authorization", "").encode(), ("Bearer " + api_key).encode()
             ):
@@ -176,6 +200,7 @@ def create_app(manager, api_key, punctuation="auto"):
                 {"code": "RECOGNITION_TIMEOUT", "message": "识别响应超时"}, status=504
             )
         except Exception:
+            logging.getLogger(__name__).exception("Local recognition request failed")
             return web.json_response(
                 {"code": "ASR_ERROR", "message": "识别连接或运行时异常"}, status=502
             )
@@ -260,7 +285,7 @@ def create_app(manager, api_key, punctuation="auto"):
 
                 async def deadline():
                     await ended.wait()
-                    await asyncio.sleep(60)
+                    await asyncio.sleep(manager.result_timeout)
                     raise RuntimeError("等待最终识别结果超时")
 
                 sender = asyncio.create_task(upload())
@@ -354,7 +379,7 @@ def create_app(manager, api_key, punctuation="auto"):
         async with manager.acquire(model) as upstream:
             recognizer = Recognizer(upstream, punctuation)
             try:
-                await recognizer.open()
+                await recognizer.open(whole_utterance=True)
 
                 async def send():
                     for offset in range(0, len(pcm), 6400):
@@ -365,7 +390,9 @@ def create_app(manager, api_key, punctuation="auto"):
                 sentences = []
                 try:
                     while True:
-                        sentence, last = await asyncio.wait_for(recognizer.receive(), 60)
+                        sentence, last = await asyncio.wait_for(
+                            recognizer.receive(), manager.result_timeout
+                        )
                         if sentence and sentence["sentence_end"]:
                             sentences.append(sentence)
                         if last:
@@ -374,7 +401,7 @@ def create_app(manager, api_key, punctuation="auto"):
                 finally:
                     sender.cancel()
                     await asyncio.gather(sender, return_exceptions=True)
-                text = "".join(sentence["text"] for sentence in sentences)
+                text = transcript(sentences)
                 return web.json_response(
                     {
                         "request_id": str(uuid.uuid4()),
@@ -389,6 +416,7 @@ def create_app(manager, api_key, punctuation="auto"):
                 await recognizer.close()
 
     app.router.add_get("/health", health)
+    app.router.add_get("/settings", settings)
     app.router.add_get("/v1/models", models)
     app.router.add_put("/v1/models/active", activate)
     app.router.add_post("/v1/models/download", download)
@@ -405,6 +433,11 @@ def main():
     parser.add_argument("--host", default=os.getenv("OPENLOCALASR_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("OPENLOCALASR_PORT", "10095")))
     parser.add_argument("--models-dir", default=str(models_directory()))
+    parser.add_argument(
+        "--devices",
+        default=os.getenv("OPENLOCALASR_DEVICES"),
+        help="cpu, single, all, or comma-separated visible GPU indices/UUIDs",
+    )
     parser.add_argument("--model", default=os.getenv("OPENLOCALASR_MODEL", DEFAULT_MODEL))
     parser.add_argument("--binary", default=str(binary_path()))
     parser.add_argument(
@@ -417,7 +450,9 @@ def main():
     if not key or not key.isascii() or any(ord(char) < 32 for char in key):
         parser.error("OPENLOCALASR_API_KEY 不能为空或包含控制字符")
     os.environ["OPENLOCALASR_MODELS_DIR"] = str(Path(args.models_dir).resolve())
-    manager = ModelManager(args.models_dir, args.binary)
+    legacy = os.getenv("OPENLOCALASR_FUNASR_DEVICE", "cpu")
+    policy = args.devices if args.devices is not None else {"cuda": "single"}.get(legacy, legacy)
+    manager = ModelManager(args.models_dir, args.binary, policy)
     app = create_app(manager, key, args.punctuation)
 
     async def startup(app):

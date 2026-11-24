@@ -2,7 +2,7 @@
 
 **English** | [简体中文](user-guide.zh-CN.md)
 
-Version **0.14.0**. Runs local models through HTTP/WS, without a desktop/settings webpage. Installation, models, parameters, and operations are below; see [API](API.md), [GPL v3](../LICENSE), and [third-party weights/frameworks](../third_party/README.md).
+Version **0.14.0**. Runs local models through HTTP/WS; `/settings` selects the active model. See [API](API.md), [GPL v3](../LICENSE), and [third-party weights/frameworks](../third_party/README.md).
 
 ## 1. Logical architecture
 
@@ -111,9 +111,66 @@ Use standalone docker-compose v2 if no plugin. Container /models mounts the .env
 
 Remote/container Portal needs reachable addresses; container loopback is itself. Clients still use Portal HTTP(S)/ASR keys, not LocalASR keys.
 
+### 2.6 Linux x86-64: run FunASR on an NVIDIA GPU from source
+
+From the product source directory, install CUDA-enabled PyTorch with Python 3.12. The NVIDIA driver must support the CUDA 12.6 wheels. The CPU offline packages and Docker image do not include this runtime.
+
+```bash
+OPENLOCALASR_PYTHON=python3.12 bash scripts/setup.sh --cuda
+export OPENLOCALASR_DATA="$PWD/runtime/localasr"
+bash scripts/download-model.sh funasr_sensevoice_small
+export OPENLOCALASR_API_KEY="$(.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+CUDA_VISIBLE_DEVICES=0 OPENLOCALASR_FUNASR_DEVICE=cuda bash scripts/run.sh --model funasr_sensevoice_small
+```
+
+Replace `0` with the chosen GPU UUID (see `nvidia-smi -L`) or CUDA ordinal. Each worker sees one card as `cuda:0`. Its startup log reports actual weight placement; authenticated `/v1/models` reports the physical UUID and request count per replica. Python ASR models fail loading if a requested GPU is unavailable.
+
+### 2.7 Bootstrap from a base Linux system
+
+From the product source on Debian/Ubuntu x86-64, with network, Bash, apt and permission to install system packages, the bootstrap prepares private Python 3.12.10, inference dependencies, compiler, native WeNet runtime and the selected model. GPU requires a compatible host NVIDIA driver. CPU requires no driver.
+
+```bash
+bash scripts/bootstrap-linux.sh run --devices cpu --model funasr_sensevoice_small
+bash scripts/bootstrap-linux.sh run --devices 0,1 --model funasr_paraformer_zh
+```
+
+Set your business key before launch (section 2.3). `prepare` prepares only; `run` prepares and starts. `--devices` or `OPENLOCALASR_DEVICES` accepts `cpu` (default), `single` (first visible card), `all` (all visible cards), or a list of ordinals or full GPU UUIDs. Ordinals index the list **after** `CUDA_VISIBLE_DEVICES` filtering. Each selected GPU hosts one copy of the active model; concurrent sessions prefer the least busy replica. The four native WeNet libtorch entries use one CPU worker. WeNet Python SenseVoice and the four FunASR ASR entries support CUDA. CT punctuation is an auxiliary CPU model.
+
+`bash scripts/bootstrap-linux.sh build --deployment docker-full --arch amd64` prepares the packaging tools and builds the image bundle with CPU/CUDA inference and native WeNet in a pinned Linux environment. The build user needs access to a Docker daemon. GPU containers also require the host NVIDIA Container Toolkit. Extract/load as in section 2.4; CPU uses `compose.yaml`, GPU uses `docker compose -f compose.yaml -f compose.gpu.yaml up -d`. Set `OPENLOCALASR_DEVICES` for GPU placement. Weights are stored separately.
+
+### 2.8 Additional multilingual checkpoints
+
+| Model ID | Upstream model | Language/use | Weight download |
+|---|---|---|---:|
+| `parakeet_tdt_v3` | NVIDIA Parakeet TDT 0.6B v3 | 25 European languages including English; **no Mandarin** | 2.51 GB |
+| `qwen3_asr_1_7b` | Qwen3-ASR 1.7B (official Transformers checkpoint) | Multilingual, including Mandarin and English; automatic language detection | 4.08 GB |
+| `whisper_large_v3_turbo` | OpenAI Whisper large-v3-turbo | Multilingual transcription in the spoken language | 1.62 GB |
+
+Use the updated inference environment (`scripts/setup.sh --cuda` for GPU), then run `bash scripts/download-model.sh qwen3_asr_1_7b` or submit its ID to `POST /v1/models/download`. Repeat for other desired IDs. These use pinned Hugging Face revisions; only inference assets are fetched, weights are SHA-256 checked, and an installed model directory works offline. Allow space for both the download cache and installed directory. On an offline host copy the **entire** installed directory into the configured models root. Select it at `/settings` or pass `--model` and `--devices` at startup. All three support CPU and one replica per selected GPU. WS previews re-decode buffered speech; these are not native streaming models. Downloading does not activate a model.
+
+On CPU, Qwen and Whisper emit final segments at pauses or at the end of the task instead of re-decoding every partial preview. Allow up to five minutes for a final result on slower CPUs; the HTTP audio length limit remains 60 seconds.
+
+### 2.9 Additional models and streaming modes (Linux x86-64)
+
+Use `openlocalasr-download --help` for installation options. Refresh `/settings` after installation and select a model. `streamingMode` in `GET /v1/models` describes the decoder used by the service: `native` updates model state with new audio; `segmented` decodes growing segments or complete utterances; `not-applicable` denotes punctuation. Both ASR modes accept HTTP and WebSocket audio. Interim text by itself does not establish native streaming.
+
+| Model ID | Live decoder | Intended use |
+|---|---|---|
+| `voxtral_realtime` | Native streaming | Voxtral Mini 4B multilingual dictation |
+| `nemotron_streaming` | Native streaming | Nemotron 3.5 ASR 0.6B multilingual dictation |
+| `zipformer_zh_en` | Native streaming | Chinese and English on CPU |
+| `firered_asr2` | Segmented | FireRedASR2-AED, Chinese dialects and code switching |
+| `fun_asr_nano` | Segmented | Fun-ASR-Nano-2512, Chinese, English and Japanese |
+| `qwen3_asr_0_6b` | Segmented | Smaller Qwen3-ASR |
+| `vibevoice_asr` | Segmented | VibeVoice-ASR transcript only; HTTP retains its 60-second cap, with no speaker track |
+
+These seven installers reuse pinned Hub cache entries first and otherwise download directly from `https://hf-mirror.com` without system proxies. Only verified inference assets are installed; runtime is offline. The four WeNet U2 models also use native streaming. SenseVoice, Paraformer, Parakeet TDT v3, Whisper turbo and Qwen3-ASR 1.7B use segmented decoding here.
+
 ## 3. Configuration and operation
 
-### 3.1 Configuration without a settings page
+### 3.1 Select the active model
+
+Open `http://127.0.0.1:10095/settings`, enter the service key, refresh, select an installed ASR model and press Activate. Wait for `ready`. Recognition with an inactive model is rejected and never changes the active model. Finish open sessions before switching.
 
 Use launch arguments, environment, public model APIs. Launch/environment changes require restart; activation applies immediately to the running instance. Runtime selection is not written back into startup configuration.
 

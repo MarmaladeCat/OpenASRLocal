@@ -32,6 +32,8 @@ import typing
 
 import numpy as np
 
+from ..domain.model_registry import NATIVE_STREAMS
+
 # --------------------------------------------------------------------------
 # compatibility shims: the pinned WeNet code predates the installed torch
 # --------------------------------------------------------------------------
@@ -114,6 +116,9 @@ class SenseVoiceEngine:
             checkpoint.get("state_dict", checkpoint) if isinstance(checkpoint, dict) else checkpoint
         )
         missing, unexpected = self.model.load_state_dict(state, strict=False)
+        self.device = os.getenv("OPENLOCALASR_FUNASR_DEVICE", "cpu")
+        self.model.to(self.device)
+        log(f"ASR model device: {next(self.model.parameters()).device}")
         self.model.eval()
         self.units = {}
         with open(os.path.join(model_dir, "units.txt"), encoding="utf-8") as handle:
@@ -147,8 +152,8 @@ class SenseVoiceEngine:
         )
         if fbank.size(0) < 10:
             return ""
-        speech = fbank.unsqueeze(0)
-        lengths = torch.tensor([speech.size(1)])
+        speech = fbank.unsqueeze(0).to(self.device)
+        lengths = torch.tensor([speech.size(1)], device=self.device)
         with self.lock, torch.no_grad():
             results = self.model.decode(
                 ["ctc_greedy_search"],
@@ -275,6 +280,82 @@ def result_message(kind, text, start_ms, end_ms):
     }
 
 
+def decode_pcm(engine, pcm):
+    """Normalize quiet utterances only; never boost silence, DC or clip a transient."""
+    samples = np.frombuffer(pcm, dtype="<i2")
+    if len(samples) < 1600 or samples.min() == samples.max():
+        return ""
+    x = samples.astype(np.float32)
+    x -= x.mean()
+    rms = float(np.sqrt(np.mean(x * x)))
+    gain = min(32.0, 800.0 / rms, 32767.0 / float(np.max(np.abs(x))))
+    if gain > 1.0:
+        pcm = np.rint(x * gain).astype("<i2").tobytes()
+    return engine.transcribe(bytes(pcm))
+
+
+class Utterance:
+    """One bounded HTTP WAV => one offline model invocation, with no streaming VAD."""
+
+    def __init__(self, engine):
+        self.engine = engine
+        self.buffer = bytearray()
+
+    def feed(self, pcm):
+        if len(self.buffer) + len(pcm) > 60 * 32000:
+            raise ValueError("HTTP 音频最长 60 秒")
+        self.buffer.extend(pcm)
+        return ()
+
+    def flush(self):
+        return decode_pcm(self.engine, self.buffer), 0, len(self.buffer) / 32
+
+
+class NativeStream:
+    """One private decoder state per live session; audio is consumed only once."""
+
+    def __init__(self, engine, args):
+        from ..engines.transformer_stream import TransformerStream
+
+        self.make_stream = (
+            engine.stream if hasattr(engine, "stream") else lambda: TransformerStream(engine)
+        )
+        self.state = self.make_stream()
+        self.limit = int(args.max_segment_ms * 32)
+        self.start = self.end = 0
+        self.previous = ""
+
+    def feed(self, pcm):
+        events = []
+        while pcm:
+            width = min(len(pcm), self.limit - (self.end - self.start))
+            text = self.state.push(pcm[:width])
+            self.end += width
+            pcm = pcm[width:]
+            if self.end - self.start == self.limit:
+                text, a, b = self.flush()
+                if text:
+                    events.append(result_message("final_result", text, a, b))
+                self.close()
+                self.start = self.end
+                self.previous = ""
+                self.state = self.make_stream()
+            elif text and text != self.previous:
+                events.append(
+                    result_message("partial_result", text, self.start / 32, self.end / 32)
+                )
+                self.previous = text
+        return events
+
+    def flush(self):
+        if self.end == self.start:
+            return "", self.start / 32, self.end / 32
+        return self.state.finish().strip(), self.start / 32, self.end / 32
+
+    def close(self):
+        self.state.close()
+
+
 class Segmenter:
     def __init__(self, engine, args):
         self.engine = engine
@@ -287,54 +368,69 @@ class Segmenter:
         self.speaking = False
         self.last_partial_ms = 0.0
         self.last_partial_text = ""
+        self.pending = bytearray()
+        self.peak_db = -100.0
+        self.has_signal = False
 
     def feed(self, pcm):
+        # Endpoint decisions use fixed 40 ms windows, independent of WS packet size.
+        self.pending.extend(pcm)
+        width = 1280
+        events = []
+        limit = len(self.pending) // width * width
+        for i in range(0, limit, width):
+            events.extend(self._frame(self.pending[i : i + width]))
+        del self.pending[:limit]
+        return events
+
+    def _frame(self, pcm, *, ending=False):
         events = []
         self.buffer += pcm
         frame_ms = len(pcm) / 2.0 / 16.0
         self.total_ms += frame_ms
         samples = np.frombuffer(pcm, dtype="<i2")
-        if samples.size > 0:
-            rms = float(np.sqrt(np.mean(samples.astype("float32") ** 2)))
+        if samples.size > 1 and samples.max() != samples.min():
+            self.has_signal = True
+            rms = float(np.std(samples.astype("float32")))
             level_db = 20.0 * math.log10(rms / 32768.0 + 1e-9)
         else:
             level_db = -100.0
 
-        if level_db >= self.args.speech_db:
+        # Follow the local peak, with a decaying reference for level changes.
+        self.peak_db = max(level_db, self.peak_db - frame_ms * 0.008)
+        threshold = min(self.args.speech_db, max(-80.0, self.peak_db - 16.0))
+        if level_db >= threshold:
             self.speaking = True
             self.speech_ms += frame_ms
             self.silence_ms = 0.0
         elif self.speaking:
             self.silence_ms += frame_ms
 
-        if not self.speaking and len(self.buffer) > 32000:
+        if not self.has_signal and len(self.buffer) > 32000:
             self.buffer = self.buffer[-32000:]
             self.segment_start_ms = self.total_ms - len(self.buffer) / 32.0
 
         duration_ms = self.total_ms - self.segment_start_ms
         if (
-            self.speaking
+            not ending
+            and self.speaking
             and self.speech_ms >= self.args.min_speech_ms
             and duration_ms >= self.args.min_segment_ms
             and self.total_ms - self.last_partial_ms >= self.args.partial_interval_ms
         ):
             self.last_partial_ms = self.total_ms
-            text = self.engine.transcribe(bytes(self.buffer))
+            text = decode_pcm(self.engine, self.buffer)
             if text != "" and text != self.last_partial_text:
                 self.last_partial_text = text
                 events.append(
                     result_message("partial_result", text, self.segment_start_ms, self.total_ms)
                 )
 
-        if (
-            self.speaking
-            and self.speech_ms >= self.args.min_speech_ms
-            and (
-                self.silence_ms >= self.args.final_silence_ms
-                or duration_ms >= self.args.max_segment_ms
-            )
+        if not ending and (
+            (self.speaking and self.silence_ms >= self.args.final_silence_ms)
+            or duration_ms >= self.args.max_segment_ms
         ):
-            text = self.engine.transcribe(bytes(self.buffer))
+            text = decode_pcm(self.engine, self.buffer)
             if text != "":
                 events.append(
                     result_message(
@@ -348,11 +444,10 @@ class Segmenter:
         return events
 
     def flush(self):
-        text = (
-            self.engine.transcribe(bytes(self.buffer))
-            if self.buffer and self.speech_ms >= self.args.min_speech_ms
-            else ""
-        )
+        if self.pending:
+            self._frame(self.pending, ending=True)
+            self.pending.clear()
+        text = decode_pcm(self.engine, self.buffer) if self.has_signal else ""
         start_ms = self.segment_start_ms
         end_ms = self.total_ms
         self._reset()
@@ -366,6 +461,8 @@ class Segmenter:
         self.speaking = False
         self.last_partial_ms = 0.0
         self.last_partial_text = ""
+        self.has_signal = False
+        self.peak_db = -100.0
 
 
 def handle_connection(connection, engine, args):
@@ -392,7 +489,15 @@ def handle_connection(connection, engine, args):
                     continue
                 signal = message.get("signal")
                 if signal == "start":
-                    segmenter = Segmenter(engine, args)
+                    if segmenter is not None:
+                        raise ValueError("duplicate start")
+                    segmenter = (
+                        Utterance(engine)
+                        if message.get("openlocalasr_mode") == "utterance"
+                        else NativeStream(engine, args)
+                        if args.engine in NATIVE_STREAMS
+                        else Segmenter(engine, args)
+                    )
                     ws_send_json(connection, {"type": "server_ready"})
                 elif signal == "end":
                     if segmenter is not None:
@@ -410,6 +515,8 @@ def handle_connection(connection, engine, args):
     except (ConnectionError, OSError):
         pass
     finally:
+        if isinstance(segmenter, NativeStream):
+            segmenter.close()
         try:
             connection.close()
         except OSError:
@@ -417,10 +524,13 @@ def handle_connection(connection, engine, args):
 
 
 def main():
+    from ..domain.model_registry import ASSETS, CHECKPOINTS
     from ..engines.recognition_engines import create_engine
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--engine", choices=["sensevoice", "funasr"], default="sensevoice")
+    parser.add_argument(
+        "--engine", choices=["sensevoice", "funasr", *CHECKPOINTS, *ASSETS], default="sensevoice"
+    )
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--model_dir", required=True)
     parser.add_argument(
@@ -433,6 +543,13 @@ def main():
     parser.add_argument("--final-silence-ms", type=float, default=800.0)
     parser.add_argument("--max-segment-ms", type=float, default=18000.0)
     args = parser.parse_args()
+    if (
+        args.engine in ("qwen3_asr", "qwen3_asr_0_6b", "whisper", "vibevoice_asr", "fun_asr_nano")
+        and os.getenv("OPENLOCALASR_FUNASR_DEVICE", "cpu") == "cpu"
+    ):
+        # Re-decoding every growing prefix on CPU can queue multiple minutes
+        # of work before finish-task. Still emit finals at pauses/segment end.
+        args.partial_interval_ms = float("inf")
 
     # 完成模型加载后才监听端口，控制服务的 ready 表示真正可识别。
     engine = create_engine(args.engine, args.model_dir, args.threads)

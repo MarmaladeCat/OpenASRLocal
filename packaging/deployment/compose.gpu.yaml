@@ -1,0 +1,11 @@
+services:
+  asr:
+    environment:
+      OPENLOCALASR_DEVICES: ${OPENLOCALASR_DEVICES:-single}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+              count: all

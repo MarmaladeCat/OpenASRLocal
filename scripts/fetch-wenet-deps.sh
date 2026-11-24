@@ -103,11 +103,10 @@ fetch "https://github.com/google/glog/archive/v0.4.0.zip" \
 fetch "https://github.com/kkm000/openfst/archive/refs/tags/win/1.7.2.1.tar.gz" \
   "$ARCHIVES/openfst-1.7.2.1.tar.gz" \
   "e04e1dabcecf3a687ace699ccb43a8a27da385777a56e69da6e103344cc66bca"
-# GitHub source tarballs have no stable published checksum; the commit pin is
-# the integrity anchor. Hash verification is skipped ("-").
+# Verify the pinned archive before reusing it from a previous build.
 fetch "https://github.com/wenet-e2e/WeTextProcessing/archive/${WETEXT_COMMIT}.tar.gz" \
   "$ARCHIVES/wetextprocessing-${WETEXT_COMMIT}.tar.gz" \
-  "-"
+  "038a919f38378e63b1722554146de5f96164e09ad0ad7ffd2240ebbe53a3830c"
 
 extract "$ARCHIVES/libtorch-2.2.0-cpu.zip" "$BASE/libtorch"
 extract "$ARCHIVES/gflags-2.2.2.zip" "$BASE/gflags"

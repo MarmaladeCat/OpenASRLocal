@@ -6,6 +6,45 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_MODEL = "funasr_sensevoice_small"
+ASSETS = json.loads(Path(__file__).with_name("asr_assets.json").read_text(encoding="utf-8"))
+NATIVE_STREAMS = {"libtorch", "zipformer_zh_en", "voxtral_realtime", "nemotron_streaming"}
+
+
+# Only inference assets from these pinned upstream Transformers checkpoints.
+# Do not download alternate quantizations, NeMo archives or repository code.
+@dataclass(frozen=True)
+class Checkpoint:
+    files: tuple[str, ...]
+    weight_bytes: int
+    sha256: str
+
+
+_COMMON = ("config.json", "generation_config.json", "tokenizer.json", "tokenizer_config.json")
+CHECKPOINTS = {
+    "parakeet": Checkpoint(
+        (*_COMMON, "processor_config.json"),
+        2508311120,
+        "3a2026366188c8c68598edbbff92f8d11590a08e0ae2e6775544e7b07d6a5e11",
+    ),
+    "qwen3_asr": Checkpoint(
+        (*_COMMON, "processor_config.json", "chat_template.jinja"),
+        4076193080,
+        "2db53c7d81bd9b8cbc6a074e89be2c968a0d373fb4ee68bb1b1e14f7042dfee1",
+    ),
+    "whisper": Checkpoint(
+        (
+            *_COMMON,
+            "preprocessor_config.json",
+            "added_tokens.json",
+            "merges.txt",
+            "normalizer.json",
+            "special_tokens_map.json",
+            "vocab.json",
+        ),
+        1617824864,
+        "542566a422ae4f3fd23f1ba11add198fca01bbf82e66e6a2857b3f608b1eb9d1",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -20,6 +59,49 @@ class ModelSpec:
 
 
 BUILTINS = [
+    *(
+        ModelSpec(
+            name,
+            title,
+            description,
+            name,
+            ASSETS[name]["repository"],
+            revision=ASSETS[name]["revision"],
+        )
+        for name, title, description in (
+            ("voxtral_realtime", "Mistral Voxtral Mini 4B Realtime", "中 / 英等 13 种语言"),
+            ("firered_asr2", "FireRedASR2-AED", "普通话 / 方言 / 英语"),
+            ("qwen3_asr_0_6b", "Qwen3-ASR 0.6B", "中 / 英等多语种 · 轻量版"),
+            ("nemotron_streaming", "NVIDIA Nemotron 3.5 ASR Streaming 0.6B", "中 / 英等多语种"),
+            ("fun_asr_nano", "Fun-ASR-Nano-2512", "中文 / 英文 / 日文"),
+            ("zipformer_zh_en", "Streaming Zipformer · 中英双语", "CPU · 中英文"),
+            ("vibevoice_asr", "Microsoft VibeVoice-ASR", "多语种 · 原语转写"),
+        )
+    ),
+    ModelSpec(
+        "parakeet_tdt_v3",
+        "NVIDIA Parakeet TDT 0.6B v3",
+        "25 种欧洲语言 · 含英文，不含中文",
+        "parakeet",
+        "nvidia/parakeet-tdt-0.6b-v3",
+        revision="541d1f99c6b0c3cd0b11a95167540bb8edefd82b",
+    ),
+    ModelSpec(
+        "qwen3_asr_1_7b",
+        "Qwen3-ASR 1.7B",
+        "中 / 英等多语种 · 自动检测",
+        "qwen3_asr",
+        "Qwen/Qwen3-ASR-1.7B-hf",
+        revision="bcd2b5b7f32b480ab5790554cfa8347f246a14f3",
+    ),
+    ModelSpec(
+        "whisper_large_v3_turbo",
+        "OpenAI Whisper large-v3-turbo",
+        "中 / 英等多语种 · 原语转写",
+        "whisper",
+        "openai/whisper-large-v3-turbo",
+        revision="41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+    ),
     ModelSpec("sensevoice_small", "SenseVoice Small · WeNet", "中 / 英 / 粤 / 日 / 韩", "python"),
     ModelSpec(
         "wenetspeech_u2pp_conformer_libtorch",

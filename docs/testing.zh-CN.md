@@ -2,12 +2,14 @@
 
 [English](testing.md) | **简体中文**
 
+用 `tests/functional/check_device_matrix.py --realtime` 按录音速度送入 WS PCM，记录客户端首个非空文字、`finish-task` 到最后定稿的耗时。仅连接成功或收到中间结果不等于原生流式。`tests/functional/score_fleurs.py --help` 说明如何以固定清单及低音量子集对新一轮预测计分；未跑完整的组不参与排名。
+
 本文件是本产品开发与发布的验收约束；测试清单见 [可执行场景](../tests/functional/manifest.json)。
 必须能在只克隆本仓库的环境运行，不依赖父仓库或其他产品的源码/解释器。
 
 ## 本仓库内启动测试
 
-协议单元测试 Python 3.10+；实际 CPU 依赖包和模型推理使用 Python 3.12。服务没有 GUI，不需要 Node/Electron；浏览器仅可用于查看健康响应。
+协议单元测试 Python 3.10+；真实推理使用 Python 3.12。用浏览器验证模型设置页。
 
 ```bash
 python scripts/test.py list --suite core
@@ -26,7 +28,7 @@ python scripts/test.py run --suite core
 | 层次               | 必测内容                                                                                             |
 | ------------------ | ---------------------------------------------------------------------------------------------------- |
 | unit / core        | 模型目录/下载清单校验、安全解包、加载切换的会话锁、认证、HTTP/WS、标点与错误清理                     |
-| UI                 | 无独立图形 UI；管理与识别通过公开接口测试，不把缺少 UI 记为通过一项 UI 测试                          |
+| UI                 | 用浏览器打开 `/settings`，验证鉴权、列出已安装识别模型、依次切换两个模型并确认就绪。 |
 | 原生 / 安装 / 服务 | CPU 容器依赖/健康/认证；下载真实模型，以公开固定音频验证非空且正确的定稿；模型未就绪不能算识别通过   |
 | 性能               | 模型加载时间、固定音频 RTF、首个结果/总耗时、识别准确率、峰值 RSS；固定 CPU 线程、模型哈希和标点模式 |
 
@@ -45,7 +47,21 @@ python tests/check_container.py --image openlocalasr:test
 - 构建后源码、依赖锁或资源变化应重新确认候选包与源码的一致性。不能用历史报告替代当前候选。
 - 测试使用临时 HOME、端口、配置、数据库和虚构 Key，不访问正式用户数据，不重启用户桌面/输入法。
 
+## 源码 GPU 识别验证
+
+按[使用手册](user-guide.zh-CN.md)第 2.6 节启动 FunASR。在另一终端设置同一 API Key，用已知内容的公开录音（16 kHz、单声道 PCM16 WAV，不超过 60 秒）测试两个接口：
+
+```bash
+.venv/bin/python tests/functional/check_real_audio.py test-results/sample.wav --expect '录音中的已知短语'
+```
+
+非默认实例用 `--url` 或 `--model` 指定。保留推理进程的实际设备日志以及测试输出的 JSON（音频哈希、HTTP 文本、WS 定稿与用时）。两路均匹配短语是功能验证，不是准确率基准。
+
+`tests/functional/check_device_matrix.py --help` 给出真实模型矩阵入口。提供模型根目录、中英文 WAV、参考短语、新结果目录和按服务可见顺序排列的预期 GPU UUID。在两张预留的卡上分别运行 `cpu`、`single`、非默认卡序号、`all`、逆序指定两张卡；镜像内用 `--installed`。另用不挂载 GPU 设备的容器验证 CPU；`check_real_punctuation.py` 使用已配置的模型目录，规则回退不通过。WeNet libtorch 的 GPU 格记为不支持，不算 GPU 通过。
+
 ## 性能回归约束
+
+core 套件在不加载权重时检查弱语音、静音、直流、不同网络分块和缓冲上限。部署验收应选一条原始低音量真实录音，通过 HTTP 和 WS 核对已知短语。中断实时会话，确认其占用已释放；继续在同一服务送入数字静音、再送入该录音，检查定稿、就绪状态和活动会话数归零。计算 CER/WER 时保留失败及空转写的完整参考文本，并另报请求失败数。
 
 同一机器/系统/解释器/依赖、固定输入和固定资源哈希；固定 CPU 线程与服务配置。
 先预热，再交错运行基线与候选各至少 5 次，记录全部原始样本以及中位数、p95、错误率和峰值内存。

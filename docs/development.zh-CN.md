@@ -46,6 +46,6 @@ Linux 使用 Python 3.12.10 / Debian 12 容器，Windows 使用隔离原生 Pyth
 
 单独预览文档时，先创建 `test-results/`，再运行 `python scripts/release.py --docs test-results/product-docs.zip`。全部人工 Markdown、图片和链接附件保留原始字节与相对目录。平铺发行目录在相同内容的 README 副本旁保留 `release.md` / `release.zh-CN.md`，确保语言链接有效。
 
-维护使用手册、API、架构、开发发布、测试约束和 [版本说明](release.zh-CN.md)。发行 README 原样复制版本说明，文档 ZIP 保留图片和第三方说明。服务没有 GUI，手册图展示实际 HTTP 状态，明确是否激活真实模型。
+维护使用手册、API、架构、开发发布、测试约束和 [版本说明](release.zh-CN.md)。发行 README 原样复制版本说明，文档 ZIP 保留图片和第三方说明。手册图展示实际服务状态，明确是否激活真实模型。
 
 源码、模型注册描述、校验值、依赖约束、下载脚本和构建配方应提交；权重、第三方下载源码、运行时、模型缓存、真实配置与测试/发布产物忽略。第三方许可证不能被项目许可替代。审核后先推送本产品提交，再更新外层子模块引用。

@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-独立 CPU 识别服务，包含 FunASR/SenseVoice 推理依赖。目标机器只需要 Docker 与 Compose，
+标准包包含 CPU FunASR；amd64 的 `docker-full` 包还包含 CUDA 和两种 WeNet 运行时。目标机器需要 Docker 与 Compose，
 无需检出源码、安装 Python、OpenASRSoftwares 或 Portal。镜像与模型权重分开分发。
 安装前核对 `image.json` 的 CPU 架构：`linux/amd64` 或 `linux/arm64`。
 
@@ -25,7 +25,7 @@ docker compose logs -f asr
 没有 Compose 插件时，将 `docker compose` 换成 `docker-compose`。
 首次模型下载需要网络；离线部署时，将已有权重目录通过 `OPENLOCALASR_MODELS_DIR` 指定，
 跳过下载步骤。容器内部始终使用 `/models`，宿主机目录不随容器重建删除。
-默认模型不含 WeNet 原生 libtorch 运行时；需要 WeNet 时使用产品的专用 WeNet 镜像。
+`docker-full` 的 CPU 模式不需要 GPU 设备。GPU 模式需要主机装有兼容 NVIDIA 驱动及 NVIDIA Container Toolkit。在 `.env` 中设置 `OPENLOCALASR_DEVICES=single`、`all` 或逗号分隔的可见 GPU 序号/UUID，执行 `docker compose -f compose.yaml -f compose.gpu.yaml up -d`。在 `/settings` 手动选择一个已安装模型；只在选中卡上复制当前活动 ASR。原生 libtorch 识别及辅助 CT 标点使用 CPU。
 
 `OPENLOCALASR_MODEL` 留空可只启动管理/API 服务，再通过模型接口下载、加载模型。
 可选标点模型的下载命令为：

@@ -2,7 +2,7 @@
 
 [English](user-guide.md) | **简体中文**
 
-适用版本：**0.14.0**。OpenLocalASR 在本机运行模型，通过 HTTP/WebSocket 提供识别；没有独立桌面或设置网页。本手册介绍安装、模型准备、参数和接口操作，协议细节见 [API](API.zh-CN.md)。项目原创部分采用 [GPL v3](../LICENSE)，权重与框架另见 [第三方说明](../third_party/README.zh-CN.md)。
+适用版本：**0.14.0**。OpenLocalASR 在本机运行模型，通过 HTTP/WebSocket 提供识别，在 `/settings` 手动选择活动模型。协议细节见 [API](API.zh-CN.md)。项目原创部分采用 [GPL v3](../LICENSE)，权重与框架另见 [第三方说明](../third_party/README.zh-CN.md)。
 
 ## 1. 软件的逻辑架构
 
@@ -113,9 +113,67 @@ docker compose logs --tail 50 asr
 
 Portal 在另一台机器或容器中时，填从其环境可达的地址；容器 `127.0.0.1` 是容器自身。客户端仍填 Portal 的 HTTP(S) 地址与 ASR Key，不直接填 LocalASR Key。
 
+### 2.6 Linux x86-64：从源码启用 NVIDIA GPU
+
+在产品源码目录用 Python 3.12 安装 CUDA 版 PyTorch。需要兼容 CUDA 12.6 wheels 的 NVIDIA 驱动。CPU 离线包与 Docker 镜像不含此运行时。
+
+```bash
+OPENLOCALASR_PYTHON=python3.12 bash scripts/setup.sh --cuda
+export OPENLOCALASR_DATA="$PWD/runtime/localasr"
+bash scripts/download-model.sh funasr_sensevoice_small
+export OPENLOCALASR_API_KEY="$(.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+CUDA_VISIBLE_DEVICES=0 OPENLOCALASR_FUNASR_DEVICE=cuda bash scripts/run.sh --model funasr_sensevoice_small
+```
+
+将 `0` 替换为所选 GPU 的 UUID（`nvidia-smi -L` 可查）或 CUDA 序号。每个进程只暴露一张卡，进程内编号为 `cuda:0`。就绪前日志显示实际的 `ASR model device`，`/v1/models` 的 `replicas` 显示对应物理 UUID 和请求数。显式选 GPU 但无可用设备时，Python 识别模型加载失败。
+
+### 2.7 从干净 Linux 系统运行与打包
+
+从 Debian/Ubuntu x86-64 的产品源码目录运行（需要网络、Bash、apt 和安装系统包的权限）。脚本准备独立 Python 3.12.10、推理依赖、原生编译工具、WeNet 运行时和选中模型。GPU 模式需要主机已安装兼容的 NVIDIA 驱动；CPU 模式无需驱动。
+
+```bash
+bash scripts/bootstrap-linux.sh run --devices cpu --model funasr_sensevoice_small
+# 双卡示例：使用服务可见设备列表中的第 0、1 张
+bash scripts/bootstrap-linux.sh run --devices 0,1 --model funasr_paraformer_zh
+```
+
+启动前按第 2.3 节设置业务 Key。`prepare` 只准备环境；`run` 准备后启动服务。`--devices` 或 `OPENLOCALASR_DEVICES` 支持 `cpu`（默认）、`single`（第一张可见卡）、`all`（所有可见卡）和指定序号或完整 GPU UUID 列表。序号是 `CUDA_VISIBLE_DEVICES` 过滤后的序号。多卡时只加载当前活动模型，每张选中卡一个副本，并发请求优先发给会话最少的卡。原生 WeNet libtorch 的四个目录项使用一个 CPU 工作进程；WeNet Python SenseVoice 和四个 FunASR ASR 目录项支持 GPU。CT 标点是 CPU 辅助模型，不作为活动 ASR。
+
+`bash scripts/bootstrap-linux.sh build --deployment docker-full --arch amd64` 准备打包工具并在固定 Linux 环境中生成含 CPU/CUDA 推理依赖和 WeNet 运行时的镜像包。构建用户需可访问 Docker daemon；使用 GPU 容器还需要主机 NVIDIA Container Toolkit。解压加载后按第 2.4 节配置；CPU 使用 `compose.yaml`，GPU 使用 `docker compose -f compose.yaml -f compose.gpu.yaml up -d`。GPU 副本由 `OPENLOCALASR_DEVICES` 选择。权重独立存放，不随包分发。
+
+### 2.8 更多多语种识别模型
+
+| 模型 ID | 上游模型 | 语言与用途 | 权重下载量 |
+|---|---|---|---:|
+| `parakeet_tdt_v3` | NVIDIA Parakeet TDT 0.6B v3 | 25 种欧洲语言，包括英语，**不含普通话** | 2.51 GB |
+| `qwen3_asr_1_7b` | Qwen3-ASR 1.7B（官方 Transformers 权重） | 普通话、英语等多语种，自动检测语言 | 4.08 GB |
+| `whisper_large_v3_turbo` | OpenAI Whisper large-v3-turbo | 多语种，按录音原语言转写 | 1.62 GB |
+
+先使用更新后的推理环境（GPU 例如 `scripts/setup.sh --cuda`），再执行 `bash scripts/download-model.sh qwen3_asr_1_7b`，或通过 `POST /v1/models/download` 提交模型 ID。其他两个模型按需替换 ID 下载。服务固定 Hugging Face 仓库版本，只下载推理所需文件，并校验权重 SHA-256。磁盘须同时容纳下载缓存和安装目录；离线迁移时将**整个已安装模型目录**复制到模型根目录。下载不会切换模型，在 `/settings` 手动激活，或启动时指定 `--model` 和 `--devices`。三者支持 CPU 和每张选中 GPU 一个副本；WS 预览使用缓存语音重新解码，不是原生流式模型。
+
+CPU 上的 Qwen 和 Whisper 在停顿、分段或任务结束时给出定稿，不反复解码中间预览。慢速 CPU 上客户端应允许最多五分钟等待定稿，HTTP 音频长度上限仍为 60 秒。
+
+### 2.9 扩展模型与流式模式（Linux x86-64）
+
+使用 `openlocalasr-download --help` 查看安装参数。下载完成后，在 `/settings` 刷新并选择模型。`GET /v1/models` 中的 `streamingMode` 表示本服务的实际解码方式：`native` 按块更新模型状态；`segmented` 对整段或逐步增长的片段解码；`not-applicable` 是辅助标点模型。两类 ASR 均支持 HTTP 和 WebSocket，能显示中间文字并不代表原生流式。
+
+| 设置项（模型 ID） | 本服务的实时路径 | 选择依据 |
+|---|---|---|
+| `voxtral_realtime` | 原生流式 | Voxtral Mini 4B，多语种听写 |
+| `nemotron_streaming` | 原生流式 | Nemotron 3.5 ASR 0.6B，多语种听写 |
+| `zipformer_zh_en` | 原生流式 | CPU，中英双语 |
+| `firered_asr2` | 分段 | FireRedASR2-AED，中文方言及中英混说 |
+| `fun_asr_nano` | 分段 | Fun-ASR-Nano-2512，中英日 |
+| `qwen3_asr_0_6b` | 分段 | Qwen3-ASR 轻量版 |
+| `vibevoice_asr` | 分段 | VibeVoice-ASR，仅返回转写文本；HTTP 仍限 60 秒，不返回说话人轨道 |
+
+上述七款首次安装优先读取已有的固定版本 Hub 缓存；未命中时从 `https://hf-mirror.com` 直连下载，不经过系统代理。仅安装推理所需文件并逐个校验，之后可离线使用。WeNet 的四款 U2 模型也属于原生流式；SenseVoice、Paraformer、Parakeet TDT v3、Whisper turbo 和 Qwen3-ASR 1.7B 在本服务中使用分段路径。
+
 ## 3. 配置入口与具体使用
 
-### 3.1 没有设置页时如何配置
+### 3.1 手动切换活动模型
+
+浏览器访问 `http://127.0.0.1:10095/settings`，输入服务 Key、读取状态，选择已安装的识别模型并点“切换”。等 `status: ready` 再发送音频。未激活模型的请求会被拒绝，不会触发自动切换；切换前先结束现有识别会话。
 
 参数通过启动命令、环境变量和公开模型接口管理。启动参数与环境的更改需重启服务，模型接口的激活操作则作用于当前实例。服务不会将运行时选中的模型自动写回你的启动配置。
 

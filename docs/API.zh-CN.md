@@ -79,6 +79,8 @@ FunASR/SenseVoice 离线模型使用 VAD 与阶段性重识别提供预览；WeN
 
 ## HTTP WAV 转写
 
+Python FunASR 和 SenseVoice 对完整 WAV 做一次整段识别，弱语音无需先超过流式能量门限。工作进程对较弱信号最多放大 32 倍并限制峰值，不解码数字静音或恒定直流。实时 WS 按固定 40 毫秒窗口跟踪局部音量，收到 `finish-task` 时处理剩余音频。原生 libtorch 模型使用自己的解码与端点规则。空转写表示没有识别出文字；不能据此判断服务是否就绪。
+
 `POST /api/v1/services/aigc/multimodal-generation/generation`
 
 ```json
@@ -107,7 +109,9 @@ FunASR/SenseVoice 离线模型使用 VAD 与阶段性重识别提供预览；WeN
 
 ## 管理接口
 
-- `GET /v1/models`：active/status/error/sessions 和模型目录/下载进度。
+`GET /settings` 提供静态模型设置页。读取模型状态与切换仍需 Bearer Key。`GET /v1/models` 返回 `devicePolicy` 与 `replicas`，列出每个副本的 GPU UUID 或 `cpu`、当前会话数和本次激活以来分配的请求数。每个会话固定到同一副本；切换时先停止旧模型全部副本，再加载新模型。
+
+- `GET /v1/models`：active/status/error/sessions 和模型目录/下载进度。每项包含 `streamingMode`：`native` 为复用解码状态的原生流式，`segmented` 为分段解码（可有预览），`not-applicable` 为辅助标点。三种值不改变 WS 消息格式。
 - `POST /v1/models/download`：`{"model":"模型名称"}`，返回 202。
 - `PUT /v1/models/active`：`{"model":"已安装模型名称"}`，异步加载并返回 202；会话进行中返回 409。
 - 未指定模型时 health 为 unconfigured；指定模型但缺失/加载失败时为 error，加载中与 ready 状态需按响应确认。下载完成还需显式激活，202 不代表已经就绪。

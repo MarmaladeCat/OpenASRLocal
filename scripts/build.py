@@ -12,19 +12,26 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--deployment", choices=("local", "docker", "windows"), required=True)
+    parser.add_argument(
+        "--deployment", choices=("local", "docker", "docker-full", "windows"), required=True
+    )
     parser.add_argument("--arch", choices=("amd64", "arm64"), default="amd64")
     parser.add_argument("--build-network")
     args = parser.parse_args()
+    if args.deployment == "docker-full" and args.arch != "amd64":
+        parser.error("docker-full requires Linux amd64")
+    container = args.deployment.startswith("docker")
     target = "windows" if args.deployment == "windows" else "linux"
     before = prepare_candidates(target, args.arch)
     command = [
         sys.executable,
-        "scripts/" + ("build_image.py" if args.deployment == "docker" else "build_native.py"),
+        "scripts/" + ("build_image.py" if container else "build_native.py"),
         "--arch",
         args.arch,
     ]
-    if args.deployment != "docker":
+    if args.deployment == "docker-full":
+        command += ["--full"]
+    if not container:
         command += ["--platform", target]
     if args.build_network:
         command += ["--build-network", args.build_network]

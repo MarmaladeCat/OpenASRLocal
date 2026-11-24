@@ -12,7 +12,7 @@ requires-python = ">=3.10"
 dependencies = ["aiohttp>=3.12,<4", "websockets==13.1"]
 
 [project.optional-dependencies]
-funasr = ["funasr==1.4.16", "modelscope==1.40.1", "torch==2.9.1", "torchaudio==2.9.1", "numpy", "pyyaml"]
+funasr = ["funasr==1.4.16", "modelscope==1.40.1", "torch==2.9.1", "torchaudio==2.9.1", "numpy", "pyyaml", "transformers==5.24.0", "huggingface-hub>=1.31,<3", "mistral-common[audio]==1.13.1", "sherpa-onnx==2.0.3", "soxr", "kaldi-native-fbank", "textgrid", "cn2an", "peft"]
 
 [project.scripts]
 openlocalasr = "openlocalasr.api.server:main"
@@ -21,6 +21,9 @@ openlocalasr-download = "openlocalasr.entrypoints.download_cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["openlocalasr*"]
+
+[tool.setuptools.package-data]
+"openlocalasr.domain" = ["asr_assets.json"]
 
 [tool.ruff]
 target-version = "py310"

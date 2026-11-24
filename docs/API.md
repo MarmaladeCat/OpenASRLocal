@@ -71,6 +71,8 @@ Supported parameters: format, sample_rate, punctuation_prediction_enabled. heart
 
 ## HTTP WAV transcription
 
+The Python FunASR and SenseVoice workers decode each complete WAV as one utterance; quiet speech does not have to cross a streaming energy threshold. The worker can boost a quiet signal by up to 32× while limiting peaks; digital silence and constant DC are not decoded. In live WS mode the same workers track local signal level in fixed 40 ms windows and flush residual audio on `finish-task`. Native libtorch models use their own decoder and endpoint rules. An empty transcript means no text was recognized; it is not a readiness test.
+
 POST /api/v1/services/aigc/multimodal-generation/generation:
 
 ```json
@@ -97,7 +99,9 @@ Supports 16 kHz mono PCM16 WAV Data URI, ≤60 seconds, body ≤4 MB. No public 
 
 ## Management
 
-- GET /v1/models: active/status/error/sessions, catalog/download progress.
+`GET /settings` serves a static browser client. Reading model state and switching still require the Bearer key. `GET /v1/models` includes `devicePolicy` and `replicas` (device UUID or `cpu`, current sessions and requests assigned since activation). A session stays on its assigned replica until closed. Switching stops every previous replica before loading the new active model.
+
+- GET /v1/models: active/status/error/sessions, catalog/download progress. Each entry has `streamingMode`: `native` for incremental decoder state, `segmented` for offline segment decoding (with optional previews), `not-applicable` for punctuation. It does not change the WS message format.
 - POST /v1/models/download: `{"model":"model-name"}` → 202.
 - PUT /v1/models/active: `{"model":"installed-model-name"}` → asynchronous 202, or 409 during sessions.
 - No configured model: unconfigured. Missing/failed requested model: error. Inspect loading/ready explicitly. Download requires separate activation; 202 is not readiness.

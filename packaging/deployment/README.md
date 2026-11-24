@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Standalone CPU ASR with FunASR/SenseVoice dependencies. Target hosts need Docker/Compose, not source, Python, OpenASRSoftwares, or Portal. Images/weights ship separately. Verify image.json architecture: linux/amd64 or linux/arm64.
+Standalone ASR; the standard bundle supplies CPU FunASR, the amd64 `docker-full` bundle also includes CUDA and both WeNet runtimes. Target hosts need Docker/Compose; images and weights ship separately. Verify the architecture in `image.json`.
 
 ## Install and start
 
@@ -19,7 +19,9 @@ docker compose ps
 docker compose logs -f asr
 ```
 
-Without the plugin, use docker-compose. First download needs network; offline users set OPENLOCALASR_MODELS_DIR to prepared weights and skip download. Container path remains /models; host data survives recreation. Default image lacks WeNet native libtorch; use the dedicated product WeNet image if needed.
+Without the plugin, use docker-compose. First download needs network; offline users set OPENLOCALASR_MODELS_DIR to prepared weights and skip download. Container path remains /models; host data survives recreation.
+
+With `docker-full`, CPU needs no GPU device. For GPU, install a compatible NVIDIA driver and NVIDIA Container Toolkit on the host. Set `OPENLOCALASR_DEVICES=single`, `all`, or a comma-separated list of visible GPU ordinals/UUIDs in `.env`. Start with `docker compose -f compose.yaml -f compose.gpu.yaml up -d`. Select one installed model at `/settings`. Only that ASR model is replicated across the selected cards. Native libtorch decoding and auxiliary CT punctuation stay on CPU.
 
 Empty OPENLOCALASR_MODEL starts management/API only; download/load through model APIs later. Optional punctuation:
 

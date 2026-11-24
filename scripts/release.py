@@ -171,7 +171,7 @@ def collect(platform, arch):
                 candidates.append(
                     (
                         path,
-                        f"{name}_{version}_{platform}_{arch}_{'docker' if variant.name == 'container' else 'local-' + variant.name if platform == 'linux' and variant.name != 'local' else variant.name}{extension}",
+                        f"{name}_{version}_{platform}_{arch}_{'docker' if variant.name == 'container' else 'local-' + variant.name if platform == 'linux' and variant.name not in ('local', 'docker-full') else variant.name}{extension}",
                         variant.name,
                     )
                 )
@@ -217,7 +217,7 @@ def collect(platform, arch):
                     "platform": platform,
                     "architecture": arch,
                     "deployment": "docker"
-                    if variant == "container"
+                    if variant in ("container", "docker-full")
                     else "windows"
                     if platform == "windows"
                     else "local",
