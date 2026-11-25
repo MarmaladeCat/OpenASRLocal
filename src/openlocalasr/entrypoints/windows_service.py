@@ -123,10 +123,18 @@ def main():
         configuration(args.config)
         command = subprocess.list2cmdline([sys.executable, "-m", __spec__.name, "run",
                                           "--name", args.name, "--config", str(args.config.absolute())])
-        subprocess.run(["sc.exe", "create", args.name, "binPath=", command, "start=", "auto",
-                        "DisplayName=", args.name], check=True)
-        subprocess.run(["sc.exe", "description", args.name,
-                        "OpenLocalASR HTTP/WS recognition and web administration"], check=True)
+        for operation in (
+            ["sc.exe", "create", args.name, "binPath=", command, "start=", "auto",
+             "DisplayName=", args.name],
+            ["sc.exe", "description", args.name,
+             "OpenLocalASR HTTP/WS recognition and web administration"],
+        ):
+            # sc.exe emits the Windows ANSI code page even under Python UTF-8 mode.
+            result = subprocess.run(operation, capture_output=True, text=True,
+                                    encoding="mbcs", errors="replace")
+            print(result.stdout, end="")
+            print(result.stderr, end="", file=sys.stderr)
+            result.check_returncode()
     elif args.action == "status":
         print(json.dumps({"name": args.name, "state": win32serviceutil.QueryServiceStatus(args.name)[1]}))
     else:

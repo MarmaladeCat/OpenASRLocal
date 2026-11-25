@@ -2,9 +2,11 @@
 
 import asyncio
 import json
+import os
 import sys
 import tempfile
 import unittest
+import venv
 from pathlib import Path
 from unittest.mock import patch
 
@@ -176,11 +178,15 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             Settings(self._invalid_settings())
 
-    async def test_managed_interpreter_keeps_venv_symlink_path(self):
+    async def test_managed_interpreter_keeps_venv_path(self):
         directory = self.root / "runtimes/qwen-cpu"
         executable = interpreter(directory)
-        executable.parent.mkdir(parents=True)
-        executable.symlink_to(sys.executable)
+        if os.name == "nt":
+            # Windows venvs use executable redirectors, not privileged symlinks.
+            venv.create(directory, with_pip=False)
+        else:
+            executable.parent.mkdir(parents=True)
+            executable.symlink_to(sys.executable)
         (directory / "runtime.json").write_text(json.dumps({"name": "qwen-cpu", "engine": "qwen",
                                                             "device": "cpu", "status": "ready"}))
         self.assertEqual(self.envs.resolve("qwen-cpu", "qwen-asr", ["cpu"]), str(executable.absolute()))

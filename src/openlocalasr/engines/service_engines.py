@@ -1,5 +1,6 @@
 """Process-local adapters. Constructors and inference run only in worker processes."""
 
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -76,6 +77,10 @@ class FunASR(OfflineEngine):
         torch.set_num_threads(threads)
         self.model = AutoModel(model=str(directory), device=device, ncpu=threads,
                                disable_update=True, trust_remote_code=False)
+        actual = next(self.model.model.parameters()).device
+        if actual.type != ("cpu" if device == "cpu" else "cuda"):
+            raise RuntimeError(f"FunASR requested {device}, but model weights are on {actual}")
+        logging.info("FunASR model weights loaded on %s", actual)
 
     def transcribe(self, pcm, options):
         if len(pcm) < 3200:

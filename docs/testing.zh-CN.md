@@ -35,6 +35,13 @@ Windows SCM：隔离桌面执行 `python scripts/test.py setup --suite windows-n
 先执行 `setup --suite ui`，再给 Windows 包检查追加 `--ui`，可对 SCM 监听运行同一双语浏览器流程。
 真实模型模式还强制结束本轮服务进程、确认子进程回收、重新启动并识别；所有运行检查端口占用时启动失败。
 
+实机 Windows CUDA 验证先准备本产品独立的 Python 3.12 引擎环境，安装固定版本的 Torch/Torchaudio
+及兼容当前驱动的 CUDA wheel。在真实模型 SCM 命令上追加
+`--device cuda:0 --engine-python <python.exe绝对路径> --expect <已知短语>`。
+服务在 Session 0 使用该解释器，报告保存副本设备，以及重启前、重启后、强制结束进程后恢复的
+HTTP/WS 识别结果。相同音频追加 `--device cpu` 可进行 CPU 对照；短语验证不代表语料准确率。
+Windows 单元测试使用真实 venv 重定向器；符号链接解压检查仍需提权或开发者模式，缺少权限时记录为不完整。
+
 当前服务协议需覆盖鉴权 `/v1/service`、未配置/加载/错误快照、默认切换与同名替换版本、
 省略 model 的 HTTP/WS 请求，以及旧版本在推理前被拒绝（含排队准入）。保留显式模型的旧协议覆盖。
 

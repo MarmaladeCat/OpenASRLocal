@@ -32,6 +32,15 @@ After `setup --suite ui`, add `--ui` to the Windows package check to run the sam
 journey against the SCM listener. Real-model mode also kills the owned service process, verifies worker
 reclamation, restarts and recognizes again. All runs check that an occupied port fails service startup.
 
+For a physical Windows CUDA check, prepare this product's Python 3.12 engine environment with
+the pinned Torch/Torchaudio version and a CUDA wheel compatible with the installed driver. Add
+`--device cuda:0 --engine-python <absolute-python.exe> --expect <known-phrase>` to the real-model
+SCM command. The service uses this interpreter in Session 0; the report records replica placement
+and HTTP/WS results before restart, after restart and after forced process termination. Use the
+same audio with `--device cpu` for a CPU comparison. A known-phrase check is not corpus accuracy.
+Windows unit tests use real venv redirectors; symlink extraction checks still require elevation
+or Developer Mode and remain incomplete when that privilege is unavailable.
+
 Active-service protocol checks cover authenticated `/v1/service`, unconfigured/loading/error snapshots,
 default changes and same-name replacement revisions, model-omitted HTTP/WS requests and stale revisions
 rejected before inference, including queued admission. Keep explicit-model legacy requests covered.

@@ -1,4 +1,4 @@
-"""Actual SCM acceptance; optional packaged runtime and real CPU HTTP/WS recognition."""
+"""Actual SCM acceptance; optional packaged runtime and real CPU/CUDA HTTP/WS recognition."""
 
 import argparse
 import asyncio
@@ -29,6 +29,9 @@ def main():
     parser.add_argument("--model")
     parser.add_argument("--models-dir", type=Path)
     parser.add_argument("--audio", type=Path)
+    parser.add_argument("--device", default="cpu", help="Replica device: cpu or cuda:0")
+    parser.add_argument("--engine-python", type=Path, help="Product-owned inference interpreter")
+    parser.add_argument("--expect", help="Known phrase required in both real recognition paths")
     parser.add_argument("--runtime-install", choices=("funasr", "whisper", "sherpa", "qwen"))
     parser.add_argument("--ui", action="store_true", help="Run prepared product Playwright checks against SCM")
     parser.add_argument("--node", default="node", help="Node executable for optional browser checks")
@@ -38,6 +41,10 @@ def main():
         parser.error("requires elevated Windows")
     if args.model and not (args.models_dir and args.audio):
         parser.error("--model requires --models-dir and --audio")
+    if args.engine_python and args.runtime_install:
+        parser.error("choose --engine-python or --runtime-install")
+    if args.device != "cpu" and (not args.model or args.runtime_install):
+        parser.error("CUDA requires --model and a prepared engine, not CPU runtime installation")
     import win32api
     import win32event
     import win32process
@@ -60,7 +67,7 @@ def main():
         try:
             assert win32event.WaitForSingleObject(process["hProcess"], 1800000) == win32event.WAIT_OBJECT_0
             code = win32process.GetExitCodeProcess(process["hProcess"])
-            print(output.read_text(encoding="utf-8") if output.exists() else "No elevated test output")
+            print(output.read_text(encoding="utf-8", errors="replace") if output.exists() else "No elevated test output")
             raise SystemExit(code)
         finally:
             win32api.CloseHandle(process["hProcess"])
@@ -72,6 +79,8 @@ def main():
         win32api.SetStdHandle(-11, msvcrt.get_osfhandle(1))
         win32api.SetStdHandle(-12, msvcrt.get_osfhandle(2))
         sys.stdout = sys.stderr = log
+    os.environ["PYTHONUTF8"] = "1"
+    os.environ["PYTHONIOENCODING"] = "utf-8"
 
     root = ROOT / "test-results" / ("windows-service-" + uuid.uuid4().hex[:10])
     root.mkdir(parents=True)
@@ -95,11 +104,14 @@ def main():
            "OPENLOCALASR_PORT": str(port), "OPENLOCALASR_MODEL": "", "OPENLOCALASR_PUNCTUATION": "off"}
     if wheelhouse:
         env["OPENLOCALASR_WHEELHOUSE"] = str(wheelhouse)
+    if args.engine_python:
+        env["OPENLOCALASR_INFERENCE_PYTHON"] = str(args.engine_python.resolve())
     config = root / "host.json"
     config.write_text(json.dumps({"environment": env}), encoding="utf-8")
     command = [str(python), "-m", "openlocalasr.entrypoints.windows_service"]
     report = {"checks": [], "package": str(args.package) if args.package else None,
-              "platform": platform.platform(), "python": platform.python_version()}
+              "platform": platform.platform(), "python": platform.python_version(),
+              "device": args.device, "recognitions": []}
     if args.package:
         with args.package.open("rb") as stream:
             report["package_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -167,7 +179,6 @@ def main():
             "input": {"messages": [{"role": "user", "content": [{"input_audio": {
                 "data": "data:audio/wav;base64," + base64.b64encode(audio).decode()}}]}]}})
         assert result["output"]["text"].strip(), result
-        report["file"] = result
         with wave.open(str(args.audio), "rb") as wav:
             assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, 16000)
             pcm = wav.readframes(wav.getnframes())
@@ -192,7 +203,15 @@ def main():
                     if kind == "result-generated" and event["payload"]["output"]["sentence"]["sentence_end"]:
                         finals.append(event["payload"]["output"]["sentence"]["text"])
                 assert "".join(finals).strip()
-                report["realtime"] = finals
+                if args.expect:
+                    def normalized(text):
+                        return "".join(c for c in text.casefold() if c.isalnum())
+                    expected = normalized(args.expect)
+                    assert expected and all(expected in normalized(text) for text in
+                                            (result["output"]["text"], "".join(finals)))
+                report["recognitions"].append({"service": service, "file": result,
+                                               "realtime": finals,
+                                               "deployments": request("/v1/deployments")})
 
     installed = False
     try:
@@ -246,14 +265,18 @@ def main():
             report["checks"].append("offline-managed-runtime")
         if args.model:
             request("/v1/deployments", "POST", {"name": "real", "model": args.model, "offline": True,
+                    "devices": [args.device],
                     "runtime": args.runtime_install + "-cpu" if args.runtime_install else ""})
             before = wait_ready()
+            replicas = request("/v1/deployments")["deployments"]
+            real = next(item for item in replicas if item["name"] == "real")
+            assert [item["device"] for item in real["replicas"]] == [args.device], real
             asyncio.run(recognize(before))
             control("restart")
             after = wait_ready()
             assert after["active"]["revision"] != before["active"]["revision"]
             asyncio.run(recognize(after))
-            report["checks"].append("real-cpu-http-ws-before-after-restart")
+            report["checks"].append("real-" + args.device + "-http-ws-before-after-restart")
         handles = process_handles()
         if args.model:
             assert len(handles) >= 2, "expected a real inference worker"
@@ -287,11 +310,13 @@ def main():
         installed = False
         assert (root / "data/service.json").exists()
         report["checks"] += ["graceful-stop", "port-released", "uninstall-keeps-data"]
+        report["status"] = "passed"
     finally:
         if installed:
             control("remove")
         if sys.exc_info()[0] and (root / "data/service.log").exists():
             print((root / "data/service.log").read_text(encoding="utf-8")[-16000:])
+        report.setdefault("status", "failed")
         (root / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps(report, ensure_ascii=False, indent=2))
         print("Report:", root / "report.json")

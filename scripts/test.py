@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import uuid
 import venv
 import zipfile
 from datetime import datetime, timezone
@@ -264,6 +265,11 @@ def run_case(directory, manifest, case, report_dir, env, ui_tool):
 
 
 def main():
+    # Native Windows tools can write ACP bytes into a UTF-8 scenario log. A failed
+    # test must still produce its report when the parent console uses GBK.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["list", "setup", "run"])
     parser.add_argument("--product", choices=["all", *PRODUCTS], default="all")
@@ -331,7 +337,7 @@ def main():
     report_dir = (
         ROOT
         / "test-results/functional"
-        / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ-") + TARGET)
+        / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ-") + TARGET + "-" + uuid.uuid4().hex[:8])
     )
     report_dir.mkdir(parents=True)
     report = {
