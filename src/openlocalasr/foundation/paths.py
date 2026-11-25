@@ -18,11 +18,12 @@ def models_directory():
 def configure_caches():
     cache = data_directory() / "cache"
     for variable, name in (("HF_HOME", "huggingface"), ("MODELSCOPE_CACHE", "modelscope"),
-                           ("TORCH_HOME", "torch"), ("XDG_CACHE_HOME", "xdg")):
+                           ("TORCH_HOME", "torch"), ("XDG_CACHE_HOME", "xdg"), ("PIP_CACHE_DIR", "pip")):
         os.environ.setdefault(variable, str(cache / name))
 
 
 def binary_path():
     return Path(
-        os.environ.get("OPENLOCALASR_BINARY", data_directory() / "engines/websocket_server_main")
+        os.environ.get("OPENLOCALASR_BINARY", data_directory() / "engines" /
+                       ("websocket_server_main.exe" if os.name == "nt" else "websocket_server_main"))
     ).expanduser()

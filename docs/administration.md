@@ -4,7 +4,7 @@
 
 OpenLocalASR runs as a background/server process. Its `/admin` page is served by the same HTTP
 listener; neither a desktop nor Node.js is required on the server. Closing the browser leaves
-recognition running. Use a process supervisor such as systemd for unattended operation.
+recognition running. See [Windows SCM, systemd and Docker hosting](service-hosting.md) for unattended operation.
 
 ## Start and connect
 

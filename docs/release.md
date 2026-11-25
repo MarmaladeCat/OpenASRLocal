@@ -6,6 +6,14 @@ Independent shared ASR service **0.14.0**, public protocol v1. Product versions 
 
 ## Capabilities
 
+- Windows SCM hosting with automatic-start registration, Session 0 operation, graceful stop/restart,
+  process-tree ownership and data-preserving removal. Native Linux and Docker use the same application
+  and public features; see [service hosting](service-hosting.md).
+
+- Authenticated `/v1/service` describes the active model, readiness and file/realtime capabilities.
+  Recognition can omit model selection; optional revision guards reject stale service snapshots before
+  inference, while existing named-deployment clients retain their v1 interface.
+
 - Headless service with English/Chinese `/admin`, authenticated management, persistent deployments
   and default selection, model downloads, runtime installation/checks and device/status inspection.
 - Named multi-model CPU/CUDA deployments; isolated one-session workers, multiple replicas,

@@ -9,6 +9,30 @@
 默认端口 10095。所有业务 HTTP 和 WebSocket 握手携带 `Authorization: Bearer <API Key>`。
 无需 OpenNotes token。`GET /health` 公开返回服务名及模型状态。
 
+## 当前服务发现
+
+鉴权 `GET /v1/service` 返回 `service: "OpenLocalASR"`、`protocolVersion: 1`、
+`selection: "active"`、`servingMode`（`single` / `shared`）、`status` 和 `active`。
+未配置时 `active` 为 null；否则包含部署名 `name`、目录模型 ID `model`、不透明版本标记
+`revision` 和 `capabilities`。这是只读当前服务快照，不是可选模型列表。
+只有 `status: "ready"` 可以识别；加载或错误状态仍返回 HTTP 200，便于显示真实状态。
+响应禁止缓存，不暴露执行路径或凭据。
+
+`capabilities.inputs` 列出 `realtime` 和/或 `file`；`inference` 区分 `native_streaming`
+（原生流式）与 `offline_segments`（离线分段），不能仅从 WebSocket 推断算法。
+`previews`、`hotwords`、`max_hotwords`、`language` 描述模型能力。
+`interfaces.realtime.path` 和 `interfaces.file.path` 提供下文的入口；
+`interfaces.file.maxRecordingMs` 为 60000。`audio` 表示 PCM16、16000 Hz、单声道；
+`recognitionTimeoutMs` 表示最终结果预算，兼顾较慢的 CPU 部署。
+
+新客户端省略 `model`，跟随 LocalASR 当前启用部署。将查询所得 `active.revision` 作为
+`expected_revision` 放入 WS run-task 的 payload 或 HTTP 请求体顶层。此字段只校验快照，
+**不会选择或激活模型**。当前部署改变、部署替换或服务重启会使标记失效，在推理前返回
+HTTP 409 `SERVICE_CHANGED` 或 WS `task-failed` / `SERVICE_CHANGED`；排队准入后再次校验。
+已经准入的任务保持原模型至结束。文件客户端在录音前绑定版本、录音后随文件提交。
+冲突后不自动重放录音，应重新查询并开始新任务。旧客户端仍可显式传部署 `model`，
+Portal 不使用此选择机制；模型的管理与切换由 LocalASR 负责。
+
 ## 实时 WebSocket
 
 路径：`/api-ws/v1/inference`。一个连接对应一个任务，任务结束后关闭连接。
@@ -24,7 +48,7 @@
     "task_group": "audio",
     "task": "asr",
     "function": "recognition",
-    "model": "funasr_sensevoice_small",
+    "expected_revision": "来自-v1-service-的版本标记",
     "parameters": { "format": "pcm", "sample_rate": 16000, "punctuation_prediction_enabled": true },
     "input": {}
   }
@@ -83,7 +107,7 @@
 
 ```json
 {
-  "model": "funasr_sensevoice_small",
+  "expected_revision": "来自-v1-service-的版本标记",
   "input": {
     "messages": [
       {

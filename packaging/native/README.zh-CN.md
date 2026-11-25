@@ -21,6 +21,12 @@ Microsoft Visual C++ 运行库。CUDA 还需兼容 NVIDIA 宿主驱动，通常�
 服务管理器。`/health` 公开，识别要求部署 ready。Qwen 有独立适配器，不依赖 whisper.cpp。
 当前包未启用 NVIDIA 之外的 GPU 厂商。
 
+Windows 提供 SCM 托管入口：管理员终端执行 `run.cmd service install --config <绝对路径JSON>`，
+再执行 `run.cmd service start`。还支持 `status`、`stop`、`restart`、`remove`，`--name` 指定实例。
+私有 JSON 的 `environment` 对象设置 `OPENLOCALASR_API_KEY`、绝对路径 `OPENLOCALASR_DATA` 和
+`OPENLOCALASR_WHEELHOUSE`，以及其他可选 `OPENLOCALASR_*`。SCM 不继承终端环境。
+安装启用自动启动，卸载保留数据。详见文档归档中的双语 `service-hosting.zh-CN.md`。
+
 升级前停止服务，保留数据目录，解压匹配的新包；依赖变化时重建受管环境，不跨机器搬运 venv。
 迁移到新数据目录可用仅 wheels 安装器的 `--migrate-data-from OLD_ROOT`，保留源目录且不覆盖已有数据。
 提权安装时可用 `--data-owner` 设置所有者。详见发行文档归档中的管理/使用手册。

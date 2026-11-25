@@ -8,6 +8,13 @@
   "prepareUI": [["node", "tests/setup_browser.cjs"]],
   "cases": [
     {
+      "id": "windows-service",
+      "suite": "windows-native",
+      "title": "Windows SCM service lifecycle",
+      "expected": "Real SCM installation, Session 0 startup, authenticated management, restart persistence, stop and removal; real inference requires explicit weights/audio.",
+      "command": ["{python}", "tests/check_windows_service.py"]
+    },
+    {
       "id": "web-administration",
       "suite": "ui",
       "title": "浏览器管理、双语、持久化与移动布局",

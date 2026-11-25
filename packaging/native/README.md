@@ -25,6 +25,13 @@ launch stops with Ctrl+C; use a service supervisor for unattended operation. `/h
 recognition requires a ready deployment. Qwen uses its independent adapter, with no whisper.cpp
 dependency. GPU vendors other than NVIDIA are not enabled in current packages.
 
+Windows includes an SCM host: `run.cmd service install --config <absolute-host-JSON>`, then
+`run.cmd service start`. Other actions are `status`, `stop`, `restart`, `remove`; optional `--name`
+selects an instance. Use an elevated terminal. The private JSON contains an `environment` object with
+`OPENLOCALASR_API_KEY`, absolute `OPENLOCALASR_DATA` and `OPENLOCALASR_WHEELHOUSE`, and optional
+`OPENLOCALASR_*` settings. SCM does not inherit the terminal environment. Installation enables automatic
+startup; removal retains data. See the documentation archive's bilingual `service-hosting.md` guide.
+
 Stop before upgrading, retain the data directory, extract a matching new release, and rebuild
 managed environments when dependencies change. Do not relocate a venv between machines. To migrate
 an old data root into a new destination, wheels-only `install.py --migrate-data-from OLD_ROOT`

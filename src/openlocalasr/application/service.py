@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import secrets
 import socket
@@ -37,11 +38,13 @@ class Replica:
     state: str = "loading"
     requests: int = 0
     native_binary: bool = False
+    stderr_task: object = None
 
 
 @dataclass
 class RunningDeployment:
     config: Deployment
+    revision: str = field(default_factory=lambda: secrets.token_hex(16))
     state: str = "preparing"
     error: str = ""
     replicas: list = field(default_factory=list)
@@ -74,6 +77,7 @@ class ServiceManager:
             if item.state == "ready" and not any(r.state == "ready" for r in item.replicas):
                 item.state, item.error = "error", "all inference workers exited"
             result.append({**item.config.public(), "status": item.state, "error": item.error,
+                           "revision": item.revision,
                            "waiting": item.waiting,
                            "capabilities": local_capabilities(catalog[item.config.model], self.root / item.config.model),
                            "replicas": [{"device": r.device, "status": r.state,
@@ -202,15 +206,8 @@ class ServiceManager:
                 if spec.runtime == "libtorch":
                     await self._prepare_binary(replica, spec, config, env)
                     continue
-                spawning = asyncio.create_task(asyncio.create_subprocess_exec(
-                    python, "-c", BOOTSTRAP,
-                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, env=env))
-                try:
-                    replica.child = await asyncio.shield(spawning)
-                except asyncio.CancelledError:
-                    replica.child = await spawning
-                    await self._stop(replica)
-                    raise
+                await self._spawn(replica, [python, "-c", BOOTSTRAP], env,
+                                  stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
                 settings = {"runtime": spec.runtime, "directory": str(self.root / spec.name),
                             "device": resolved, "compute_type": config.compute_type,
                             "threads": config.threads, "token": replica.token}
@@ -239,16 +236,11 @@ class ServiceManager:
             probe.bind(("127.0.0.1", 0))
             replica.port = probe.getsockname()[1]
         replica.native_binary = True
-        env["LD_LIBRARY_PATH"] = str(self.binary.parent / "lib") + os.pathsep + env.get("LD_LIBRARY_PATH", "")
+        library_path = "PATH" if os.name == "nt" else "LD_LIBRARY_PATH"
+        env[library_path] = str(self.binary.parent / "lib") + os.pathsep + env.get(library_path, "")
         command = LibTorchRuntime().command(str(directory), weight, replica.port, str(self.binary))
         command[command.index("--core_number") + 1] = str(config.threads)
-        spawning = asyncio.create_task(asyncio.create_subprocess_exec(*command, env=env))
-        try:
-            replica.child = await asyncio.shield(spawning)
-        except asyncio.CancelledError:
-            replica.child = await spawning
-            await self._stop(replica)
-            raise
+        await self._spawn(replica, command, env, stdout=asyncio.subprocess.DEVNULL)
         async def listen():
             while replica.child.returncode is None:
                 try:
@@ -262,6 +254,22 @@ class ServiceManager:
             raise RuntimeError("WeNet binary exited while preparing")
         await asyncio.wait_for(listen(), config.load_timeout)
         replica.state = "ready"
+
+    async def _spawn(self, replica, command, env, **pipes):
+        spawning = asyncio.create_task(asyncio.create_subprocess_exec(
+            *command, env=env, stderr=asyncio.subprocess.PIPE, **pipes))
+        try:
+            replica.child = await asyncio.shield(spawning)
+            replica.stderr_task = asyncio.create_task(self._diagnostics(replica.child.stderr))
+        except asyncio.CancelledError:
+            replica.child = await spawning
+            await self._stop(replica)
+            raise
+
+    async def _diagnostics(self, stream):
+        # A service has no console; give frameworks a real stderr pipe and drain it continuously.
+        while chunk := await stream.read(4096):
+            logging.getLogger("openlocalasr.worker").info(chunk.decode("utf-8", errors="replace").rstrip())
 
     async def _health(self, replica):
         async with ClientSession(timeout=ClientTimeout(total=2)) as session:
@@ -356,15 +364,29 @@ class ServiceManager:
 
     async def _stop(self, replica):
         child = replica.child
+        if child and replica.stderr_task is None and getattr(child, "stderr", None) is not None:
+            replica.stderr_task = asyncio.create_task(self._diagnostics(child.stderr))
         if child and child.returncode is None:
-            with suppress(ProcessLookupError):
-                child.terminate()
+            if os.name == "nt":
+                # venv python.exe can be a redirector: terminate the complete owned tree.
+                killer = await asyncio.create_subprocess_exec(
+                    "taskkill", "/PID", str(child.pid), "/T", "/F",
+                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+                await killer.wait()
+            else:
+                with suppress(ProcessLookupError):
+                    child.terminate()
             try:
                 await asyncio.wait_for(child.wait(), 5)
             except asyncio.TimeoutError:
                 with suppress(ProcessLookupError):
                     child.kill()
                 await child.wait()
+        if replica.stderr_task:
+            try:
+                await asyncio.wait_for(replica.stderr_task, 5)
+            except asyncio.TimeoutError:
+                pass
         replica.state = "stopped" if replica.state != "error" else "error"
 
     async def close(self):

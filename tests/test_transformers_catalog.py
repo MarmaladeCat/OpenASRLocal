@@ -9,8 +9,8 @@ from pathlib import Path
 from types import ModuleType
 from unittest.mock import Mock, patch
 
+from openlocalasr.domain.deployments import ENGINES
 from openlocalasr.domain.model_registry import ASSETS, CHECKPOINTS, Checkpoint, load_catalog
-from openlocalasr.runtimes.runtime_adapters import RUNTIMES
 from openlocalasr.storage.model_catalog import ModelDownloads, valid_weights
 
 
@@ -40,8 +40,10 @@ class CheckpointTests(unittest.TestCase):
                 {"voxtral_realtime", "nemotron_streaming", "zipformer_zh_en"}
                 | {r["name"] for r in rows if r["runtime"] == "libtorch"},
             )
-            for runtime, lock in ASSETS.items():
-                self.assertIn(runtime, RUNTIMES)
+            for row in rows:
+                if row["task"] == "asr":
+                    self.assertIn(row["runtime"], ENGINES)
+            for lock in ASSETS.values():
                 self.assertRegex(lock["revision"], "^[0-9a-f]{40}$")
                 self.assertTrue(
                     all(len(oid) in (40, 64) and size > 0 for size, oid in lock["files"].values())
@@ -98,10 +100,9 @@ class CheckpointTests(unittest.TestCase):
                 (dest / "chat_template.jinja").unlink()
                 self.assertFalse(valid_weights(dest, spec.runtime))
 
-    def test_runtimes_use_offline_python_worker_with_pinned_revisions(self):
+    def test_checkpoint_runtimes_have_pinned_revisions(self):
         specs = [s for s in load_catalog(".").values() if s.runtime in CHECKPOINTS]
         self.assertEqual({s.runtime for s in specs}, {"parakeet", "qwen3_asr", "whisper"})
         for s in specs:
             self.assertRegex(s.revision, "^[0-9a-f]{40}$")
-            command = RUNTIMES[s.runtime].command("/weights", "", 8001, "unused")
-            self.assertEqual(command[command.index("--engine") + 1], s.runtime)
+            self.assertIn(s.runtime, ENGINES)

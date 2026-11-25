@@ -110,6 +110,30 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.manager.active, "west")
         self.assertEqual(set(self.manager.deployments), {"east", "west"})
 
+    async def test_service_description_tracks_only_active_deployment_and_replacement(self):
+        async def describe():
+            async with self.client.get(self.server.make_url("/v1/service")) as response:
+                self.assertEqual(response.status, 200)
+                return await response.json()
+        empty = await describe()
+        self.assertEqual(empty["status"], "unconfigured")
+        self.assertIsNone(empty["active"])
+        self.admin.shared = True
+        for name in ("east", "west"):
+            await self.admin.change("save", {"name": name, "model": "whisper_small", "offline": True})
+            await self.manager.deployments[name].task
+        east = await describe()
+        self.assertEqual(east["status"], "error")
+        self.assertEqual(east["active"]["name"], "east")
+        self.assertNotIn("deployments", east)
+        self.assertNotIn("python", json.dumps(east))
+        await self.admin.change("default", "west")
+        west = await describe()
+        self.assertEqual(west["active"]["name"], "west")
+        self.assertNotEqual(east["active"]["revision"], west["active"]["revision"])
+        await self.admin.change("save", {"name": "west", "model": "whisper_small", "offline": True})
+        self.assertNotEqual(west["active"]["revision"], (await describe())["active"]["revision"])
+
     async def test_cancelled_http_caller_finishes_persisted_operation(self):
         entered, release = asyncio.Event(), asyncio.Event()
         original = self.manager.deploy

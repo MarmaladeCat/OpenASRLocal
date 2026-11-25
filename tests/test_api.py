@@ -1,5 +1,6 @@
 """公共协议回归：真实 HTTP/WS，模拟内层模型，不需要模型权重。"""
 
+import asyncio
 import base64
 import io
 import json
@@ -16,7 +17,8 @@ from websockets.exceptions import ConnectionClosedError
 from websockets.legacy.client import WebSocketClientProtocol
 from websockets.legacy.server import serve
 
-from openlocalasr.api.server import HTTP_PATH, WS_PATH, create_app, transcript
+from openlocalasr.api.server import HTTP_PATH, WS_PATH, Recognizer, create_app, transcript
+from openlocalasr.domain.deployments import session_options
 
 
 class EndpointTranscriptTests(unittest.TestCase):
@@ -31,6 +33,30 @@ class EndpointTranscriptTests(unittest.TestCase):
 
 
 class ApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_file_upload_cancels_pending_results_and_releases_lease(self):
+        cancelled = asyncio.Event()
+
+        async def stalled(recognizer):
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        wav = io.BytesIO()
+        with wave.open(wav, "wb") as audio:
+            audio.setparams((1, 2, 16000, 0, "NONE", ""))
+            audio.writeframes(bytes(3200))
+        body = {"model": "test", "parameters": {"format": "wav", "sample_rate": 16000},
+                "input": {"messages": [{"role": "user", "content": [{"input_audio": {
+                    "data": "data:audio/wav;base64," + base64.b64encode(wav.getvalue()).decode()}}]}]}}
+        with patch.object(Recognizer, "audio", AsyncMock(side_effect=ConnectionError("upload failed"))), \
+                patch.object(Recognizer, "receive", stalled):
+            async with self.client.post(self.server.make_url(HTTP_PATH), json=body,
+                                        headers={"Authorization": "Bearer test-key"}, timeout=2) as response:
+                self.assertEqual(response.status, 502)
+        self.assertTrue(cancelled.is_set())
+        self.assertEqual(self.manager.sessions, 0)
+
     async def test_http_final_survives_worker_disconnect_during_cleanup(self):
         close_socket = WebSocketClientProtocol.close
 
@@ -77,11 +103,24 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
 
         class Manager:
             sessions = 0
-            result_timeout = 60
+            active = "test"
+            revision = "revision-one"
             downloads = SimpleNamespace(entries=lambda _: [])
 
+            def timeout(self, model):
+                return 60
+
+            def options(self, model, params):
+                parsed = session_options(params)
+                if parsed["hotwords"] or parsed["language"]:
+                    raise ValueError("fixture model does not support session options")
+                return parsed
+
             def status(self):
-                return {"status": "ready", "active": "test", "sessions": self.sessions}
+                return {"status": "ready", "active": self.active, "sessions": self.sessions,
+                        "deployments": [{"name": self.active, "model": "fixture-model", "revision": self.revision,
+                                         "capabilities": {"inputs": ["file", "realtime"],
+                                                          "inference": "offline_segments", "previews": True}}]}
 
             @asynccontextmanager
             async def acquire(self, model):
@@ -124,6 +163,74 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 401)
         with self.assertRaises(WSServerHandshakeError):
             await self.client.ws_connect(self.server.make_url(WS_PATH))
+        async with self.client.get(self.server.make_url("/v1/service")) as response:
+            self.assertEqual(response.status, 401)
+
+    async def test_service_discovery_and_server_selected_ws_model(self):
+        async with self.client.get(self.server.make_url("/v1/service"),
+                                   headers={"Authorization": "Bearer test-key"}) as response:
+            self.assertEqual(response.status, 200)
+            data = await response.json()
+            self.assertEqual(data["active"]["model"], "fixture-model")
+            self.assertEqual(data["selection"], "active")
+            self.assertEqual(data["interfaces"]["file"]["maxRecordingMs"], 60000)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+        async with self.client.ws_connect(self.server.make_url(WS_PATH),
+                                          headers={"Authorization": "Bearer test-key"}) as ws:
+            message = self.run_task(str(uuid.uuid4()))
+            message["payload"].pop("model")
+            message["payload"]["expected_revision"] = data["active"]["revision"]
+            await ws.send_json(message)
+            self.assertEqual((await ws.receive_json())["header"]["event"], "task-started")
+
+    async def test_changed_service_revision_rejects_http_and_ws_before_inference(self):
+        body = self.wav_body()
+        body.pop("model")
+        body["expected_revision"] = "old-revision"
+        async with self.client.post(self.server.make_url(HTTP_PATH), json=body,
+                                    headers={"Authorization": "Bearer test-key"}) as response:
+            self.assertEqual(response.status, 409)
+            self.assertEqual((await response.json())["code"], "SERVICE_CHANGED")
+        async with self.client.ws_connect(self.server.make_url(WS_PATH),
+                                          headers={"Authorization": "Bearer test-key"}) as ws:
+            message = self.run_task(str(uuid.uuid4()))
+            message["payload"].pop("model")
+            message["payload"]["expected_revision"] = "old-revision"
+            await ws.send_json(message)
+            error = (await ws.receive_json())["header"]
+            self.assertEqual(error["event"], "task-failed")
+            self.assertEqual(error["error_code"], "SERVICE_CHANGED")
+        self.assertEqual(self.received, b"")
+        self.assertEqual(self.manager.sessions, 0)
+
+    async def test_revision_is_checked_again_after_waiting_for_admission(self):
+        @asynccontextmanager
+        async def switched_during_admission(model):
+            self.manager.revision = "replacement-during-admission"
+            yield "ws://127.0.0.1:1"
+        body = self.wav_body()
+        body.pop("model")
+        body["expected_revision"] = self.manager.revision
+        with patch.object(self.manager, "acquire", switched_during_admission):
+            async with self.client.post(self.server.make_url(HTTP_PATH), json=body,
+                                        headers={"Authorization": "Bearer test-key"}) as response:
+                self.assertEqual(response.status, 409)
+                self.assertEqual((await response.json())["code"], "SERVICE_CHANGED")
+        self.assertEqual(self.received, b"")
+
+    async def test_server_selected_http_model_and_invalid_revision(self):
+        body = self.wav_body()
+        body.pop("model")
+        body["expected_revision"] = self.manager.revision
+        async with self.client.post(self.server.make_url(HTTP_PATH), json=body,
+                                    headers={"Authorization": "Bearer test-key"}) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual((await response.json())["output"]["text"], "最终正确文本。")
+        for value in (None, 0, [], ""):
+            body["expected_revision"] = value
+            async with self.client.post(self.server.make_url(HTTP_PATH), json=body,
+                                        headers={"Authorization": "Bearer test-key"}) as response:
+                self.assertEqual(response.status, 400)
 
     async def test_invalid_management_json_is_rejected_before_model_work(self):
         self.manager.start = AsyncMock()
@@ -213,14 +320,14 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(event["header"]["event"], "task-failed")
             self.assertEqual(self.manager.sessions, 0)
 
-    async def test_http_wav_contract(self):
+    def wav_body(self):
         buffer = io.BytesIO()
         with wave.open(buffer, "wb") as wav:
             wav.setnchannels(1)
             wav.setsampwidth(2)
             wav.setframerate(16000)
             wav.writeframes(bytes(6400))
-        body = {
+        return {
             "model": "test",
             "input": {
                 "messages": [
@@ -240,6 +347,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             },
             "parameters": {"format": "wav", "sample_rate": "16000"},
         }
+    async def test_http_wav_contract(self):
+        body = self.wav_body()
         async with self.client.post(
             self.server.make_url(HTTP_PATH), json=body, headers={"Authorization": "Bearer test-key"}
         ) as response:

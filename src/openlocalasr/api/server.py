@@ -6,6 +6,7 @@ import base64
 import binascii
 import io
 import json
+import logging
 import os
 import secrets
 import uuid
@@ -21,7 +22,7 @@ from ..application.administration import Administration
 from ..application.devices import inventory
 from ..application.environments import Environments
 from ..application.service import ServiceManager
-from ..domain.deployments import ENGINES, Deployment, session_options
+from ..domain.deployments import ENGINES, Deployment
 from ..foundation.paths import data_directory, models_directory
 from ..processing.punctuator import punctuate
 from ..runtimes.punctuation_runtime import funasr_punctuation
@@ -30,6 +31,10 @@ from .settings import settings as settings_page
 
 WS_PATH = "/api-ws/v1/inference"
 HTTP_PATH = "/api/v1/services/aigc/multimodal-generation/generation"
+
+
+class ServiceChanged(RuntimeError):
+    """The caller's active-service snapshot no longer identifies this task."""
 
 
 def event(task, kind, payload=None, **error):
@@ -71,9 +76,7 @@ def parameters(message):
         raise ValueError("此兼容接口不支持所传扩展参数，详见 API.md")
     if type(params.get("punctuation_prediction_enabled", True)) is not bool:
         raise ValueError("punctuation_prediction_enabled 必须为布尔值")
-    if not isinstance(payload.get("model"), str) or not payload["model"]:
-        raise ValueError("model 不能为空")
-    return task, payload["model"], params
+    return task, params
 
 
 class Recognizer:
@@ -177,17 +180,42 @@ def transcript(sentences):
 
 
 def create_app(manager, api_key, punctuation="auto", administration=None, environments=None):
-    def options(model, params):
-        if hasattr(manager, "options"):
-            return manager.options(model, params)
-        parsed = session_options(params)
-        if parsed["hotwords"] or parsed["language"]:
-            raise ValueError("session options require the deployment manager")
-        return parsed
+    def service_description():
+        state = manager.status()
+        current = next((item for item in state.get("deployments", [])
+                        if item["name"] == state["active"]), None)
+        active = ({key: current[key] for key in ("name", "model", "revision", "capabilities")}
+                  if current else None)
+        return {"service": "OpenLocalASR", "protocolVersion": 1, "selection": "active",
+                "servingMode": "shared" if administration and administration.shared else "single",
+                "status": state["status"], "active": active,
+                "audio": {"encoding": "pcm_s16le", "sampleRate": 16000, "channels": 1},
+                "interfaces": {"realtime": {"path": WS_PATH},
+                               "file": {"path": HTTP_PATH, "maxRecordingMs": 60000}},
+                "recognitionTimeoutMs": manager.timeout(state["active"]) * 1000}
+
+    def resolve_model(body):
+        model = model_name(body) if "model" in body else manager.status()["active"]
+        revision = body.get("expected_revision")
+        if "expected_revision" in body and (not isinstance(revision, str) or not 1 <= len(revision) <= 128):
+            raise ValueError("expected_revision must be a nonempty service revision")
+        if not model:
+            raise RuntimeError("no active model; configure the recognition service first")
+        check_revision(model, revision)
+        return model, revision
+
+    def check_revision(model, revision):
+        if revision is not None:
+            active = service_description()["active"]
+            if not active or active["name"] != model or active["revision"] != revision:
+                raise ServiceChanged("active service changed; query /v1/service and start a new task")
 
     @asynccontextmanager
-    async def recognition(model, punctuation_mode, selected_options, mode="realtime"):
+    async def recognition(model, punctuation_mode, selected_options, mode="realtime", revision=None):
+        check_revision(model, revision)
         async with manager.acquire(model) as upstream:
+            # Admission may wait for capacity while an administrator changes the default.
+            check_revision(model, revision)
             recognizer = Recognizer(upstream, punctuation_mode, selected_options, mode)
             try:
                 await recognizer.open()
@@ -212,7 +240,8 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
             )
         except RuntimeError as error:
             return web.json_response(
-                {"code": "SERVICE_UNAVAILABLE", "message": str(error)}, status=409
+                {"code": "SERVICE_CHANGED" if isinstance(error, ServiceChanged) else "SERVICE_UNAVAILABLE",
+                 "message": str(error)}, status=409
             )
         except web.HTTPException:
             raise
@@ -290,9 +319,13 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
 
     async def protocol(request):
         return web.json_response({"version": "v1", "websocket": WS_PATH, "file": HTTP_PATH,
+                                  "service": "/v1/service",
                                   "deployments": "/v1/deployments", "sample_rate": 16000,
                                   "encoding": "pcm_s16le", "channels": 1,
                                   "file_max_seconds": 60, "finals_immutable": True})
+
+    async def service(request):
+        return web.json_response(service_description(), headers={"Cache-Control": "no-store"})
 
     async def admin_page(request):
         assets = Path(__file__).with_name("web")
@@ -306,7 +339,7 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
     async def websocket(request):
         client = web.WebSocketResponse(max_msg_size=1024 * 1024, heartbeat=20)
         await client.prepare(request)
-        task_id, recognizer, tasks = "", None, []
+        task_id = ""
         try:
             first = await asyncio.wait_for(client.receive(), 10)
             if first.type != WSMsgType.TEXT:
@@ -315,11 +348,12 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
             if isinstance(message, dict) and isinstance(message.get("header"), dict):
                 candidate = message["header"].get("task_id")
                 task_id = candidate if isinstance(candidate, str) else ""
-            task_id, model, params = parameters(message)
-            selected_options = options(model, params)
+            task_id, params = parameters(message)
+            model, revision = resolve_model(message["payload"])
+            selected_options = manager.options(model, params)
             async with recognition(
                 model, punctuation if params.get("punctuation_prediction_enabled", True) else "off",
-                selected_options,
+                selected_options, revision=revision,
             ) as recognizer:
                 await client.send_json(event(task_id, "task-started", {
                     "hotwords_submitted": len(selected_options["hotwords"])}))
@@ -366,7 +400,7 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
 
                 async def deadline():
                     await ended.wait()
-                    await asyncio.sleep(manager.timeout(model) if hasattr(manager, "timeout") else 60)
+                    await asyncio.sleep(manager.timeout(model))
                     raise RuntimeError("等待最终识别结果超时")
 
                 sender = asyncio.create_task(upload())
@@ -387,7 +421,6 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
                     for task in tasks:
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
-                    await recognizer.close()
             # A client may start the next utterance immediately after this event.
             # Wait for lease release, including worker-side disconnect cleanup.
             await client.send_json(event(task_id, "task-finished"))
@@ -403,15 +436,13 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
                         event(
                             task_id,
                             "task-failed",
-                            error_code="INVALID_PARAMETER"
+                            error_code="SERVICE_CHANGED" if isinstance(error, ServiceChanged) else "INVALID_PARAMETER"
                             if isinstance(error, ValueError)
                             else "ASR_ERROR",
                             error_message=message,
                         )
                     )
         finally:
-            if recognizer:
-                await recognizer.close()
             await client.close()
         return client
 
@@ -419,7 +450,7 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
         body = await request.json()
         if not isinstance(body, dict):
             raise ValueError("HTTP 请求体必须为对象")
-        model = model_name(body)
+        model, revision = resolve_model(body)
         if request.headers.get("X-DashScope-SSE", "disable") != "disable":
             raise ValueError("本地 HTTP 接口使用完整 JSON 响应，实时识别请使用 WebSocket")
         source = body.get("input", {})
@@ -460,48 +491,43 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
                     raise ValueError("WAV 音频不完整")
         except (IndexError, KeyError, binascii.Error, wave.Error, EOFError):
             raise ValueError("无效的 WAV 音频") from None
-        selected_options = options(model, params)
-        async with recognition(model, punctuation, selected_options, mode="file") as recognizer:
-            try:
-                async def send():
-                    for offset in range(0, len(pcm), 6400):
-                        await recognizer.audio(pcm[offset : offset + 6400])
-                    await recognizer.finish()
+        selected_options = manager.options(model, params)
+        async with recognition(model, punctuation, selected_options, mode="file", revision=revision) as recognizer:
+            async def send():
+                for offset in range(0, len(pcm), 6400):
+                    await recognizer.audio(pcm[offset : offset + 6400])
+                await recognizer.finish()
 
-                sender = asyncio.create_task(send())
+            async def receive():
                 sentences = []
-                try:
-                    while True:
-                        sentence, last = await asyncio.wait_for(
-                            recognizer.receive(), manager.timeout(model) if hasattr(manager, "timeout") else 60)
-                        if sentence and sentence["sentence_end"]:
-                            sentences.append(sentence)
-                        if last:
-                            break
-                    await sender
-                finally:
-                    sender.cancel()
-                    await asyncio.gather(sender, return_exceptions=True)
-                text = transcript(sentences)
-                return web.json_response(
-                    {
-                        "request_id": str(uuid.uuid4()),
-                        "hotwords_submitted": len(selected_options["hotwords"]),
-                        "output": {
-                            "text": text,
-                            "sentences": sentences,
-                            "sentence": sentences[-1] if sentences else None,
-                        },
-                    }
-                )
+                while True:
+                    sentence, last = await asyncio.wait_for(recognizer.receive(), manager.timeout(model))
+                    if sentence and sentence["sentence_end"]:
+                        sentences.append(sentence)
+                    if last:
+                        return sentences
+
+            sender = asyncio.create_task(send())
+            receiver = asyncio.create_task(receive())
+            try:
+                _, sentences = await asyncio.gather(sender, receiver)
             finally:
-                await recognizer.close()
+                sender.cancel()
+                receiver.cancel()
+                await asyncio.gather(sender, receiver, return_exceptions=True)
+            return web.json_response({
+                "request_id": str(uuid.uuid4()),
+                "hotwords_submitted": len(selected_options["hotwords"]),
+                "output": {"text": transcript(sentences), "sentences": sentences,
+                           "sentence": sentences[-1] if sentences else None},
+            })
 
     app.router.add_get("/health", health)
     app.router.add_get("/settings", settings_page)
     for path in ("/", "/admin", "/admin/", "/admin/app.js", "/admin/style.css"):
         app.router.add_get(path, admin_page)
     app.router.add_get("/v1/protocol", protocol)
+    app.router.add_get("/v1/service", service)
     app.router.add_get("/v1/config", configuration)
     app.router.add_get("/v1/runtimes", runtimes)
     app.router.add_post("/v1/runtimes", runtimes)
@@ -519,10 +545,11 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
     return app
 
 
-def main():
+def main(stop_event=None, started=None):
     from ..foundation.paths import configure_caches
 
     configure_caches()
+    logging.basicConfig(level=logging.INFO)
     parser = argparse.ArgumentParser(description="Independent local ASR service")
     parser.add_argument("--host", default=os.getenv("OPENLOCALASR_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("OPENLOCALASR_PORT", "10095")))
@@ -545,7 +572,7 @@ def main():
         choices=["off", "rule", "auto"],
         default=os.getenv("OPENLOCALASR_PUNCTUATION", "auto"),
     )
-    args = parser.parse_args()
+    args = parser.parse_args([] if stop_event is not None else None)
     key = os.getenv("OPENLOCALASR_API_KEY", "local-asr")
     if not key or not key.isascii() or any(ord(char) < 32 for char in key):
         parser.error("OPENLOCALASR_API_KEY 不能为空或包含控制字符")
@@ -583,4 +610,18 @@ def main():
 
     app.on_startup.append(startup)
     app.on_cleanup.append(cleanup)
-    web.run_app(app, host=args.host, port=args.port, access_log=None)
+    if stop_event is None:
+        web.run_app(app, host=args.host, port=args.port, access_log=None)
+    else:
+        async def supervised():
+            runner = web.AppRunner(app, handle_signals=False)
+            try:
+                await runner.setup()
+                await web.TCPSite(runner, args.host, args.port).start()
+                if started:
+                    started()
+                while not stop_event.is_set():
+                    await asyncio.sleep(.1)
+            finally:
+                await runner.cleanup()
+        asyncio.run(supervised())

@@ -6,13 +6,15 @@
 
 ## 源码分层
 
-`src/openlocalasr/entrypoints` 负责 CLI、下载与启动；`api` 暴露 HTTP/WS；`application` 管理模型和会话；`domain` 定义模型与结果结构；`engines` 连接 FunASR 等引擎；`runtimes` 封装原生运行时；`processing` 处理音频/文本；`storage` 管理模型目录；`foundation` 放置产品内部基础设施。
+`src/openlocalasr/entrypoints` 负责 CLI、下载与启动；`api` 暴露 HTTP/WS；`application` 管理部署和会话；`domain` 定义模型与结果结构；`engines` 连接 FunASR 等引擎；`runtimes` 封装原生运行时；`processing` 处理音频/文本；`storage` 管理模型目录；`foundation` 放置产品内部基础设施。
 
 模型权重在独立可写目录，运行环境与权重均不应写入安装资源。模型注册与当前激活模型是两件事：下载成功不等于加载成功，服务存活不等于 ready。
 
 ## 模型与会话
 
 具名部署绑定制品、引擎环境、精度与副本设备。默认可以保存多个具名部署，但只加载选中的一个；重启恢复这个选择。普通识别请求不会下载或切换模型。如需多个模型同时常驻，启动时显式使用 `--serving-mode shared`（或 `OPENLOCALASR_SERVING_MODE=shared`）。模型在准备阶段下载，不在识别握手中下载。网页修改先原子保存再应用，启动恢复期望状态。详见 [共享服务](shared-service.zh-CN.md)。
+
+`application/service.py` 统一拥有部署与工作进程生命周期。HTTP 与 WS 复用同一识别租约和连接清理；上传或结果失败时先取消另一侧任务，再释放准入槽位。Python 与 LibTorch 共用支持取消回收的进程创建逻辑。
 
 WS 一个连接对应一个任务：run-task → task-started → PCM → finish-task → 稳定结果 → task-finished。HTTP 音频识别复用同一引擎与模型约束。预览和定稿语义由适配层转换，Portal 再统一为客户端 v1 账本，两层协议名称不可混用。
 

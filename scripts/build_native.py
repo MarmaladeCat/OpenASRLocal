@@ -75,7 +75,14 @@ def bundle_python(work, engine):
     target = payload / "python"
     base = Path(sys.base_prefix)
     if os.name == "nt":
-        shutil.copytree(base, target, ignore=shutil.ignore_patterns("__pycache__", "site-packages", "Scripts"))
+        def ignore(directory, names):
+            excluded = {"__pycache__", "site-packages"}
+            if Path(directory) == base:
+                excluded.add("Scripts")
+            return [name for name in names if name in excluded]
+
+        # Preserve Lib/venv/scripts/nt: its redirectors create managed environments.
+        shutil.copytree(base, target, ignore=ignore)
         packages = target / "Lib/site-packages"
     else:
         target.mkdir()
@@ -109,11 +116,11 @@ def bundle_python(work, engine):
             if copyright_file.is_file():
                 shutil.copy2(copyright_file, licenses / (directory.name + ".copyright"))
     gpu_dependencies = [str(file) for file in (payload / "wheels").glob("torch-*.whl")] if engine == "whisper" else []
-    run([sys.executable, "-m", "pip", "install", "--no-index", "--find-links", payload / "wheels",
+    run([sys.executable, "-m", "pip", "install", "--no-compile", "--no-index", "--find-links", payload / "wheels",
          "--target", packages, "openlocalasr" + ("[" + engine + "]" if engine != "none" else "") +
          "==" + identity()[1], *gpu_dependencies])
     # Keep pip/venv available for optional managed environments installed from the web console.
-    run([sys.executable, "-m", "pip", "install", "--target", packages, "pip==25.0.1"])
+    run([sys.executable, "-m", "pip", "install", "--no-compile", "--target", packages, "pip==25.0.1"])
 
 
 def build(args):
@@ -127,7 +134,8 @@ def build(args):
     work = ROOT / ".cache/build/native" / (args.platform + "-" + args.arch + "-" + variant)
     payload = work / "payload"
     if payload.exists():
-        shutil.rmtree(payload)
+        # Framework bytecode from earlier bundles can exceed legacy Win32 MAX_PATH.
+        shutil.rmtree("\\\\?\\" + str(payload) if os.name == "nt" else payload)
     payload.mkdir(parents=True)
     if args.platform == "linux":
         image = "openlocalasr-native:py3.12.10-" + args.arch

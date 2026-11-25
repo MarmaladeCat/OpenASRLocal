@@ -3,7 +3,7 @@
 [English](administration.md) | **简体中文**
 
 OpenLocalASR 是后台/服务器进程，同一 HTTP 端口提供 `/admin` 管理页面。服务器不需要桌面或
-Node.js，关闭浏览器不影响识别。无人值守运行可交给 systemd 等进程管理器。
+Node.js，关闭浏览器不影响识别。无人值守部署见 [Windows SCM、systemd 与 Docker](service-hosting.zh-CN.md)。
 
 ## 启动与连接
 

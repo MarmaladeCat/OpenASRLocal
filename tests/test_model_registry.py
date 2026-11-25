@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from openlocalasr.domain.model_registry import load_catalog
 from openlocalasr.engines.recognition_engines import normalize_result
-from openlocalasr.runtimes.runtime_adapters import RUNTIMES
+from openlocalasr.runtimes.runtime_adapters import LibTorchRuntime
 from openlocalasr.storage.model_catalog import ModelDownloads
 
 
@@ -117,11 +117,7 @@ class RegistryTests(unittest.TestCase):
             os.environ,
             {"OPENLOCALASR_INFERENCE_PYTHON": "/project/python", "LD_LIBRARY_PATH": "/native/libs"},
         ):
-            args = RUNTIMES["funasr"].command("/project/model", "model.pt", 1234, "unused")
-            self.assertEqual(args[0], "/project/python")
-            self.assertIn("funasr", args)
-            self.assertNotIn("LD_LIBRARY_PATH", RUNTIMES["funasr"].environment())
-            args = RUNTIMES["libtorch"].command(
+            args = LibTorchRuntime().command(
                 "/project/model", "final.zip", 1234, "/project/native", "/project/context"
             )
             self.assertEqual(args[0], "/project/native")

@@ -8,6 +8,31 @@ Current DashScope-compatible subset and product model management, not a complete
 
 Default port 10095. All business HTTP/WS handshakes use `Authorization: Bearer <API Key>`, not Notes tokens. GET /health publicly returns service/model state.
 
+## Active-service discovery
+
+Authenticated `GET /v1/service` returns `service: "OpenLocalASR"`, `protocolVersion: 1`,
+`selection: "active"`, `servingMode` (`single` or `shared`), `status`, and `active`.
+`active` is null when unconfigured; otherwise it contains deployment `name`, catalog `model`,
+opaque `revision`, and `capabilities`. This is a read-only snapshot, not a selectable model list.
+Only `status: "ready"` permits recognition. Loading/error states still return HTTP 200 for display.
+Responses are not cached and contain no executable paths or credentials.
+
+`capabilities.inputs` lists `realtime` and/or `file`; `inference` distinguishes `native_streaming`
+from `offline_segments`. WebSocket alone does not imply native incremental inference.
+`previews`, `hotwords`, `max_hotwords`, and `language` describe model-specific behavior.
+`interfaces.realtime.path` and `interfaces.file.path` advertise the endpoints below;
+`interfaces.file.maxRecordingMs` is 60000. `audio` describes PCM16/16000 Hz/mono;
+`recognitionTimeoutMs` gives the final-result budget, including slower CPU deployments.
+
+New clients omit `model` and follow LocalASR's active deployment. Send `active.revision` as
+`expected_revision` in the WS run-task payload or top-level HTTP body. This guards the snapshot;
+it does **not** select or activate a model. A different active deployment, replacement or restart
+invalidates it: HTTP 409 `SERVICE_CHANGED`, or WS `task-failed` / `SERVICE_CHANGED`, before inference.
+The check is repeated after queued admission. Admitted tasks retain their model until completion.
+File clients bind the revision before recording and submit it after recording. Do not automatically
+replay audio after a conflict; discover again for a new task. Legacy clients may still send an explicit
+deployment `model`; Portal does not use that selection mechanism. Administration stays in LocalASR.
+
 ## Realtime WebSocket
 
 Path: /api-ws/v1/inference. One connection/task; close after completion. References: DashScope [client events](https://help.aliyun.com/zh/model-studio/paraformer-client-events), [server events](https://help.aliyun.com/zh/model-studio/paraformer-server-events).
@@ -21,7 +46,7 @@ Path: /api-ws/v1/inference. One connection/task; close after completion. Referen
     "task_group": "audio",
     "task": "asr",
     "function": "recognition",
-    "model": "funasr_sensevoice_small",
+    "expected_revision": "revision-from-v1-service",
     "parameters": { "format": "pcm", "sample_rate": 16000, "punctuation_prediction_enabled": true },
     "input": {}
   }
@@ -75,7 +100,7 @@ POST /api/v1/services/aigc/multimodal-generation/generation:
 
 ```json
 {
-  "model": "funasr_sensevoice_small",
+  "expected_revision": "revision-from-v1-service",
   "input": {
     "messages": [
       {

@@ -25,6 +25,19 @@ python scripts/test.py run --suite core
 
 ## 必须覆盖的行为
 
+Windows SCM：隔离桌面执行 `python scripts/test.py setup --suite windows-native`，再执行
+`python scripts/test.py run --suite windows-native` 并批准提权。测试将当前源码安装到产品独立环境，
+检查 Session 0、自动启动注册、管理/鉴权/页面、重启持久化、清理和卸载保留数据。
+实际 ZIP 用 `python tests/check_windows_service.py --package <ZIP>`，追加 `--model <模型ID>
+--models-dir <目录> --audio <16k单声道PCM16-WAV>` 验证重启前后真实 CPU HTTP/WS。
+`--runtime-install funasr|whisper|sherpa|qwen` 验证包内 wheels 离线安装受管环境。
+见[服务托管](service-hosting.zh-CN.md)。自动启动配置不代表系统重启验收。
+先执行 `setup --suite ui`，再给 Windows 包检查追加 `--ui`，可对 SCM 监听运行同一双语浏览器流程。
+真实模型模式还强制结束本轮服务进程、确认子进程回收、重新启动并识别；所有运行检查端口占用时启动失败。
+
+当前服务协议需覆盖鉴权 `/v1/service`、未配置/加载/错误快照、默认切换与同名替换版本、
+省略 model 的 HTTP/WS 请求，以及旧版本在推理前被拒绝（含排队准入）。保留显式模型的旧协议覆盖。
+
 | 层次               | 必测内容                                                                                             |
 | ------------------ | ---------------------------------------------------------------------------------------------------- |
 | unit / core        | 模型目录/下载清单校验、安全解包、加载切换的会话锁、认证、HTTP/WS、标点与错误清理                     |

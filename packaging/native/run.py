@@ -13,10 +13,12 @@ if not python.is_file():
     raise SystemExit("Run Python 3.12 install.py first")
 arguments = sys.argv[1:]
 download = arguments[:1] == ["download"]
-module = "openlocalasr.entrypoints.download_cli" if download else "openlocalasr"
+service = arguments[:1] == ["service"]
+module = ("openlocalasr.entrypoints.windows_service" if service else
+          "openlocalasr.entrypoints.download_cli" if download else "openlocalasr")
 environment = dict(os.environ)
 environment.setdefault("OPENLOCALASR_WHEELHOUSE", str(root / "wheels"))
-command = [str(python), "-m", module, *(arguments[1:] if download else arguments)]
+command = [str(python), "-m", module, *(arguments[1:] if download or service else arguments)]
 if os.name != "nt":
     os.execve(str(python), command, environment)
 raise SystemExit(

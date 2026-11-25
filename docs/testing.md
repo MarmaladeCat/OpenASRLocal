@@ -20,6 +20,22 @@ setup creates protocol environment under .cache/functional/. Prepare real depend
 
 ## Required coverage
 
+Windows SCM: run `python scripts/test.py setup --suite windows-native`, then
+`python scripts/test.py run --suite windows-native` on the isolated Windows desktop and approve test
+elevation. The test installs current source in the product-owned environment and checks Session 0,
+automatic-start registration, management/auth/assets, restart persistence, cleanup and uninstall retaining
+data. For a bundled ZIP use `python tests/check_windows_service.py --package <ZIP>`; add `--model
+<catalog-id> --models-dir <directory> --audio <16k-mono-PCM16-WAV>` for real CPU HTTP/WS before and after
+restart. `--runtime-install funasr|whisper|sherpa|qwen` checks offline managed installation from package
+wheels. See [hosting](service-hosting.md). Automatic-start configuration is not OS-reboot acceptance.
+After `setup --suite ui`, add `--ui` to the Windows package check to run the same bilingual browser
+journey against the SCM listener. Real-model mode also kills the owned service process, verifies worker
+reclamation, restarts and recognizes again. All runs check that an occupied port fails service startup.
+
+Active-service protocol checks cover authenticated `/v1/service`, unconfigured/loading/error snapshots,
+default changes and same-name replacement revisions, model-omitted HTTP/WS requests and stale revisions
+rejected before inference, including queued admission. Keep explicit-model legacy requests covered.
+
 Shared-service units additionally cover CUDA-mask mapping, replica admission, bounded queues,
 cancelled waiters, draining, real child-process cleanup, internal authentication, session hotword
 isolation and pinned artifact integrity. `tests/check_engines.py --model <catalog-id>` explicitly
