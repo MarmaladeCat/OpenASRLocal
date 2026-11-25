@@ -14,6 +14,7 @@
 - **内部设计**：[架构说明](docs/architecture.zh-CN.md)。
 - **开发交付**：[开发与发布](docs/development.zh-CN.md)。
 - **验证标准**：[测试环境与约束](docs/testing.zh-CN.md)。
+- **模型对比**：[21 个本地模型与 6 个在线档案的 FLEURS 评分](docs/fleurs-200/README.zh-CN.md)。
 - **版本变化**：[0.14.0 版本说明](docs/release.zh-CN.md)。
 
 推理环境使用 Python 3.12；原生 ZIP 可选内置 Python 与 CPU/CUDA 引擎，也提供仅 wheels 和容器变体。模型单独准备。`/admin` 网页管理无需服务器桌面、Electron 或 Node.js。

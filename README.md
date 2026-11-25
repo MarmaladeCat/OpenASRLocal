@@ -14,6 +14,7 @@
 - **Design:** [architecture](docs/architecture.md).
 - **Develop/deliver:** [development/releases](docs/development.md).
 - **Verify:** [testing requirements](docs/testing.md).
+- **Compare models:** [FLEURS scores for 21 local models and 6 online profiles](docs/fleurs-200/README.md).
 - **Changes:** [0.14.0 release notes](docs/release.md).
 
 Inference environments use Python 3.12. Native ZIPs optionally include private Python and selected CPU/CUDA engines; wheels-only and container variants are also available. Models remain separate. The `/admin` browser console needs no desktop, Electron or Node on the server.
