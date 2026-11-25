@@ -9,6 +9,49 @@
 默认端口 10095。所有业务 HTTP 和 WebSocket 握手携带 `Authorization: Bearer <API Key>`。
 无需 OpenNotes token。`GET /health` 公开返回服务名及模型状态。
 
+在 `/admin` 初始化管理密码，配置/环境中的 Key 不授予权限。管理使用短时 Bearer 会话，不能调用识别接口（403）。识别 Key 仅允许
+`GET /v1/service`、`GET /v1/protocol`、识别 WS 握手和 HTTP 转写；访问管理接口返回 403
+`FORBIDDEN`。无效、停用或撤销的 Key 返回 401 `UNAUTHORIZED`。公开资源及 `/health` 无需密钥。
+
+### 识别 Key 管理
+
+以下接口均要求管理会话，返回 `Cache-Control: no-store`：
+
+- `GET /v1/keys` → `{"keys":[...]}`，字段为 `id`、`name`、`enabled`、`created_at`、`revoked_at`（撤销前为 null）。
+- `POST /v1/keys`，请求 `{"name":"Portal"}` → 201 `{"key":"...","credential":{...}}`。
+  完整生成凭据只在此返回；列表和配置不返回原文或摘要。
+- `PATCH /v1/keys/{id}`，传 `name` 和/或布尔 `enabled` → 更新后的 Key 列表。
+- `DELETE /v1/keys/{id}` 永久撤销 → 更新后的 Key 列表。撤销记录保留显示且不能恢复启用。
+  停用/撤销影响新请求，已接纳的识别可以完成。
+
+名称要求 1–100 个非控制字符。Key 状态在服务配置旁原子保存，重启保留，独立于部署配置。
+磁盘写入失败不改变内存中的凭据状态。存储与升级详见[管理说明](administration.zh-CN.md)。
+
+### 浏览器鉴权
+
+公开 `GET /v1/admin/auth/status` 返回 `initialized`、`passwordMinLength`，未初始化时另含
+`setupChallenge`（十分钟有效、绑定来源与 Host、使用一次即消耗）。公开 JSON 接口：
+
+- `POST /v1/admin/auth/setup`：`password`、`confirmPassword`、`setupChallenge`，成功返回 201。
+- `POST /v1/admin/auth/login`：`password`，成功返回 200。
+
+两者返回 `token`、`expiresInMs`（1800000）。需管理会话的 JSON 接口：
+`POST /v1/admin/auth/logout` 使当前会话失效；`POST /v1/admin/auth/password` 接受
+`currentPassword`、`password`、`confirmPassword`，使旧会话全部失效并返回新会话。
+密码要求 12–1024 字符，检查 Origin/回环 Host 并限制鉴权尝试速率。会话只存内存，重启失效；凭据不进入服务配置。
+
+### 部署评估
+
+`POST /v1/deployments` 接受布尔 `activate`（默认 false）；true 原子保存并选中配置，启动实际加载。
+每个副本用固定 3 秒合成音频预热 1 次、计时推理 3 次，成功后才就绪。`GET /v1/deployments` 的副本
+包含 `load_seconds` 和 `benchmark`：`status`、`kind`、`audio_seconds`、`sample_sha256`、
+`warmup_runs`、`runs`、`completed_runs`、`device`、`samples_seconds`；成功时另含
+`median_seconds`、`rtf`、`speed_factor`、`measured_at`，错误含 `error`。
+测量只存内存，每次加载重测。副本 `evaluating` 对外仍为服务 `loading`，测速失败不会就绪。
+
+仅管理会话可访问 `GET /v1/benchmarks/reference`，返回带日期的 FLEURS 元数据、`columns` 和
+`asr`/`online` 行数组。这是随包历史记录，不是本机测量，解释见[管理说明](administration.zh-CN.md)。
+
 ## 当前服务发现
 
 鉴权 `GET /v1/service` 返回 `service: "OpenLocalASR"`、`protocolVersion: 1`、
@@ -139,14 +182,21 @@ HTTP 识别也接受 parameters.hotwords、parameters.language，响应增加 ho
 - `GET /v1/devices`：CPU/NVIDIA 清单与 CUDA 可见范围，不代表推理验收。
 
 - `GET /v1/models`：active/status/error/sessions 和模型目录/下载进度。
+- 目录条目增加 `execution`：模型所属的 `engine`（没有托管安装器时为 null）、`adapter`、
+  `devices` 和按后端划分的 `precisions`。不支持的设备/精度组合在保存或准备部署前拒绝；
+  语言/热词选项遵循已有 `capabilities`。
+- `POST /v1/models/{目录ID}/runtime`，请求 `{"device":"cpu","offline":false}` → 202 安装任务。
+  引擎由模型确定，不支持的后端或额外字段被拒绝。
 - `POST /v1/models/download`：`{"model":"模型名称"}`，返回 202。
 - `PUT /v1/models/active`：`{"model":"部署名称"}`，返回 200，持久化选择部署或已安装模型。单活动模式下切换期间卸载旧部署；有会话或正在加载时返回 409。
 
 `POST /v1/deployments` 创建或替换部署；`PUT /v1/deployments/{name}` 要求请求体名称与路径一致。
 更新先排空现有会话，删除同时移除期望配置。配置先持久化再应用，重启恢复。
-`GET /v1/config` 不返回执行路径。部署可指定受管 `runtime`、默认 `hotwords` / `language`；请求参数
+`GET /v1/config` 不返回执行路径。`runtime: "auto"` 根据模型引擎及副本后端绑定匹配的已安装
+托管环境，否则使用发布包/本地解释器。仍支持与模型兼容的显式环境名。网页更换模型不会继承
+另一个模型的本地解释器覆盖。部署可指定默认 `hotwords` / `language`；请求参数
 覆盖默认值，包括显式空热词数组。`python` 执行路径仅允许本地文件设置。
-`GET /v1/protocol` 描述共用入口及限制，所有模型使用相同协议。`/admin` 和静态资源公开，
+`GET /v1/protocol` 描述共用入口及限制，所有模型使用相同协议。`/admin`、`/settings`（同一界面）和静态资源公开，
 API 仍需 Bearer 鉴权。`/v1/runtimes` 环境安装与检查见 [网页管理](administration.zh-CN.md)。
 - 未指定模型时 health 为 unconfigured；指定模型但缺失/加载失败时为 error，加载中与 ready 状态需按响应确认。下载完成还需显式激活，202 不代表已经就绪。
 

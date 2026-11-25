@@ -12,11 +12,15 @@ bash scripts/download-model.sh funasr_sensevoice_small
 bash scripts/run.sh --model funasr_sensevoice_small
 ```
 
-配置随机 `OPENLOCALASR_API_KEY` 并用 `OPENLOCALASR_MODELS_DIR` 指定本产品模型目录。Windows 使用 Python 3.12 创建自己的 venv，按 pyproject.toml 安装项目和选定引擎依赖；普通用户优先使用 [离线依赖包](user-guide.zh-CN.md)。真实权重、Key 和录音均不写入 Git。
+用 `OPENLOCALASR_MODELS_DIR` 指定本产品模型目录，启动后在 `/admin` 初始化管理密码，配置不放 Key。Windows 使用 Python 3.12 创建自己的 venv，按 pyproject.toml 安装项目和选定引擎依赖；普通用户优先使用 [离线依赖包](user-guide.zh-CN.md)。真实权重、Key 和录音均不写入 Git。
 
 ## 实现和验证
 
 可选引擎通过 `scripts/install-engine.py` 安装到产品自己的独立环境，参见 [共享服务](shared-service.zh-CN.md)。控制 API 不导入推理框架，工作进程配置及认证通过 stdin 传递，导入框架前完成设备绑定。文件/实时推理语义独立于 HTTP/WS 传输。
+
+模型执行选项定义在 `domain/model_settings.py`，网页消费其公开元数据，不维护独立引擎选择。
+识别凭据由 `storage/access_keys.py` 及独立摘要存储拥有。改动须保持管理/识别权限边界、原子持久化
+和侧边栏草稿/主题行为，并执行 unit/core/UI 测试。
 
 改动引擎时保持 [API](API.zh-CN.md) 的任务顺序、模型匹配、稳定定稿和错误语义。模拟引擎可验证状态机；实际动态库、模型加载与准确率必须在目标环境运行。
 

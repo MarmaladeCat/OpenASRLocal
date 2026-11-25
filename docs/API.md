@@ -8,6 +8,55 @@ Current DashScope-compatible subset and product model management, not a complete
 
 Default port 10095. All business HTTP/WS handshakes use `Authorization: Bearer <API Key>`, not Notes tokens. GET /health publicly returns service/model state.
 
+Initialize a management password in `/admin`; configuration/environment keys do not grant access.
+Management uses short-lived Bearer sessions; these cannot call recognition endpoints (403).
+Issued recognition keys allow only `GET /v1/service`, `GET /v1/protocol`, the recognition WS handshake
+and HTTP transcription. They receive 403 `FORBIDDEN` on management routes; invalid/disabled/revoked
+keys receive 401 `UNAUTHORIZED`. Public assets and `/health` need no key.
+
+### Recognition key management
+
+All following routes require a management session and return `Cache-Control: no-store`:
+
+- `GET /v1/keys` → `{"keys":[...]}` with `id`, `name`, `enabled`, `created_at`, `revoked_at` (null until revoked).
+- `POST /v1/keys` with `{"name":"Portal"}` → 201 `{"key":"...","credential":{...}}`.
+  The full generated token is returned only here; list/configuration never return tokens or digests.
+- `PATCH /v1/keys/{id}` with `name` and/or boolean `enabled` → updated key list.
+- `DELETE /v1/keys/{id}` permanently revokes the key → updated key list. Revoked records remain visible
+  and cannot be re-enabled. Disable/revoke affects new requests; admitted recognition may finish.
+
+Names contain 1–100 non-control characters. Key state is atomically persisted beside the service
+configuration, survives restart and is independent of deployment changes. A storage failure does not
+change the in-memory credential state. See [administration](administration.md) for storage/upgrade details.
+
+### Browser authentication
+
+Public `GET /v1/admin/auth/status` returns `initialized`, `passwordMinLength`, and, before setup,
+`setupChallenge` (valid ten minutes, bound to peer/host and consumed once). Public JSON endpoints:
+
+- `POST /v1/admin/auth/setup`: `password`, `confirmPassword`, `setupChallenge`; returns 201.
+- `POST /v1/admin/auth/login`: `password`; returns 200.
+
+Both return `token` and `expiresInMs` (1800000). Authenticated JSON endpoints:
+`POST /v1/admin/auth/logout` invalidates the current session; `POST /v1/admin/auth/password` accepts
+`currentPassword`, `password`, `confirmPassword`, invalidates all prior sessions and returns a new one.
+Passwords require 12–1024 characters. Origin/loopback-host checks apply, and authentication attempts
+are rate-limited. Sessions are memory-only and expire on restart. Credentials never enter service configuration.
+
+### Deployment evaluation
+
+`POST /v1/deployments` accepts boolean `activate` (default false). True atomically saves/selects the
+profile and starts actual loading. Each replica runs one warmup and three timed inferences on fixed
+three-second synthetic audio before ready. `GET /v1/deployments` exposes replica `load_seconds` and
+`benchmark`: `status`, `kind`, `audio_seconds`, `sample_sha256`, `warmup_runs`, `runs`, `completed_runs`,
+`device`, `samples_seconds`, and on success `median_seconds`, `rtf`, `speed_factor`, `measured_at`.
+Errors include `error`; measurements are in memory and repeat on loading. Replica `evaluating` maps
+to public service `loading`; failed probes prevent readiness.
+
+Management-only `GET /v1/benchmarks/reference` returns dated historical FLEURS metadata, `columns`,
+and `asr`/`online` row arrays. These are packaged historical results, not current-machine measurements;
+see [evaluation interpretation](administration.md#evaluation-results).
+
 ## Active-service discovery
 
 Authenticated `GET /v1/service` returns `service: "OpenLocalASR"`, `protocolVersion: 1`,
@@ -130,6 +179,11 @@ HTTP recognition also accepts parameters.hotwords and parameters.language and re
 - GET /v1/devices: CPU/NVIDIA inventory and CUDA visibility, not inference verification.
 
 - GET /v1/models: active/status/error/sessions, catalog/download progress.
+- Each catalog entry includes `execution`: model-owned `engine` (null when no managed installer),
+  `adapter`, `devices` and backend-indexed `precisions`. Unsupported device/precision combinations fail
+  before saving or preparing a deployment. Language/hotwords follow the existing `capabilities`.
+- POST /v1/models/{catalog-id}/runtime: `{"device":"cpu","offline":false}` → 202 installation job.
+  The engine is derived from the model; unsupported backends or extra fields are rejected.
 - POST /v1/models/download: `{"model":"model-name"}` → 202.
 - PUT /v1/models/active: `{"model":"deployment-name"}` → 200, persist a deployment name or installed catalog ID. Single mode unloads the previous deployment; switching during an active session or load returns 409.
 - No configured model: unconfigured. Missing/failed requested model: error. Inspect loading/ready explicitly. Download requires separate activation; 202 is not readiness.
@@ -139,8 +193,11 @@ HTTP errors use JSON code/message: parameters 400, authentication 401, not-ready
 `POST /v1/deployments` creates or replaces; `PUT /v1/deployments/{name}` requires a matching body name.
 Updates drain existing sessions before replacement. Deletes also remove desired state. Config is
 persisted before applying changes, and restored on restart. `GET /v1/config` omits executable paths.
-Deployments can name a managed `runtime`, and set default `hotwords`/`language`; request options override
+`runtime: "auto"` binds the model's engine and replica backend to a matching installed managed
+environment, otherwise using the packaged/local interpreter. Existing explicit runtime names remain
+supported and must match the model. Browser changes of model do not inherit another model's local
+interpreter override. Deployments can set default `hotwords`/`language`; request options override
 defaults, including an explicit empty hotword array. Executable `python` paths are local-file-only.
 `GET /v1/protocol` describes common wire paths and limits. All models use these same endpoints.
-`/admin` and its static assets are public; API access still needs Bearer auth. For runtime installation
+`/admin`, `/settings` (the same console) and static assets are public; API access still needs Bearer auth. For runtime installation
 and checks (`/v1/runtimes`), see [administration](administration.md).

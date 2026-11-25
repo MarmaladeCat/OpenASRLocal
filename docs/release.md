@@ -6,6 +6,13 @@ Independent shared ASR service **0.14.0**, public protocol v1. Product versions 
 
 ## Capabilities
 
+- First-run browser management-password setup, 30-minute memory-only sessions, logout and password
+  changes. Configuration is credential-free; a private SQLite database stores salted password hashes
+  and recognition-key digests. Legacy digest files migrate automatically.
+- Deploy-and-activate loads each replica on its configured hardware and runs one warmup plus three
+  timed synthetic inferences before ready. Evaluation settings separate live loading/RTF measurements
+  from the dated historical FLEURS reference for 21 local models and six online profiles.
+
 - Windows SCM hosting with automatic-start registration, Session 0 operation, graceful stop/restart,
   process-tree ownership and data-preserving removal. Native Linux and Docker use the same application
   and public features; see [service hosting](service-hosting.md).
@@ -16,6 +23,11 @@ Independent shared ASR service **0.14.0**, public protocol v1. Product versions 
 
 - Headless service with English/Chinese `/admin`, authenticated management, persistent deployments
   and default selection, model downloads, runtime installation/checks and device/status inspection.
+- Shared `/admin` and `/settings` sidebar console: status, model selection/settings, access/keys and
+  appearance. Four themes support light/dark/system modes. Model-owned environment/precision options
+  prevent unrelated engine selection; managed environment installation follows the selected model.
+- Named recognition keys for Portal with one-time token display, digest-only persistence, rename,
+  disable/re-enable and permanent revocation. Recognition keys cannot administer the service.
 - Named multi-model CPU/CUDA deployments; isolated one-session workers, multiple replicas,
   bounded admission and draining. Updates are saved and restored on restart.
 - FunASR, faster-whisper/CTranslate2, CPU sherpa-onnx and Qwen-ASR Transformers adapters.

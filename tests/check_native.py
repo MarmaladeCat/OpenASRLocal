@@ -19,16 +19,15 @@ ROOT = Path(__file__).resolve().parent.parent
 async def inside(args):
     import aiohttp
 
-    base, key = "http://127.0.0.1:10095", "native-fixture-key"
-    environment = {**os.environ, "OPENLOCALASR_DATA": "/state/data", "OPENLOCALASR_API_KEY": key,
+    base, password = "http://127.0.0.1:10095", "native-fixture-password"
+    environment = {**os.environ, "OPENLOCALASR_DATA": "/state/data",
                    "OPENLOCALASR_MODELS_DIR": "/models", "OPENLOCALASR_MODEL": ""}
     process = None
     log = open("/state/service.log", "ab")
     report = {"system_python_hidden": not Path("/usr/local/bin/python").exists(), "checks": []}
-    async with aiohttp.ClientSession(headers={"Authorization": "Bearer " + key},
-                                     timeout=aiohttp.ClientTimeout(total=300)) as client:
-        async def request(path, method="GET", body=None):
-            async with client.request(method, base + path, json=body) as response:
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=300)) as client:
+        async def request(path, method="GET", body=None, headers=None):
+            async with client.request(method, base + path, json=body, headers=headers) as response:
                 value = await response.json()
                 assert response.status < 300, (response.status, value)
                 return value
@@ -49,17 +48,47 @@ async def inside(args):
 
         try:
             process = await start()
+            status = await request('/v1/admin/auth/status')
+            assert status['initialized'] is False
+            session = await request('/v1/admin/auth/setup', 'POST', {
+                'password': password, 'confirmPassword': password, 'setupChallenge': status['setupChallenge']})
+            client.headers['Authorization'] = 'Bearer ' + session['token']
             async with client.get(base + "/admin") as response:
                 assert response.status == 200 and "deploymentForm" in await response.text()
+            async with client.get(base + "/settings") as response:
+                assert response.status == 200 and 'id="admin-nav"' in await response.text()
+            for asset, marker in [('app.js', 'modelControls'), ('style.css', 'data-theme')]:
+                async with client.get(base + '/admin/' + asset) as response:
+                    assert response.status == 200 and marker in await response.text()
             async with client.get(base + "/v1/config", headers={"Authorization": "Bearer wrong"}) as response:
                 assert response.status == 401
-            await request("/v1/deployments", "POST", {"name": "saved", "model": "whisper_small", "offline": True})
+            issued = await request('/v1/keys', 'POST', {'name': 'Portal native fixture'})
+            recognition_headers = {'Authorization': 'Bearer ' + issued['key']}
+            key_path = '/v1/keys/' + issued['credential']['id']
+            await request("/v1/deployments", "POST", {"name": "saved", "model": "whisper_small", "offline": True, "runtime": "auto"})
             process.terminate()
             process.wait(timeout=15)
             process = await start()
+            async with client.get(base + '/v1/config') as response:
+                assert response.status == 401
+            session = await request('/v1/admin/auth/login', 'POST', {'password': password})
+            client.headers['Authorization'] = 'Bearer ' + session['token']
+            reference = await request('/v1/benchmarks/reference')
+            assert len(reference['asr']) == 21 and len(reference['online']) == 6
             assert (await request("/v1/config"))["deployments"][0]["name"] == "saved"
+            async with client.get(base + '/v1/service', headers=recognition_headers) as response:
+                assert response.status == 200
+            async with client.get(base + '/v1/keys', headers=recognition_headers) as response:
+                assert response.status == 403
+            await request(key_path, 'PATCH', {'enabled': False})
+            async with client.get(base + '/v1/service', headers=recognition_headers) as response:
+                assert response.status == 401
+            await request(key_path, 'PATCH', {'enabled': True})
+            await request(key_path, 'DELETE')
+            async with client.get(base + '/v1/service', headers=recognition_headers) as response:
+                assert response.status == 401
             await request("/v1/deployments/saved", "DELETE")
-            report["checks"] += ["relocated-readonly-bundle", "assets", "auth", "config-restart", "graceful-stop"]
+            report["checks"] += ["relocated-readonly-bundle", "assets", "browser-setup-login", "config-restart", "key-lifecycle-restart", "reference-results", "graceful-stop"]
             if args.runtime_install:
                 await request("/v1/runtimes", "POST", {"engine": "qwen", "device": "cpu", "offline": True})
                 deadline = time.monotonic() + 300
@@ -75,6 +104,8 @@ async def inside(args):
                 assert checked["check"]["imports"] and checked["check"]["device_available"]
                 report["checks"].append("offline-managed-qwen-install-and-check")
             if args.model:
+                real_key = await request('/v1/keys', 'POST', {'name': 'Real inference fixture'})
+                real_headers = {'Authorization': 'Bearer ' + real_key['key']}
                 await request("/v1/deployments", "POST", {"name": "real", "model": args.model,
                     "offline": True, "runtime": "qwen-cpu" if args.runtime_install else ""})
                 deadline = time.monotonic() + 300
@@ -89,12 +120,12 @@ async def inside(args):
                 result = await request("/api/v1/services/aigc/multimodal-generation/generation", "POST", {
                     "model": "real", "parameters": {"format": "wav", "hotwords": ["开放语音"]},
                     "input": {"messages": [{"role": "user", "content": [{"input_audio": {
-                        "data": "data:audio/wav;base64," + base64.b64encode(audio).decode()}}]}]}})
+                        "data": "data:audio/wav;base64," + base64.b64encode(audio).decode()}}]}]}}, headers=real_headers)
                 assert result["output"]["text"].strip(), result
                 report["file"] = result
                 with wave.open("/audio.wav", "rb") as wav:
                     pcm = wav.readframes(wav.getnframes())
-                async with client.ws_connect(base + "/api-ws/v1/inference") as ws:
+                async with client.ws_connect(base + "/api-ws/v1/inference", headers=real_headers) as ws:
                     task = str(uuid.uuid4())
                     await ws.send_json({"header": {"action": "run-task", "task_id": task, "streaming": "duplex"},
                         "payload": {"task_group": "audio", "task": "asr", "function": "recognition", "model": "real",

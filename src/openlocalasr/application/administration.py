@@ -32,18 +32,24 @@ class Administration:
             data = self.settings.data
             entries = {item["name"]: item for item in data["deployments"]}
             default = data["default"]
-            if action == "save":
+            if action in {"save", "deploy"}:
                 if not isinstance(value, dict) or "python" in value:
                     raise ValueError("executable paths are configured locally, not over HTTP")
                 # Preserve an operator-configured interpreter when editing that deployment.
                 value = dict(value)
                 previous = entries.get(value.get("name"), {})
-                if previous.get("python") and not value.get("runtime"):
+                if previous.get("python") and not value.get("runtime") and previous.get("model") == value.get("model"):
                     value["python"] = previous["python"]
                 config = Deployment.parse(value)
                 self.manager.validate(config)
+                if action == "deploy" and not self.shared and default != config.name and any(
+                    d.waiting or any(r.busy for r in d.replicas)
+                    or d.state in {"preparing", "loading", "draining"}
+                    for d in self.manager.deployments.values()
+                ):
+                    raise RuntimeError("cannot switch while loading or serving a session")
                 entries[config.name] = asdict(config)
-                default = default or config.name
+                default = config.name if action == "deploy" else default or config.name
             elif action == "delete":
                 if value not in entries:
                     raise ValueError("unknown deployment")
@@ -70,7 +76,7 @@ class Administration:
             self.settings.save({"deployments": list(entries.values()), "default": default})
             desired = set(entries) if self.shared else {default} - {""}
             for name in list(self.manager.deployments):
-                if name not in desired or (action == "save" and name == config.name) or (
+                if name not in desired or (action in {"save", "deploy"} and name == config.name) or (
                     action == "default" and name == default and self.manager.deployments[name].state == "error"
                 ):
                     await self.manager.unload(name)

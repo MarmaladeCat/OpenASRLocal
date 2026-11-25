@@ -1,40 +1,116 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenLocalASR</title><link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/app.js"></script></head>
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OpenLocalASR</title>
+  <link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/app.js"></script>
+</head>
 <body>
-<header><div><strong>OpenLocalASR</strong><span data-i="subtitle">Shared inference service</span></div>
-<div class="actions"><select id="locale" aria-label="Language"><option value="en">English</option><option value="zh">简体中文</option></select>
-<button id="refresh" data-i="refresh" hidden>Refresh</button><button id="logout" data-i="logout" hidden>Disconnect</button></div></header>
-<main>
-<p id="notice" role="status" aria-live="polite"></p>
-<section id="login"><h1 data-i="connect">Connect to your service</h1><p data-i="keyHelp">Use the service API key configured on the server. It stays in this page's memory.</p>
-<form id="loginForm"><label><span data-i="key">API key</span><input id="key" type="password" required autocomplete="off"></label><button class="primary" data-i="connect">Connect to your service</button></form></section>
-<div id="workspace" hidden>
-<section><div class="heading"><h1 data-i="overview">Service overview</h1><span id="status" class="badge"></span></div><p data-i="headless">The service keeps running when this browser is closed. GPU discovery is not an inference test.</p><pre id="devices"></pre></section>
-<section><h2 data-i="deployments">Deployments</h2><p data-i="persist">Changes are saved on the server and restored at startup. Updating a deployment drains its current sessions first.</p><div id="deploymentList" class="grid"></div>
-<details id="editor"><summary data-i="editDeployment">Create / edit deployment</summary>
-<form id="deploymentForm" class="grid form">
-<label><span data-i="name">Public model name</span><input id="name" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,99}"></label>
-<label><span data-i="model">Model artifact</span><select id="model" required></select></label>
-<label><span data-i="runtime">Inference environment</span><select id="runtime"><option value="">Service interpreter / local configuration</option></select></label>
-<label><span data-i="replicas">Replica devices (comma-separated)</span><input id="replicas" value="cpu" placeholder="cpu / cuda:0,cuda:1" required></label>
-<label><span data-i="precision">Precision</span><select id="precision"><option>default</option><option>float32</option><option>float16</option><option>bfloat16</option><option>int8</option><option>int8_float16</option><option>int8_float32</option></select></label>
-<label><span data-i="threads">CPU threads per replica</span><input id="threads" type="number" min="1" max="256" value="4" required></label>
-<label><span data-i="queue">Queue capacity</span><input id="queue" type="number" min="0" max="1024" value="0" required></label>
-<label><span data-i="queueTime">Queue timeout (seconds)</span><input id="queueTime" type="number" min="1" max="5" value="3" required></label>
-<label><span data-i="loadTime">Load timeout (seconds)</span><input id="loadTime" type="number" min="1" max="3600" value="300" required></label>
-<label><span data-i="language">Default recognition language (optional)</span><input id="language" placeholder="Chinese / en"></label>
-<label class="wide"><span data-i="hotwords">Default hotwords (one per line; supported models only)</span><textarea id="hotwords" rows="3"></textarea></label>
-<label class="check"><input id="autoDownload" type="checkbox" checked><span data-i="autoDownload">Download missing model automatically</span></label>
-<label class="check"><input id="offline" type="checkbox"><span data-i="offline">Offline: use local weights only</span></label>
-<div class="actions wide"><button class="primary" data-i="save">Save and prepare</button><button id="clear" type="button" data-i="clear">New deployment</button></div>
-</form></details></section>
-<section><h2 data-i="models">Model catalog</h2><p data-i="modelHelp">Download weights here or let a deployment prepare them. For offline import, place the complete artifact in the configured models directory under its catalog ID.</p><div id="modelList" class="grid"></div></section>
-<section><h2 data-i="environments">Inference environments</h2><p data-i="environmentHelp">Install a product-owned environment or select an existing one. CUDA packages can be prepared without a GPU; device availability and real inference are separate checks. User-managed interpreter paths are set in the local configuration.</p>
-<form id="runtimeForm" class="actions"><label><span data-i="engine">Engine</span><select id="engine"><option>funasr</option><option>whisper</option><option>sherpa</option><option>qwen</option></select></label><label><span data-i="device">Backend</span><select id="device"><option>cpu</option><option>cuda</option></select></label><button data-i="install">Install environment</button></form>
-<label class="check"><input id="runtimeOffline" type="checkbox"><span data-i="runtimeOffline">Install only from this release's offline wheels</span></label>
-<div id="runtimeList" class="grid"></div><div id="jobs"></div></section>
-<section><h2 data-i="integration">Portal connection</h2><p data-i="portalHelp">Choose LocalASR realtime or file in Portal. Use this service address, its API key and a ready deployment's public model name. All engines share the same v1 protocol.</p><code id="endpoint"></code></section>
-</div></main><footer>OpenLocalASR · 0.14.0 · HTTP / WebSocket v1</footer>
-</body></html>
+<div class="shell">
+  <header>
+    <div class="brand-icon" aria-hidden="true">≋</div>
+    <div class="brand"><h1>OpenLocalASR <span data-i="settings">Settings</span></h1><p data-i="subtitle">Local models · Shared inference service</p></div>
+    <div class="header-actions">
+      <select id="locale" aria-label="Language / 语言"><option value="en">English</option><option value="zh">简体中文</option></select>
+      <button id="refresh" data-i="refresh" hidden>Refresh</button><button id="logout" data-i="logout" hidden>Disconnect</button>
+    </div>
+  </header>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section id="login" class="login-card">
+    <h2 data-i="connect">Connect to your service</h2>
+    <p id="authHelp"></p>
+    <form id="loginForm">
+      <label><span data-i="key">Management password</span><input id="key" type="password" required maxlength="1024" autocomplete="current-password"></label>
+      <label id="confirmLabel" hidden><span data-i="confirmPassword">Confirm password</span><input id="confirmPassword" type="password" maxlength="1024" autocomplete="new-password"></label>
+      <button id="loginButton" class="primary" disabled data-i="connect">Connect to your service</button>
+    </form>
+  </section>
+  <div id="workspace" class="layout" hidden>
+    <nav id="admin-nav" role="tablist" aria-label="Settings / 设置" aria-orientation="vertical">
+      <button id="tab-overview" role="tab" data-page="overview" aria-controls="page-overview" aria-selected="true"><span aria-hidden="true">◇</span><span data-i="overview">Service status</span></button>
+      <button id="tab-models" role="tab" data-page="models" aria-controls="page-models" aria-selected="false" tabindex="-1"><span aria-hidden="true">▦</span><span data-i="models">Model selection</span></button>
+      <button id="tab-deployments" role="tab" data-page="deployments" aria-controls="page-deployments" aria-selected="false" tabindex="-1"><span aria-hidden="true">⚙</span><span data-i="deployments">Model settings</span></button>
+      <button id="tab-access" role="tab" data-page="access" aria-controls="page-access" aria-selected="false" tabindex="-1"><span aria-hidden="true">⌁</span><span data-i="access">Access & keys</span></button>
+      <button id="tab-benchmarks" role="tab" data-page="benchmarks" aria-controls="page-benchmarks" aria-selected="false" tabindex="-1"><span aria-hidden="true">▥</span><span data-i="benchmarks">Evaluation results</span></button>
+      <button id="tab-appearance" role="tab" data-page="appearance" aria-controls="page-appearance" aria-selected="false" tabindex="-1"><span aria-hidden="true">◐</span><span data-i="appearance">Appearance</span></button>
+      <div class="nav-note">OpenLocalASR · 0.14.0<br>HTTP / WebSocket v1</div>
+    </nav>
+    <main>
+      <section id="page-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div class="page-heading"><h2 data-i="overview">Service status</h2><p data-i="headless">Closing this browser leaves recognition running. Readiness, environment checks and hardware discovery are shown separately.</p></div>
+        <div class="stats">
+          <article><span data-i="serviceState">Service state</span><strong id="status"></strong><small id="servingMode"></small></article>
+          <article><span data-i="activeModel">Active model</span><strong id="activeModel"></strong><small id="activeArtifact"></small></article>
+          <article><span data-i="sessions">Active sessions</span><strong id="sessions">0</strong><small id="queueStatus"></small></article>
+        </div>
+        <div class="info-card"><h3 data-i="activeSettings">Active model settings</h3><div id="activeDetails"></div><p id="serviceError" class="error"></p><button id="manageModels" data-i="manageModels">Manage models</button></div>
+        <h3 data-i="hardware">Host devices</h3><p data-i="hardwareHelp">GPU discovery does not establish runtime availability or successful inference.</p><div id="devices" class="grid"></div>
+      </section>
+      <section id="page-models" role="tabpanel" aria-labelledby="tab-models" hidden>
+        <div class="page-heading"><h2 data-i="models">Model selection</h2><p data-i="modelHelp">Select a model to configure it. Its engine, environment and supported settings follow the model. Downloaded weights alone do not mean it is ready to serve.</p></div>
+        <label class="search"><span data-i="searchModels">Find a model</span><input id="modelSearch" type="search" autocomplete="off"></label>
+        <div id="modelList" class="grid"></div>
+      </section>
+      <section id="page-deployments" role="tabpanel" aria-labelledby="tab-deployments" hidden>
+        <div class="page-heading"><h2 data-i="deployments">Model settings</h2><p data-i="persist">Profiles are saved on the server and restored at startup. Updating a deployment drains its current sessions first.</p></div>
+        <div id="deploymentList" class="grid"></div>
+        <details id="editor" class="editor-card" open><summary data-i="editDeployment">Create / edit model profile</summary>
+          <form id="deploymentForm" class="grid form">
+            <label><span data-i="name">Profile / public model name</span><input id="name" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,99}" maxlength="100"></label>
+            <label><span data-i="model">Model artifact</span><select id="model" required></select></label>
+            <label><span data-i="replicas">Replica devices (comma-separated)</span><input id="replicas" value="cpu" placeholder="cpu / cuda:0,cuda:1" required></label>
+            <label><span data-i="precision">Model precision</span><select id="precision"></select></label>
+            <div class="info-card wide">
+              <h3 data-i="runtime">Paired inference environment</h3><p id="runtimeSummary"></p><p data-i="runtimeHelp">The model determines its engine; replica devices determine CPU/CUDA. A matching managed environment is used when installed, otherwise the packaged or locally configured interpreter is used. Loading errors remain visible.</p>
+              <div class="actions"><button id="runtimeInstall" type="button" data-i="install">Install paired environment</button><button id="runtimeCheck" type="button" data-i="check">Check environment</button></div>
+              <label class="check"><input id="runtimeOffline" type="checkbox"><span data-i="runtimeOffline">Install only from this release's offline wheels</span></label>
+              <div id="jobs"></div>
+            </div>
+            <label><span data-i="threads">CPU threads per replica</span><input id="threads" type="number" min="1" max="256" value="4" required></label>
+            <label><span data-i="queue">Queue capacity</span><input id="queue" type="number" min="0" max="1024" value="0" required></label>
+            <label><span data-i="queueTime">Queue timeout (seconds)</span><input id="queueTime" type="number" min="1" max="5" value="3" required></label>
+            <label><span data-i="loadTime">Load timeout (seconds)</span><input id="loadTime" type="number" min="1" max="3600" value="300" required></label>
+            <label class="wide"><span data-i="language">Default recognition language (optional)</span><input id="language" placeholder="Chinese / en"><small id="languageHint"></small></label>
+            <label class="wide"><span data-i="hotwords">Default hotwords (one per line)</span><textarea id="hotwords" rows="3"></textarea><small id="hotwordsHint"></small></label>
+            <label class="check"><input id="autoDownload" type="checkbox" checked><span data-i="autoDownload">Download missing model automatically</span></label>
+            <label class="check"><input id="offline" type="checkbox"><span data-i="offline">Offline: use local weights only</span></label>
+            <div class="info-card wide"><h3 data-i="modelReference">Historical reference for this model</h3><div id="modelReference"></div></div>
+            <div class="actions wide"><button class="primary" data-i="save">Deploy & activate</button><button id="clear" type="button" data-i="clear">New profile</button></div>
+          </form>
+        </details>
+      </section>
+      <section id="page-access" role="tabpanel" aria-labelledby="tab-access" hidden>
+        <div class="page-heading"><h2 data-i="access">Access & keys</h2><p data-i="accessHelp">Create a separate recognition key for each Portal or client. These keys allow service discovery and HTTP/WebSocket recognition, but cannot change settings.</p></div>
+        <div class="info-card"><h3 data-i="integration">Connect Portal</h3><p data-i="portalHelp">In Portal, choose LocalASR realtime or file, enter this address and a recognition key. Portal discovers the active model and its capabilities automatically.</p><code id="endpoint"></code><p data-i="remoteHelp">For remote access, use the externally reachable service address (HTTPS/WSS behind your proxy).</p></div>
+        <form id="keyForm" class="editor-card actions"><label class="grow"><span data-i="keyName">Client / key name</span><input id="keyName" required maxlength="100" autocomplete="off" placeholder="Portal"></label><button class="primary" data-i="createKey">Create recognition key</button></form>
+        <div id="issuedKey" class="info-card" hidden><h3 data-i="newKey">New recognition key</h3><p data-i="keyOnce">Copy this key now. Only its digest is stored on the server; it cannot be displayed again.</p><code id="keyValue"></code><div class="actions"><button id="copyKey" data-i="copy">Copy key</button><button id="hideKey" data-i="dismiss">Dismiss</button></div></div>
+        <div id="keyList" class="grid"></div>
+        <p data-i="revokeHelp">Disabling or revoking a key rejects new requests immediately. Already admitted recognition sessions may finish. Revocation is permanent.</p>
+        <form id="passwordForm" class="editor-card grid">
+          <h3 class="wide" data-i="changePassword">Change management password</h3>
+          <label><span data-i="currentPassword">Current password</span><input id="currentPassword" type="password" required maxlength="1024" autocomplete="current-password"></label>
+          <label><span data-i="newPassword">New password (12–1024 characters)</span><input id="newPassword" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label>
+          <label><span data-i="confirmPassword">Confirm password</span><input id="newPasswordConfirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label>
+          <div class="actions wide"><button data-i="changePassword">Change management password</button></div>
+        </form>
+      </section>
+      <section id="page-benchmarks" role="tabpanel" aria-labelledby="tab-benchmarks" hidden>
+        <div class="page-heading"><h2 data-i="benchmarks">Evaluation results</h2><p data-i="benchmarkHelp">Each deployed replica loads on its selected device, then runs one warmup and three timed inferences on a fixed 3-second synthetic signal. This measures a short synthetic workload, not speech accuracy or sustained throughput. Readiness waits for completion.</p></div>
+        <h3 data-i="currentBenchmark">Current deployment speed probe</h3><div id="benchmarkList" class="grid"></div>
+        <div class="page-heading"><h3 data-i="historicalBenchmark">Historical FLEURS reference · 2026-11-25</h3><p data-i="referenceHelp">Recorded real-model tests: 100 Mandarin and 100 English clips; 60 quiet-English clips are a subset. Hardware is not recorded in the summary. These historical results do not measure this computer. CER/WER count failed and empty results; lower is better.</p><p data-i="referenceTiming">Local RTF measures whole-file HTTP time, excluding loading. Online RTF includes connection and paced upload, so the two cannot be ranked directly. First-text/finalization times use different probes. Qwen toolkit and Transformers model IDs are distinct.</p></div>
+        <label><span data-i="referenceGroup">Reference group</span><select id="referenceGroup"><option value="asr" data-i="localModels">Local models (21)</option><option value="online" data-i="onlineModels">Online profiles (6)</option></select></label>
+        <div id="referenceTable" class="table-scroll" tabindex="0" role="region" aria-label="FLEURS results"></div>
+      </section>
+      <section id="page-appearance" role="tabpanel" aria-labelledby="tab-appearance" hidden>
+        <div class="page-heading"><h2 data-i="appearance">Appearance</h2><p data-i="appearanceHelp">Theme and display preferences apply to this browser and are remembered locally.</p></div>
+        <div class="editor-card grid">
+          <label><span data-i="theme">Theme</span><select id="theme"><option value="material">Material</option><option value="github">GitHub</option><option value="nord">Nord</option><option value="rose-pine">Rosé Pine</option></select></label>
+          <label><span data-i="colorMode">Color mode</span><select id="colorMode"><option value="system" data-i="system">Follow system</option><option value="light" data-i="light">Light</option><option value="dark" data-i="dark">Dark</option></select></label>
+        </div>
+        <div class="info-card"><h3 data-i="preview">Preview</h3><p data-i="previewHelp">A familiar sidebar, clear status cards and model-specific controls.</p><span class="badge" data-i="ready">Ready</span></div>
+      </section>
+    </main>
+  </div>
+</div>
+</body>
+</html>

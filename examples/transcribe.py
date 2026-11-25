@@ -23,7 +23,7 @@ async def main():
     task = str(uuid.uuid4())
     async with connect(
         args.url,
-        extra_headers={"Authorization": "Bearer " + os.getenv("OPENLOCALASR_API_KEY", "local-asr")},
+        extra_headers={"Authorization": "Bearer " + os.environ["OPENLOCALASR_API_KEY"]},
     ) as ws:
         await ws.send(
             json.dumps(

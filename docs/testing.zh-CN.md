@@ -9,7 +9,7 @@
 
 ## 本仓库内启动测试
 
-协议单元测试 Python 3.10+，真实推理使用 Python 3.12。无桌面服务不依赖 Node；浏览器测试安装产品自己的 Playwright/Chromium。执行 `python scripts/test.py setup --suite ui` 和 `python scripts/test.py run --suite ui`，覆盖登录、双语草稿保留、Qwen 部署持久化/删除、错误、退出及桌面/移动布局。使用缺失的离线权重，不模拟识别成功。
+协议单元测试 Python 3.10+，真实推理使用 Python 3.12。无桌面服务不依赖 Node；浏览器测试安装产品自己的 Playwright/Chromium。执行 `python scripts/test.py setup --suite ui` 和 `python scripts/test.py run --suite ui`，覆盖登录、侧边栏/键盘导航、双语草稿、模型配套设置、Qwen 部署持久化、Key 创建/重命名/停用/启用/撤销、主题持久化、错误、退出及桌面/移动布局。使用缺失的离线权重，不模拟识别成功。
 
 ```bash
 python scripts/test.py list --suite core
@@ -24,6 +24,11 @@ python scripts/test.py run --suite core
 `--case <ID>` 可以定位单项，不能用单项通过代表整个产品通过。
 
 ## 必须覆盖的行为
+
+浏览器鉴权覆盖首次初始化挑战值及密码确认、加盐哈希持久化、来源拒绝、尝试速率限制、登录/退出、
+过期、改密使旧会话失效及重启后重新登录。识别 Key 与管理会话不能互用；验证旧摘要记录迁移至 SQLite，
+配置不存凭据。部署验证显式激活、实际工作进程加载、合成预热 1 次及计时推理 3 次、失败/取消不就绪，
+加载与推理时间分开。历史参考必须与手写 FLEURS 报告及模型 ID 完全对应。
 
 Windows SCM：隔离桌面执行 `python scripts/test.py setup --suite windows-native`，再执行
 `python scripts/test.py run --suite windows-native` 并批准提权。测试将当前源码安装到产品独立环境，
@@ -45,6 +50,10 @@ Windows 单元测试使用真实 venv 重定向器；符号链接解压检查仍
 当前服务协议需覆盖鉴权 `/v1/service`、未配置/加载/错误快照、默认切换与同名替换版本、
 省略 model 的 HTTP/WS 请求，以及旧版本在推理前被拒绝（含排队准入）。保留显式模型的旧协议覆盖。
 
+识别 Key 测试覆盖管理权限拒绝、HTTP/WS 准入、停用/恢复/撤销、已接纳会话完成、无原文/摘要泄露、
+原子写入失败和重启持久化。模型设置检查在副作用前拒绝环境、设备及精度不匹配，验证模型决定安装
+引擎及引擎/后端自动绑定。
+
 | 层次               | 必测内容                                                                                             |
 | ------------------ | ---------------------------------------------------------------------------------------------------- |
 | unit / core        | 模型目录/下载清单校验、安全解包、加载切换的会话锁、认证、HTTP/WS、标点与错误清理                     |
@@ -59,6 +68,7 @@ Linux 内置 Qwen ZIP 可执行 `python tests/check_native.py --package <ZIP>`�
 通过 `tests/check_engines.py` 准备 Qwen 权重/公开音频后，追加 `--model qwen3_asr_06b --runtime-install`
 检查离线受管环境安装和真实 CPU HTTP/WS 识别。结果在 `test-results/native-*`，不代表准确率、
 CUDA、Windows 或真实实时延迟验收。
+同一命令也支持仅控制服务的内置 Python ZIP，检查管理资源、Key 生命周期及重启；不代表引擎安装或识别验收。
 
 ```bash
 python tests/check_container.py --image openlocalasr:test

@@ -10,7 +10,6 @@ services:
     ports:
       - '${OPENLOCALASR_PORT:-10095}:10095'
     environment:
-      OPENLOCALASR_API_KEY: '${OPENLOCALASR_API_KEY:?set an API key}'
       OPENLOCALASR_CONFIG: /config/service.json
       OPENLOCALASR_PUNCTUATION: rule
     volumes:

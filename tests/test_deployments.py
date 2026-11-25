@@ -245,6 +245,10 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
             await self.manager.deploy(Deployment("process", "whisper_small", devices=("cpu", "cpu")))
             await self.manager.deployments["process"].task
         self.assertEqual(self.manager.deployments["process"].state, "ready")
+        for replica in self.manager.describe()[-1]['replicas']:
+            self.assertEqual(replica['benchmark']['status'], 'ready')
+            self.assertEqual(replica['benchmark']['completed_runs'], 3)
+            self.assertGreater(replica['load_seconds'], 0)
         try:
             async with self.manager.acquire("process") as endpoint:
                 recognizer = Recognizer(endpoint, "off", {"hotwords": ["child"], "language": None})

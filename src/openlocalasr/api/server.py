@@ -22,12 +22,17 @@ from ..application.administration import Administration
 from ..application.devices import inventory
 from ..application.environments import Environments
 from ..application.service import ServiceManager
+from ..domain import model_registry
 from ..domain.deployments import ENGINES, Deployment
+from ..domain.model_registry import load_catalog
+from ..domain.model_settings import execution
 from ..foundation.paths import data_directory, models_directory
 from ..processing.punctuator import punctuate
 from ..runtimes.punctuation_runtime import funasr_punctuation
+from ..storage.access_keys import AccessKeys
+from ..storage.security import AuthError, ManagementAuth
 from ..storage.settings import Settings
-from .settings import settings as settings_page
+from .authentication import PREFIX, PUBLIC, BrowserAuth
 
 WS_PATH = "/api-ws/v1/inference"
 HTTP_PATH = "/api/v1/services/aigc/multimodal-generation/generation"
@@ -179,7 +184,15 @@ def transcript(sentences):
     return "".join(parts)
 
 
-def create_app(manager, api_key, punctuation="auto", administration=None, environments=None):
+def create_app(manager, api_key=None, punctuation="auto", administration=None, environments=None,
+               access_keys=None, auth=None, listen_host="127.0.0.1"):
+    # Explicit injected credentials are for embedded protocol fixtures. CLI/service hosting always uses browser auth.
+    if access_keys is None and administration:
+        access_keys = AccessKeys(administration.settings.path.with_suffix(".auth.sqlite3"),
+                                 administration.settings.path.with_suffix(".keys.json"))
+    if auth is None and administration:
+        auth = ManagementAuth(administration.settings.path.with_suffix(".auth.sqlite3"))
+    browser_auth = BrowserAuth(auth, listen_host) if auth else None
     def service_description():
         state = manager.status()
         current = next((item for item in state.get("deployments", [])
@@ -225,15 +238,30 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
 
     @web.middleware
     async def authentication(request, handler):
-        if request.path not in {"/health", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/"}:
-            if not secrets.compare_digest(
-                request.headers.get("Authorization", "").encode(), ("Bearer " + api_key).encode()
-            ):
-                return web.json_response(
-                    {"code": "UNAUTHORIZED", "message": "invalid API key"}, status=401
-                )
         try:
-            return await handler(request)
+            if request.path not in PUBLIC | {"/health", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/"}:
+                authorization = request.headers.get("Authorization", "")
+                token = authorization[7:] if authorization.startswith("Bearer ") else ""
+                management = auth.authorized(token) if auth else bool(api_key and secrets.compare_digest(token.encode(), api_key.encode()))
+                recognition_routes = {("GET", "/v1/service"), ("GET", "/v1/protocol"),
+                                      ("GET", WS_PATH), ("POST", HTTP_PATH)}
+                if management:
+                    if browser_auth:
+                        browser_auth.origin(request)
+                    if auth and request.path in {WS_PATH, HTTP_PATH}:
+                        raise AuthError("Use a recognition key for inference", 403, "FORBIDDEN")
+                elif access_keys and access_keys.accepts(token):
+                    if (request.method, request.path) not in recognition_routes:
+                        raise AuthError("Management session required", 403, "FORBIDDEN")
+                else:
+                    raise AuthError("Invalid or expired credentials", 401, "UNAUTHORIZED")
+            response = await handler(request)
+            if not response.prepared:
+                response.headers["Cache-Control"] = "no-store"
+            return response
+        except AuthError as error:
+            return web.json_response({"code": error.code, "message": str(error)}, status=error.status,
+                                     headers={"Cache-Control": "no-store"})
         except (ValueError, KeyError, TypeError) as error:
             return web.json_response(
                 {"code": "INVALID_PARAMETER", "message": str(error)}, status=400
@@ -255,6 +283,9 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
             )
 
     app = web.Application(middlewares=[authentication], client_max_size=4 * 1024 * 1024)
+    if browser_auth:
+        app.router.add_get(PREFIX + "/{action:status}", browser_auth.handle)
+        app.router.add_post(PREFIX + "/{action:setup|login|logout|password}", browser_auth.handle)
 
     async def health(request):
         return web.json_response({"service": "OpenLocalASR", "status": manager.status()["status"]})
@@ -263,9 +294,35 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
         return web.json_response(await inventory())
 
     async def models(request):
+        catalog = load_catalog(manager.root) if hasattr(manager, "root") else {}
         return web.json_response({**manager.status(), "servingMode": "shared" if administration and administration.shared else "single",
-                                 "models": [item for item in manager.downloads.entries([])
-                                 if item["runtime"] in ENGINES and item["task"] == "asr"]})
+                                  "models": [{**item, "execution": execution(catalog[item["name"]])} for item in manager.downloads.entries([])
+                                  if item["runtime"] in ENGINES and item["task"] == "asr"]})
+
+    async def keys(request):
+        if access_keys is None:
+            raise RuntimeError("key management requires a persistent settings file")
+        if request.method == "POST":
+            return web.json_response(access_keys.create(await request.json()), status=201)
+        if request.method in {"PATCH", "DELETE"}:
+            access_keys.change(request.match_info["identifier"],
+                               await request.json() if request.method == "PATCH" else None)
+        return web.json_response({"keys": access_keys.public()})
+
+    async def model_runtime(request):
+        if environments is None:
+            raise RuntimeError("runtime management is not configured")
+        spec = load_catalog(manager.root).get(request.match_info["name"])
+        if spec is None or spec.runtime not in ENGINES or spec.task != "asr":
+            raise ValueError("unknown ASR model")
+        body = await request.json()
+        if not isinstance(body, dict) or set(body) - {"device", "offline"}:
+            raise ValueError("expected model backend and offline policy")
+        profile = execution(spec)
+        device = body.get("device", "cpu")
+        if device not in profile["devices"] or profile["engine"] is None:
+            raise ValueError("this model requires its packaged or locally configured runtime")
+        return web.json_response(environments.start(profile["engine"], device, body.get("offline", False)), status=202)
 
     async def activate(request):
         if administration:
@@ -281,10 +338,13 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
         if request.method == "GET":
             return web.json_response({"deployments": manager.describe()})
         data = await request.json()
+        activate = data.pop("activate", False) if isinstance(data, dict) else False
+        if type(activate) is not bool:
+            raise ValueError("activate must be boolean")
         if request.method == "PUT" and (not isinstance(data, dict) or data.get("name") != request.match_info["name"]):
             raise ValueError("deployment name must match URL")
         if administration:
-            return web.json_response(await administration.change("save", data), status=202)
+            return web.json_response(await administration.change("deploy" if activate else "save", data), status=202)
         if isinstance(data, dict) and "python" in data:
             raise ValueError("engine executable paths can only be set in the local config")
         config = Deployment.parse(data)
@@ -322,7 +382,11 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
                                   "service": "/v1/service",
                                   "deployments": "/v1/deployments", "sample_rate": 16000,
                                   "encoding": "pcm_s16le", "channels": 1,
-                                  "file_max_seconds": 60, "finals_immutable": True})
+                                   "file_max_seconds": 60, "finals_immutable": True})
+
+    async def benchmarks(request):
+        data = json.loads(Path(model_registry.__file__).with_name("benchmark_reference.json").read_text(encoding="utf-8"))
+        return web.json_response(data)
 
     async def service(request):
         return web.json_response(service_description(), headers={"Cache-Control": "no-store"})
@@ -523,10 +587,14 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
             })
 
     app.router.add_get("/health", health)
-    app.router.add_get("/settings", settings_page)
-    for path in ("/", "/admin", "/admin/", "/admin/app.js", "/admin/style.css"):
+    for path in ("/", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css"):
         app.router.add_get(path, admin_page)
+    app.router.add_get("/v1/keys", keys)
+    app.router.add_post("/v1/keys", keys)
+    app.router.add_patch("/v1/keys/{identifier}", keys)
+    app.router.add_delete("/v1/keys/{identifier}", keys)
     app.router.add_get("/v1/protocol", protocol)
+    app.router.add_get("/v1/benchmarks/reference", benchmarks)
     app.router.add_get("/v1/service", service)
     app.router.add_get("/v1/config", configuration)
     app.router.add_get("/v1/runtimes", runtimes)
@@ -536,6 +604,7 @@ def create_app(manager, api_key, punctuation="auto", administration=None, enviro
     app.router.add_get("/v1/models", models)
     app.router.add_put("/v1/models/active", activate)
     app.router.add_post("/v1/models/download", download)
+    app.router.add_post("/v1/models/{name}/runtime", model_runtime)
     app.router.add_get("/v1/deployments", deployments)
     app.router.add_post("/v1/deployments", deployments)
     app.router.add_put("/v1/deployments/{name}", deployments)
@@ -573,9 +642,6 @@ def main(stop_event=None, started=None):
         default=os.getenv("OPENLOCALASR_PUNCTUATION", "auto"),
     )
     args = parser.parse_args([] if stop_event is not None else None)
-    key = os.getenv("OPENLOCALASR_API_KEY", "local-asr")
-    if not key or not key.isascii() or any(ord(char) < 32 for char in key):
-        parser.error("OPENLOCALASR_API_KEY 不能为空或包含控制字符")
     os.environ["OPENLOCALASR_MODELS_DIR"] = str(Path(args.models_dir).resolve())
     environments = Environments(data_directory() / "runtimes", os.getenv("OPENLOCALASR_WHEELHOUSE"))
     manager = ServiceManager(args.models_dir, args.binary, environments, args.devices)
@@ -593,7 +659,8 @@ def main(stop_event=None, started=None):
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(str(error))
     administration = Administration(manager, settings, shared=args.serving_mode == "shared")
-    app = create_app(manager, key, args.punctuation, administration, environments)
+    app = create_app(manager, punctuation=args.punctuation, administration=administration,
+                     environments=environments, listen_host=args.host)
 
     async def startup(app):
         if configurations:

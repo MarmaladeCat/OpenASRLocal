@@ -20,7 +20,7 @@ python3.12 scripts/install-engine.py --engine sherpa --device cpu --directory .c
 
 复制 [CPU 示例](../packaging/deployment/service.example.json) 到私有配置文件，
 在各部署中增加 `python`，填写对应安装器输出的解释器绝对路径。个人路径只保存在本地配置中。
-控制解释器已经安装该引擎时可省略 `python`。设置 `OPENLOCALASR_API_KEY` 与可写的
+控制解释器已经安装该引擎时可省略 `python`。启动后在 `/admin` 初始化管理密码，启动前设置可写的
 `OPENLOCALASR_MODELS_DIR` 后启动：
 
 ```bash
@@ -135,7 +135,7 @@ python3.12 scripts/install-engine.py --engine qwen --device cuda --directory .ca
 容器复用同一配置和模型目录。固定 Python 3.12 的 Dockerfile 默认 FunASR/CPU，
 `ENGINE` 构建参数可选 `whisper,sherpa` 等 extras，`TORCH_INDEX` 可选 `cpu` 或 `cu128`。
 CUDA 配方为 [packaging/compose.cuda.yaml](../packaging/compose.cuda.yaml)：
-设置包含 `service.json` 的可写目录 `OPENLOCALASR_CONFIG_DIR`、Key、模型目录和发布端口；宿主还需 NVIDIA Container Toolkit。
+设置包含 `service.json` 的可写目录 `OPENLOCALASR_CONFIG_DIR`、模型目录和发布端口；宿主还需 NVIDIA Container Toolkit。
 配置里的解释器路径针对容器，使用镜像自带引擎时省略 `python`。
 配方存在不代表 GPU 验收通过。发行构建继续走 `scripts/build.py`；默认离线 ZIP
 只包含 FunASR CPU 依赖，不包含全部可选适配器和 GPU 库。

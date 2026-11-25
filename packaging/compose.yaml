@@ -7,7 +7,6 @@ services:
     ports:
       - '${OPENLOCALASR_PORT:-10095}:10095'
     environment:
-      OPENLOCALASR_API_KEY: '${OPENLOCALASR_API_KEY:-local-asr}'
       OPENLOCALASR_MODEL: '${OPENLOCALASR_MODEL:-funasr_sensevoice_small}'
       OPENLOCALASR_PUNCTUATION: '${OPENLOCALASR_PUNCTUATION:-auto}'
     volumes:

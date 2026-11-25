@@ -15,7 +15,7 @@
 ```bash
 docker load -i image.tar
 cp .env.example .env
-# 编辑 .env：设置自己的 OPENLOCALASR_API_KEY，以及模型目录、端口等。
+# 编辑 .env：设置模型/数据目录、端口等；配置中不放 Key。
 
 # 下载默认模型；如果指定目录已有完整模型，命令会复用它。
 docker compose run --rm asr openlocalasr-download funasr_sensevoice_small --models-dir /models
@@ -40,7 +40,8 @@ docker compose run --rm asr openlocalasr-download funasr_ct_punc --models-dir /m
 
 - 默认仅发布宿主机 `127.0.0.1:10095`；对外部署时在 `.env` 设置 `OPENLOCALASR_BIND=0.0.0.0`。
 - `GET /health` 是无认证状态接口。Docker 健康检查表示 API 可访问，识别还需要 `status=ready`。
-- `GET /v1/models` 使用 `Authorization: Bearer <OPENLOCALASR_API_KEY>`，检查模型列表及加载状态。
+- 访问 `/admin` 初始化管理密码，`GET /v1/models` 使用登录后的管理 Bearer 会话查看模型及加载状态。
+  在网页另行为 Portal 创建识别 Key。
 - Portal 中配置 `openlocalasr` 上游：端点 `ws://<服务地址>:10095/api-ws/v1/inference`，
   Key 与 `.env` 一致，模型填写就绪部署的对外名称；同时转发鉴权 `/v1/deployments` 供能力发现。
 - Portal 在容器中时，`127.0.0.1` 指向 Portal 自己；请使用可达的 LocalASR 容器/宿主机地址，

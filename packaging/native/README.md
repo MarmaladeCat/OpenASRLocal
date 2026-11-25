@@ -12,10 +12,13 @@ Linux baseline is glibc 2.36 (Debian 12); Windows requires matching Microsoft Vi
 CUDA additionally needs a compatible NVIDIA host driver; a full development Toolkit is normally
 unnecessary. CUDA preparation without a GPU is not inference acceptance.
 
-Set `OPENLOCALASR_API_KEY` to a private random key and `OPENLOCALASR_DATA` to a writable directory
+Set `OPENLOCALASR_DATA` to a writable directory
 before launch. Defaults are `/var/lib/OpenASR/localasr` or `%ProgramData%/OpenASR/localasr`; prepare
 ownership when using these locations. `OPENLOCALASR_MODELS_DIR` optionally relocates weights.
-Open `http://127.0.0.1:10095/admin`, enter the key, prepare an engine and create a deployment.
+Open `http://127.0.0.1:10095/admin`, initialize a management password, prepare an engine and deploy it.
+Configuration contains no credentials; password hashes and recognition-key digests reside in
+`service.auth.sqlite3`. Create a recognition key for Portal in the browser. Deployments load onto
+selected devices and run a short synthetic inference probe before ready; see **Evaluation results**.
 Omitting the runtime selects engines bundled with the service. The browser can install separate
 managed environments online or from this package's offline wheelhouse. Only included dependencies
 are available offline. Launchers set `OPENLOCALASR_WHEELHOUSE` automatically.
@@ -28,7 +31,7 @@ dependency. GPU vendors other than NVIDIA are not enabled in current packages.
 Windows includes an SCM host: `run.cmd service install --config <absolute-host-JSON>`, then
 `run.cmd service start`. Other actions are `status`, `stop`, `restart`, `remove`; optional `--name`
 selects an instance. Use an elevated terminal. The private JSON contains an `environment` object with
-`OPENLOCALASR_API_KEY`, absolute `OPENLOCALASR_DATA` and `OPENLOCALASR_WHEELHOUSE`, and optional
+absolute `OPENLOCALASR_DATA` and `OPENLOCALASR_WHEELHOUSE`, and optional
 `OPENLOCALASR_*` settings. SCM does not inherit the terminal environment. Installation enables automatic
 startup; removal retains data. See the documentation archive's bilingual `service-hosting.md` guide.
 

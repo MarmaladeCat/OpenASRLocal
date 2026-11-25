@@ -27,8 +27,8 @@ def configuration(path):
         or not isinstance(v, str) or "\0" in v for k, v in env.items()
     ):
         raise ValueError("environment requires supported service, device, cache or network string settings")
-    if not env.get("OPENLOCALASR_API_KEY"):
-        raise ValueError("service config requires OPENLOCALASR_API_KEY")
+    if "OPENLOCALASR_API_KEY" in env:
+        raise ValueError("remove OPENLOCALASR_API_KEY from configuration; initialize management in the browser")
     for key in ("OPENLOCALASR_DATA", "OPENLOCALASR_MODELS_DIR", "OPENLOCALASR_CONFIG",
                 "OPENLOCALASR_WHEELHOUSE", "OPENLOCALASR_BINARY", "OPENLOCALASR_INFERENCE_PYTHON",
                 "HF_HOME", "MODELSCOPE_CACHE", "TORCH_HOME", "XDG_CACHE_HOME", "PIP_CACHE_DIR",

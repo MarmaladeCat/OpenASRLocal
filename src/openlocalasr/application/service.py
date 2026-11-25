@@ -7,6 +7,7 @@ import os
 import secrets
 import socket
 import sys
+import time
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,11 +22,13 @@ from ..domain.deployments import (
     session_options,
 )
 from ..domain.model_registry import load_catalog
+from ..domain.model_settings import backend, engine_for, execution
 from ..foundation.paths import binary_path
 from ..foundation.worker_bootstrap import BOOTSTRAP
 from ..runtimes.devices import devices
 from ..runtimes.runtime_adapters import LibTorchRuntime
 from ..storage.model_catalog import ModelDownloads, local_capabilities, valid_weights
+from .benchmark import measure
 
 
 @dataclass
@@ -39,6 +42,8 @@ class Replica:
     requests: int = 0
     native_binary: bool = False
     stderr_task: object = None
+    load_seconds: float = None
+    benchmark: dict = field(default_factory=lambda: {"status": "pending"})
 
 
 @dataclass
@@ -80,8 +85,10 @@ class ServiceManager:
                            "revision": item.revision,
                            "waiting": item.waiting,
                            "capabilities": local_capabilities(catalog[item.config.model], self.root / item.config.model),
-                           "replicas": [{"device": r.device, "status": r.state,
-                                         "sessions": int(r.busy), "requests": r.requests} for r in item.replicas]})
+                            "replicas": [{"device": r.device, "status": r.state,
+                                          "sessions": int(r.busy), "requests": r.requests,
+                                          "load_seconds": r.load_seconds, "benchmark": r.benchmark}
+                                         for r in item.replicas]})
         return result
 
     def status(self):
@@ -148,12 +155,27 @@ class ServiceManager:
             raise ValueError("deployment requires a supported ASR engine")
         if any(d.startswith("cuda:") for d in config.devices) and "cuda" not in capabilities(spec)["devices"]:
             raise ValueError("this pinned engine runtime supports CPU only")
+        for device in {backend([device]) for device in config.devices}:
+            if config.compute_type not in execution(spec)["precisions"][device]:
+                raise ValueError("precision does not match model and replica devices")
         session_options({"hotwords": list(config.hotwords), "language": config.language}, spec)
-        if config.runtime and check_runtime:
+        if config.runtime and config.runtime != "auto" and check_runtime:
             if self.environments is None:
                 raise ValueError("runtime management is unavailable")
             self.environments.resolve(config.runtime, spec.runtime, config.devices)
         return spec
+
+    def inference_python(self, config, spec):
+        if config.runtime == "auto":
+            engine = engine_for(spec)
+            name = f"{engine}-{backend(config.devices)}"
+            if self.environments and any(item["name"] == name for item in self.environments.describe()["runtimes"]):
+                return self.environments.resolve(name, spec.runtime, config.devices)
+        elif config.runtime:
+            if self.environments is None:
+                raise ValueError("runtime management is unavailable")
+            return self.environments.resolve(config.runtime, spec.runtime, config.devices)
+        return config.python or os.getenv("OPENLOCALASR_INFERENCE_PYTHON", sys.executable)
 
     async def deploy(self, config):
         spec = self.validate(config, check_runtime=False)
@@ -186,10 +208,10 @@ class ServiceManager:
                         raise ValueError(job["error"])
             item.state = "loading"
             for device in config.devices:
+                loading_started = time.perf_counter()
                 replica = Replica(device)
                 item.replicas.append(replica)
-                python = self.environments.resolve(config.runtime, spec.runtime, config.devices) \
-                    if config.runtime else config.python or os.getenv("OPENLOCALASR_INFERENCE_PYTHON", sys.executable)
+                python = self.inference_python(config, spec)
                 selector = device
                 mask = os.getenv("CUDA_VISIBLE_DEVICES", "").split(",")
                 if device.startswith("cuda:GPU-") and any(d.strip().isdigit() for d in mask):
@@ -205,6 +227,10 @@ class ServiceManager:
                 env["OPENLOCALASR_WORKER_PACKAGE"] = str(Path(__file__).resolve().parents[1])
                 if spec.runtime == "libtorch":
                     await self._prepare_binary(replica, spec, config, env)
+                    replica.load_seconds = time.perf_counter() - loading_started
+                    replica.state = "evaluating"
+                    await measure(replica, self.timeout(config.name), lambda: asyncio.sleep(.05))
+                    replica.state = "ready"
                     continue
                 await self._spawn(replica, [python, "-c", BOOTSTRAP], env,
                                   stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
@@ -218,6 +244,9 @@ class ServiceManager:
                     raise RuntimeError("worker exited during loading; inspect service stderr")
                 replica.port = json.loads(line)["port"]
                 await self._health(replica)
+                replica.load_seconds = time.perf_counter() - loading_started
+                replica.state = "evaluating"
+                await measure(replica, self.timeout(config.name), lambda: self._wait_idle(replica))
                 replica.state = "ready"
             item.state = "ready"
         except asyncio.CancelledError:
@@ -328,10 +357,7 @@ class ServiceManager:
         try:
             if replica.native_binary:
                 return
-            async def idle():
-                while (await self._health(replica))["busy"]:
-                    await asyncio.sleep(0.05)
-            await asyncio.wait_for(idle(), 65)
+            await self._wait_idle(replica)
         except Exception:
             replica.state = "error"
             await self._stop(replica)
@@ -339,6 +365,12 @@ class ServiceManager:
             async with self.condition:
                 replica.busy = False
                 self.condition.notify_all()
+
+    async def _wait_idle(self, replica):
+        async def idle():
+            while (await self._health(replica))["busy"]:
+                await asyncio.sleep(0.05)
+        await asyncio.wait_for(idle(), 65)
 
     async def unload(self, name):
         async with self.condition:

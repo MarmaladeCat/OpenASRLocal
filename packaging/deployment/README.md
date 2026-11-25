@@ -11,7 +11,7 @@ From the unpacked directory:
 ```bash
 docker load -i image.tar
 cp .env.example .env
-# Edit .env: your OPENLOCALASR_API_KEY, model directory, ports, etc.
+# Edit .env: model/data directories, ports, etc. No keys belong in configuration.
 # Download default model; complete existing models are reused.
 docker compose run --rm asr openlocalasr-download funasr_sensevoice_small --models-dir /models
 docker compose up -d
@@ -38,7 +38,8 @@ are installed. The default FunASR image does not contain every optional adapter.
 
 - Publishes host 127.0.0.1:10095 by default; set OPENLOCALASR_BIND=0.0.0.0 for external deployment.
 - GET /health is public. Docker healthy means API accessible, not recognition ready; require status=ready.
-- GET /v1/models uses `Authorization: Bearer <OPENLOCALASR_API_KEY>` to inspect catalog/loading.
+- Open `/admin` to initialize a management password. GET /v1/models uses the resulting management
+  Bearer session to inspect catalog/loading. Create a separate recognition key for Portal in the browser.
 - Portal openlocalasr upstream: `ws://<service-host>:10095/api-ws/v1/inference`, matching .env key and a ready deployment's public name. Forward authenticated `/v1/deployments` for capability discovery too.
 - Within Portal's container, 127.0.0.1 means Portal itself. Use reachable LocalASR container/host addresses and matching published binding.
 

@@ -6,7 +6,7 @@ Development/release acceptance follows this and [executable scenarios](../tests/
 
 ## Repository-local tests
 
-Protocol units: Python 3.10+. Real inference: Python 3.12. The headless service has no Node dependency; browser tests install product-owned Playwright/Chromium tools. Run `python scripts/test.py setup --suite ui`, then `python scripts/test.py run --suite ui` for login, bilingual draft retention, persistent Qwen deployment editing/deletion, error states, logout and desktop/mobile layout. These use missing offline weights, not simulated recognition success.
+Protocol units: Python 3.10+. Real inference: Python 3.12. The headless service has no Node dependency; browser tests install product-owned Playwright/Chromium tools. Run `python scripts/test.py setup --suite ui`, then `python scripts/test.py run --suite ui` for login, sidebar/keyboard navigation, bilingual draft retention, model-paired settings, persistent Qwen deployments, key creation/rename/disable/enable/revoke, theme persistence, errors, logout and desktop/mobile layout. These use missing offline weights, not simulated recognition success.
 
 ```bash
 python scripts/test.py list --suite core
@@ -19,6 +19,14 @@ python scripts/test.py run --suite core
 setup creates protocol environment under .cache/functional/. Prepare real dependencies/weights separately in product-owned environments; substitutes cannot establish model acceptance. The app retains its runtime. Every run creates fresh test-results/functional/ logs/reports. `--case <ID>` selects one check, not product acceptance.
 
 ## Required coverage
+
+Browser-auth checks cover first-run challenges and password confirmation, salted hash persistence,
+origin rejection, attempt limits, login/logout, expiry, password changes invalidating sessions, and
+restart requiring login. Recognition keys and management sessions cannot substitute for each other.
+Check migration of legacy digest-only key records into SQLite without credentials in configuration.
+Deployment checks verify explicit activation, real worker loading, one synthetic warmup plus three
+timed inferences, failure/cancellation before readiness, and separation of loading/inference times.
+Historical reference values must exactly match the authored FLEURS report and model IDs.
 
 Windows SCM: run `python scripts/test.py setup --suite windows-native`, then
 `python scripts/test.py run --suite windows-native` on the isolated Windows desktop and approve test
@@ -45,6 +53,11 @@ Active-service protocol checks cover authenticated `/v1/service`, unconfigured/l
 default changes and same-name replacement revisions, model-omitted HTTP/WS requests and stale revisions
 rejected before inference, including queued admission. Keep explicit-model legacy requests covered.
 
+Recognition-key checks cover management denial, HTTP/WS admission, disable/re-enable/revoke,
+already admitted session completion, no plaintext/digest disclosure, atomic-write failures and
+restart persistence. Model-settings checks reject mismatched runtime, device and precision before
+side effects; verify catalog-derived installation and automatic engine/backend binding.
+
 Shared-service units additionally cover CUDA-mask mapping, replica admission, bounded queues,
 cancelled waiters, draining, real child-process cleanup, internal authentication, session hotword
 isolation and pinned artifact integrity. `tests/check_engines.py --model <catalog-id>` explicitly
@@ -70,6 +83,8 @@ After preparing Qwen weights/public audio with `tests/check_engines.py`, add
 `--model qwen3_asr_06b --runtime-install` to verify offline managed-environment installation and real
 CPU HTTP/WS smoke recognition. Reports remain in `test-results/native-*`; these are not accuracy,
 CUDA, Windows or live-latency acceptance.
+The same command accepts a control-only bundled ZIP for console/key lifecycle and restart checks;
+it does not establish engine installation or recognition acceptance.
 
 ```bash
 python tests/check_container.py --image openlocalasr:test

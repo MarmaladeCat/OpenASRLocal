@@ -16,11 +16,10 @@ the matching Visual C++ runtime. NVIDIA CUDA additionally requires a compatible 
 
 ### Linux
 
-For a bundled Linux package, set a writable data directory and your own random API key, then start:
+For a bundled Linux package, set a writable data directory, then start:
 
 ```bash
 export OPENLOCALASR_DATA="$HOME/.local/share/OpenASR/localasr"
-export OPENLOCALASR_API_KEY='replace-with-your-private-random-key'
 sh run.sh
 ```
 
@@ -30,36 +29,44 @@ For bundled Windows, use PowerShell in the extraction directory:
 
 ```powershell
 $env:OPENLOCALASR_DATA = "$env:LOCALAPPDATA\OpenASR\localasr"
-$env:OPENLOCALASR_API_KEY = 'replace-with-your-private-random-key'
 .\run.cmd
 ```
 
-Retain and reuse the key in future service launches and Portal. An ordinary foreground launch stops
+Initialize your management password in the browser; create a separate recognition key for Portal there. An ordinary foreground launch stops
 with Ctrl+C; use systemd or a service supervisor for unattended operation. A wheels-only package
 first needs `python3.12 install.py` / `py -3.12 install.py`. Its installer verifies wheel hashes and
 prepares a product-owned `.venv`. Source installation uses `scripts/setup.sh` and its own interpreter.
 
 Without a data override, state is under `/var/lib/OpenASR/localasr` on Linux or
 `%ProgramData%/OpenASR/localasr` on Windows. Prepare that directory's ownership before running as
-an ordinary service user. State contains `service.json`, `models/`, `cache/`, and `runtimes/`.
+an ordinary service user. State contains `service.json`, `service.auth.sqlite3`, `models/`, `cache/`, and `runtimes/`.
 `OPENLOCALASR_MODELS_DIR` relocates weights independently. No other product's database or runtime
 is read. Do not share a writable configuration between multiple service instances.
 
 ## Configure in the browser
 
-Open `http://127.0.0.1:10095/admin`, enter the service API key, then:
+Open `http://127.0.0.1:10095/admin` (or `/settings`), set and confirm a management password on first launch
+(12–1024 characters), or log in on subsequent visits. Configuration contains no keys; credentials are
+hashed in the private SQLite database. Sessions last 30 minutes and are invalidated on logout/restart.
+Then:
 
-1. Use an engine already bundled in the service, install a managed environment, or configure a
-   user-managed interpreter locally. Qwen uses its own Transformers environment.
-2. Download a model or import a complete artifact under `models/<catalog-id>`.
-3. Create a deployment: public model name, artifact, runtime, device(s), precision and capacity.
-   Missing weights can download automatically unless offline mode is enabled.
-4. Wait for all replicas of the active deployment to report `ready`. Inspect errors if preparation fails.
+1. In **Model selection**, find a model and choose **Configure model**. Download its weights here
+   or import a complete artifact under `models/<catalog-id>`.
+2. In **Model settings**, configure its name, devices, supported precision and capacity. Engine and
+   environment are paired with the model and CPU/CUDA backend. Install the paired environment here
+   if it is not bundled; Qwen uses its own Transformers environment. Missing weights can download
+   automatically unless offline mode is enabled.
+3. Click **Deploy & activate** to save, select and actually load the model onto its configured hardware.
+4. Wait for `ready`; each replica first completes one warmup and three timed synthetic-audio inferences.
+   **Evaluation results** shows load time, median inference, RTF and historical FLEURS references separately.
+   Synthetic speed is not speech accuracy; historical results do not measure this computer.
 5. By default you can save several named deployments but only the selected one loads, including after restart. Recognition requests never download or switch models. To keep several models resident on one port, start with `--serving-mode shared` (or `OPENLOCALASR_SERVING_MODE=shared`).
 
 Changes persist atomically and restore on restart. Updating/removing a deployment waits for active
 sessions to drain. Closing the browser leaves service and inference running. An empty installation
 starts unconfigured and downloads nothing. The UI supports English and Simplified Chinese.
+**Appearance** offers Material/GitHub/Nord/Rosé Pine themes and light/dark/system modes. These
+browser-local preferences do not change model settings. See [administration](administration.md).
 
 `cpu` selects CPU; `cuda:0` or `cuda:GPU-...` selects a visible NVIDIA device. A comma-separated
 list creates independent replicas, not a model split across cards. See [device mapping and limits](shared-service.md).
@@ -68,13 +75,15 @@ implemented; whisper.cpp is a reference, not an engine dependency.
 
 ## Connect Portal
 
-In Portal, add LocalASR realtime or complete-recording upstream. Enter the reachable service URL,
-the same API key and a **ready deployment's public name**, not a weight path. Realtime uses
+In **Access & keys**, create and copy a recognition key for Portal. It is shown only once; you can
+rename, disable, re-enable or permanently revoke each key. These keys cannot modify management settings.
+In Portal, add LocalASR realtime or complete-recording upstream. Enter the reachable service URL
+and this recognition key. Portal discovers the **active model** automatically. Realtime uses
 `ws://127.0.0.1:10095/api-ws/v1/inference`; file recognition uses
 `http://127.0.0.1:10095/api/v1/services/aigc/multimodal-generation/generation`.
 Remote services use TLS and appropriate hostnames. Container loopback refers to the container itself.
 
-Portal queries `/v1/deployments` before recognition, so forward that authenticated HTTP route as well
+Portal queries `/v1/service` before recognition, so forward that authenticated HTTP route as well
 as recognition paths. It sends supported hotwords without weights and reports unsupported omissions.
 Default language is configurable per deployment; Portal's page language does not select recognition
 language. LocalASR does not return actual token billing; use audio-duration quotas.
@@ -92,7 +101,7 @@ page or current package acceptance. Their capture versions are recorded in [test
 ![Windows health response](images/windows-health.png)
 
 Docker packages contain `image.tar` and authored Compose instructions. Load the image, configure
-the private key, persistent data/model volumes and ports, then start Compose. CPU/CUDA engine flavors
+persistent data/model volumes and ports, then start Compose and initialize the password in the browser. CPU/CUDA engine flavors
 are separate; CUDA needs host device integration. Keep the config volume writable for web changes.
 
 Before upgrading, stop the service and retain its data directory. Extract the new matching package;
@@ -101,7 +110,8 @@ machines. Optional data migration uses `python -m openlocalasr.entrypoints.data 
 with a new destination, retains the source and does not replace existing data.
 
 - Connection refused: check process, bind address, published port and network route.
-- Unauthorized: use the LocalASR service key, not a Portal key/password.
+- Unauthorized: use a LocalASR recognition key for Portal and your browser-initialized management password for this
+  console. Check whether the recognition key has been disabled/revoked; Portal-issued client keys do not apply here.
 - Runtime install failure: inspect job output, network/wheelhouse completeness, disk and Python 3.12.
 - Deployment error: inspect missing weights, selected environment, device, precision and service stderr.
 - Slow recognition: compare fixed audio with appropriate CPU threads, model size and replica count;

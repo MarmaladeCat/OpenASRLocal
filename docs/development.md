@@ -12,11 +12,16 @@ bash scripts/download-model.sh funasr_sensevoice_small
 bash scripts/run.sh --model funasr_sensevoice_small
 ```
 
-Set a random OPENLOCALASR_API_KEY and product-owned OPENLOCALASR_MODELS_DIR. Windows creates its own Python 3.12 venv and installs pyproject.toml/selected engine dependencies. Users should prefer [offline dependency packages](user-guide.md). Never commit weights/keys/recordings.
+Set a product-owned OPENLOCALASR_MODELS_DIR and initialize the management password in `/admin` after launch. Configuration contains no keys. Windows creates its own Python 3.12 venv and installs pyproject.toml/selected engine dependencies. Users should prefer [offline dependency packages](user-guide.md). Never commit weights/keys/recordings.
 
 ## Implementation and checks
 
 Install optional product-owned engine environments through `scripts/install-engine.py`; see [shared service](shared-service.md). The control API does not import model frameworks. Worker settings and authentication use stdin; device binding precedes framework imports. File/realtime inference semantics are independent of HTTP/WS transport.
+
+Model-specific execution choices live in `domain/model_settings.py`; the browser consumes their public
+metadata rather than maintaining independent engine choices. Recognition credentials belong to
+`storage/access_keys.py` and their separate digest-only store. Changes must preserve management/recognition
+permission boundaries, atomic persistence and the sidebar's drafts/theme behavior; run unit/core/UI suites.
 
 Preserve [API](API.md) task ordering, model matching, stable finals, and error semantics. Simulated engines verify state machines; real libraries/loading/accuracy must run on targets.
 

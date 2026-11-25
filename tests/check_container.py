@@ -72,8 +72,6 @@ def main():
             volume + ":/models",
             "-e",
             "OPENLOCALASR_MODEL=",
-            "-e",
-            "OPENLOCALASR_API_KEY=local-image-test",
             args.image,
         )
         info = json.loads(docker("inspect", name))[0]
@@ -95,7 +93,13 @@ def main():
         except HTTPError as error:
             assert error.code == 401
             error.close()
-        request = Request(base + "/v1/models", headers={"Authorization": "Bearer local-image-test"})
+        with urlopen(base + '/v1/admin/auth/status') as response:
+            status = json.load(response)
+        with urlopen(Request(base + '/v1/admin/auth/setup', headers={'Content-Type':'application/json'},
+            data=json.dumps({'password':'container-fixture-password', 'confirmPassword':'container-fixture-password',
+                             'setupChallenge':status['setupChallenge']}).encode())) as response:
+            token = json.load(response)['token']
+        request = Request(base + "/v1/models", headers={"Authorization": "Bearer " + token})
         with urlopen(request) as response:
             models = json.load(response)
         assert models["status"] == "unconfigured" and models["models"]

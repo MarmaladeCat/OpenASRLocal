@@ -3,19 +3,23 @@
 **English** | [简体中文](administration.zh-CN.md)
 
 OpenLocalASR runs as a background/server process. Its `/admin` page is served by the same HTTP
-listener; neither a desktop nor Node.js is required on the server. Closing the browser leaves
+listener; `/settings` opens the same console. Neither a desktop nor Node.js is required on the server. Closing the browser leaves
 recognition running. See [Windows SCM, systemd and Docker hosting](service-hosting.md) for unattended operation.
 
 ## Start and connect
 
-Set a private `OPENLOCALASR_API_KEY` and a writable `OPENLOCALASR_DATA`, then start the service.
-The default address is `127.0.0.1:10095`. Open `/admin` and enter the key. The page keeps it only
-in memory, not local/session storage. All management and recognition requests require Bearer
-authentication; the HTML/assets and `/health` are public. Remote management uses an HTTPS reverse
+Set a writable `OPENLOCALASR_DATA`, then start the service. The default address is `127.0.0.1:10095`.
+Open `/admin` and initialize a management password (12–1024 characters), confirming it on first launch.
+Subsequent visits log in with that password. A 30-minute Bearer session stays only in page/server memory,
+not browser storage. Logout invalidates it; restart invalidates all sessions. Change the password in
+**Access & keys** to invalidate other management sessions. Only a salted scrypt password hash is persisted.
+Configuration files contain no credentials; `OPENLOCALASR_API_KEY` no longer authenticates the server.
+Management and recognition use separate Bearer credentials. HTML/assets, `/health` and setup/login
+endpoints are public; setup uses a short-lived page challenge. Remote management uses an HTTPS reverse
 proxy forwarding both HTTP and WS, or an SSH tunnel. The server never opens a local desktop window.
 
-An empty installation starts unconfigured, without downloading a default model. Prepare an engine,
-select a model artifact, and create a deployment. Qwen3-ASR uses its own Transformers adapter;
+An empty installation starts unconfigured, without downloading a default model. Select a model,
+prepare its paired environment, and choose **Deploy & activate**. Qwen3-ASR uses its own Transformers adapter;
 whisper.cpp is a design reference, not a dependency. AMD/Intel GPU execution is not enabled by
 the current CPU/CUDA package selectors.
 
@@ -55,7 +59,15 @@ Installing CUDA packages on a machine without a GPU is preparation only, not CUD
 
 ## Browser workflow
 
-- **Inference environments:** select an engine/backend and install. Online installation downloads
+- **Service status:** inspect the active model, readiness/errors, sessions, queue and CPU/GPU inventory.
+- **Model selection:** search the catalog, download weights or choose a model to configure.
+  Complete offline artifacts belong under `models/<catalog-id>`; downloading does not activate them.
+- **Model settings:** deploy named profiles and select the active one. Engine and supported precision,
+  language and hotword options come from the model. Replica devices determine CPU/CUDA; there is no
+  independent engine/environment picker. `runtime: "auto"` selects `<model-engine>-<backend>` when
+  installed, otherwise the packaged/local interpreter. Models without a managed installer use their
+  packaged or locally configured runtime. An installation/import check is not inference readiness.
+- **Paired environment:** install from the selected model's settings. Online installation downloads
   dependencies; the offline checkbox restricts pip to the release wheelhouse. Only engines whose
   complete dependencies are present can install offline. The installed product must have
   `OPENLOCALASR_WHEELHOUSE` pointing to its release wheels; ZIP launchers set it automatically.
@@ -65,16 +77,52 @@ Installing CUDA packages on a machine without a GPU is preparation only, not CUD
   Managed environments are in `runtimes/<engine>-<backend>/`; job progress and bounded pip output
   are shown. Failed installations created by the job are removed. Stop the service before manually
   removing or replacing a managed environment; do not move venvs between machines.
-- **Model catalog:** download with progress, or put complete artifacts under `models/<catalog-id>`.
-  Missing/incomplete artifacts are reported. Downloaded weights are not yet a ready deployment.
-- **Deployments:** choose the public name, artifact, environment, replica devices, precision,
+- **Deployment capacity:** choose the public name, artifact, replica devices, supported precision,
   threads, bounded queue, loading deadline, default language/hotwords and offline/download policy.
-  One replica means one simultaneous inference session. Saving the first deployment starts it; other profiles remain on standby in single mode.
+  One replica means one simultaneous inference session. **Deploy & activate** saves the profile and loads
+  it on the selected hardware. The HTTP API may also save standby profiles without `activate: true`.
   Updating or removing drains active sessions first. Edit/save a failed deployment to retry.
 - **Existing environments:** set an absolute `python` interpreter path in the local config instead
   of `runtime`. HTTP does not accept executable paths; editing a locally configured deployment
-  preserves its interpreter unless a managed runtime is selected. Leaving both blank uses the
-  service interpreter (including engines bundled in its package).
+  preserves its interpreter while the model stays unchanged. Changing model or devices in the browser
+  switches to automatic pairing. Leaving both blank in a local configuration uses the service interpreter
+  (including engines bundled in its package). Explicit managed runtime names remain validated for compatibility.
+- **Appearance:** Material, GitHub, Nord and Rosé Pine themes with light/dark/system modes.
+  Language and appearance preferences stay in this browser; navigation and language changes retain form drafts.
+
+## Recognition keys and Portal
+
+Open **Access & keys** and create a named key for Portal. Copy it immediately: the complete token is
+returned only on creation, kept in page memory until dismissed, page navigation or logout, and never
+stored by the browser. The server stores only its SHA-256 digest. Keys can be renamed, disabled,
+re-enabled or permanently revoked. Credentials persist in `service.auth.sqlite3` beside `service.json`
+(a custom config filename uses the corresponding `.auth.sqlite3` sibling); retain both on upgrades.
+The credential database also stores the management-password hash. Legacy `.keys.json` digest records
+are imported when the database has no recognition-key record, then the legacy file is removed.
+
+Recognition keys allow `GET /v1/service`, `GET /v1/protocol`, HTTP recognition and the recognition WS
+handshake. Management endpoints return 403. Disabling/revoking rejects new requests immediately;
+already admitted recognition sessions may finish. Management sessions cannot perform recognition;
+Portal connections use an independently revocable recognition key.
+
+In Portal choose LocalASR realtime or file, enter the reachable service address and this key.
+Portal discovers the active model; users select and configure models here in LocalASR.
+
+## Evaluation results
+
+Loading each replica includes a fixed three-second synthetic signal: one warmup followed by three
+timed inferences. **Evaluation results** displays device, loading time, median inference time, RTF
+(inference seconds / audio seconds), reciprocal speed factor and measurement time. Loading time is
+separate; the probe includes internal connection/protocol overhead. During measurement the replica
+is `evaluating` and public service status remains `loading`; failure prevents readiness. Measurements
+belong to the current loaded replica and are repeated on reload/restart, not saved as a benchmark history.
+Synthetic audio measures a short workload, not recognition accuracy or sustained throughput.
+
+The same page displays the [historical FLEURS reference](fleurs-200/README.md), dated 2026-11-25:
+21 local models and six online profiles. It is real recorded recognition testing, not this machine's
+synthetic probe. Hardware is unspecified in the source summary. Local HTTP RTF excludes loading;
+online RTF includes connection and paced upload, so the two cannot be directly ranked. Model settings
+show only an exact model-ID match; Qwen toolkit and Transformers adapters never share scores.
 
 ## Persistence and protocol
 
@@ -84,10 +132,12 @@ by the service. A disk-write error leaves running deployments untouched. Startup
 Avoid editing the file externally while the service is running. A single service owns a config.
 
 `GET /v1/config` returns public desired state (excluding interpreter paths). `GET /v1/runtimes`
-returns installed runtime metadata and current installation jobs. `POST /v1/runtimes` accepts
+returns installed runtime metadata and current installation jobs. The legacy `POST /v1/runtimes` accepts
 `{"engine":"qwen","device":"cpu","offline":false}`; poll for completion.
 `POST /v1/runtimes/{name}/check` rechecks a managed environment. `GET /v1/protocol` identifies the
 shared recognition paths/limits. Deployment APIs are documented in [API v1](API.md).
+The browser uses `POST /v1/models/{catalog-id}/runtime` with `device` and `offline`; the server
+derives the engine from the catalog and rejects unsupported backends or an engine override.
 
 All engines share the same HTTP file and DashScope-style WS protocol. Portal uses deployment
 capabilities before recognition, forwards supported session terms without weights, and reports

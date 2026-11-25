@@ -23,12 +23,13 @@ def main():
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
 
-        def request(path, method="GET", body=None, key="functional-local-key"):
+        admin_token = ''
+        def request(path, method="GET", body=None, key=None):
             message = Request(
                 f"http://127.0.0.1:{port}" + path,
                 method=method,
                 data=None if body is None else json.dumps(body).encode(),
-                headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+                headers={"Authorization": "Bearer " + (admin_token if key is None else key), "Content-Type": "application/json"},
             )
             try:
                 response = urlopen(message, timeout=3)
@@ -57,7 +58,6 @@ def main():
                     env={
                         **os.environ,
                         "PYTHONPATH": str(ROOT / "src"),
-                        "OPENLOCALASR_API_KEY": "functional-local-key",
                         "OPENLOCALASR_DATA": str(directory / "data"),
                     },
                     stdout=log,
@@ -76,12 +76,32 @@ def main():
                                 raise RuntimeError("Service failed to become healthy") from None
                             time.sleep(0.1)
                     assert request("/v1/models", key="wrong")[0] == 401
+                    if iteration == 0:
+                        auth = request('/v1/admin/auth/status')[1]
+                        assert auth['initialized'] is False
+                        code, session = request('/v1/admin/auth/setup', 'POST', {
+                            'password': 'functional-password-123', 'confirmPassword': 'functional-password-123',
+                            'setupChallenge': auth['setupChallenge']})
+                        assert code == 201
+                    else:
+                        assert request('/v1/admin/auth/status')[1]['initialized'] is True
+                        assert request('/v1/config')[0] == 401, 'restart must invalidate sessions'
+                        code, session = request('/v1/admin/auth/login', 'POST', {'password': 'functional-password-123'})
+                        assert code == 200
+                    admin_token = session['token']
                     status, catalog = request("/v1/models")
                     assert status == 200 and catalog["models"]
                     assert all(not model["installed"] for model in catalog["models"])
                     if iteration == 0:
                         assert request("/v1/deployments")[1] == {"deployments": []}
+                        status, issued = request('/v1/keys', 'POST', {'name': 'Portal restart fixture'})
+                        assert status == 201
+                        client_key, key_id = issued['key'], issued['credential']['id']
                     else:
+                        assert request('/v1/service', key=client_key)[0] == 200
+                        assert request('/v1/config', key=client_key)[0] == 403
+                        assert request('/v1/keys/' + key_id, 'DELETE')[0] == 200
+                        assert request('/v1/service', key=client_key)[0] == 401
                         assert request("/v1/config")[1]["deployments"][0]["name"] == "persisted"
                         assert request("/v1/deployments/persisted", "DELETE")[0] == 200
                     assert request("/v1/deployments", "POST", {

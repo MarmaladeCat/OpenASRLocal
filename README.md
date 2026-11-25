@@ -20,6 +20,13 @@
 
 Inference environments use Python 3.12. Native ZIPs optionally include private Python and selected CPU/CUDA engines; wheels-only and container variants are also available. Models remain separate. The `/admin` browser console needs no desktop, Electron or Node on the server.
 
+`/admin` and `/settings` share a bilingual sidebar for status, model selection/settings, access keys
+and themes. Environments follow the selected model; independently revocable recognition keys connect Portal.
+
+Initialize the management password in the browser after installation; configuration contains no keys.
+Deploying loads the model onto selected hardware and measures a short synthetic workload before ready.
+Evaluation settings also show dated historical FLEURS results separately from this machine's measurements.
+
 Models/frameworks/WeNet retain their own licenses; see [third-party notes](third_party/README.md). English/Chinese docs are authored manually. Weights, environments, runtime data, and release packages never enter Git.
 
 ## License

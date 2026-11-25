@@ -19,7 +19,6 @@ Create a private UTF-8 host file outside the package, such as `C:\ProgramData\Op
 ```json
 {
   "environment": {
-    "OPENLOCALASR_API_KEY": "replace-with-a-private-random-key",
     "OPENLOCALASR_DATA": "C:\\ProgramData\\OpenASR\\localasr",
     "OPENLOCALASR_MODELS_DIR": "C:\\ProgramData\\OpenASR\\localasr\\models",
     "OPENLOCALASR_WHEELHOUSE": "C:\\OpenLocalASR\\wheels",
@@ -29,10 +28,11 @@ Create a private UTF-8 host file outside the package, such as `C:\ProgramData\Op
 }
 ```
 
-Use the actual package wheelhouse path. Only administrators and the service account should read this
-key-containing file. File/directory settings must be absolute paths. This is separate from `service.json`,
+Use the actual package wheelhouse path. Only administrators and the service account should modify this
+configuration. It contains no keys. File/directory settings must be absolute paths. This is separate from `service.json`,
 which stores web-managed deployments. SCM does not inherit terminal settings, mapped drives or user
-proxy settings. Keys are never placed in the registered command line.
+proxy settings. After starting, open `/admin` and initialize the management password; create recognition
+keys there for Portal. Hashes reside in `service.auth.sqlite3`; retain it with the service data.
 
 The host file also accepts `CUDA_VISIBLE_DEVICES`, `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (and lowercase
 forms), `SSL_CERT_FILE`/`REQUESTS_CA_BUNDLE`, and absolute cache overrides `HF_HOME`, `MODELSCOPE_CACHE`,
@@ -80,13 +80,13 @@ KillMode=control-group
 WantedBy=multi-user.target
 ```
 
-The protected environment file sets `OPENLOCALASR_API_KEY`, `OPENLOCALASR_DATA` and optional host, port,
+The protected environment file sets `OPENLOCALASR_DATA` and optional host, port,
 model directory and serving mode. Grant the account data-directory write access. The launcher sets the
 package wheelhouse. SIGTERM runs the same application cleanup as SCM stop.
 
 ## Linux Docker and verification
 
-Use supplied Compose definitions with persistent data/models volumes and the same API key. Allow
+Use supplied Compose definitions with persistent data/models volumes; initialize management in `/admin`. Allow
 sufficient container stop time. All management and recognition APIs are shared. GPU containers need
 NVIDIA device access; native Windows/Linux need compatible drivers.
 

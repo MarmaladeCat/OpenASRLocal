@@ -4,10 +4,12 @@ import asyncio
 import base64
 import io
 import json
+import tempfile
 import unittest
 import uuid
 import wave
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -19,6 +21,7 @@ from websockets.legacy.server import serve
 
 from openlocalasr.api.server import HTTP_PATH, WS_PATH, Recognizer, create_app, transcript
 from openlocalasr.domain.deployments import session_options
+from openlocalasr.storage.access_keys import AccessKeys
 
 
 class EndpointTranscriptTests(unittest.TestCase):
@@ -133,7 +136,11 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                     self.sessions -= 1
 
         self.manager = Manager()
-        self.server = TestServer(create_app(self.manager, "test-key", "off"))
+        results = Path(__file__).resolve().parents[1] / 'test-results'
+        results.mkdir(exist_ok=True)
+        self.key_directory = tempfile.TemporaryDirectory(dir=results)
+        self.keys = AccessKeys(Path(self.key_directory.name) / 'auth.sqlite3')
+        self.server = TestServer(create_app(self.manager, "test-key", "off", access_keys=self.keys))
         await self.server.start_server()
         self.client = ClientSession()
 
@@ -142,6 +149,34 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         await self.server.close()
         self.worker.close()
         await self.worker.wait_closed()
+        self.key_directory.cleanup()
+
+    async def test_recognition_key_http_ws_and_revocation(self):
+        issued = self.keys.create({'name': 'Portal fixture'})
+        headers = {'Authorization': 'Bearer ' + issued['key']}
+        body = self.wav_body()
+        body.pop('model')
+        async with self.client.post(self.server.make_url(HTTP_PATH), json=body, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual((await response.json())['output']['text'], '最终正确文本。')
+        task = str(uuid.uuid4())
+        async with self.client.ws_connect(self.server.make_url(WS_PATH), headers=headers) as ws:
+            message = self.run_task(task)
+            message['payload'].pop('model')
+            await ws.send_json(message)
+            self.assertEqual((await ws.receive_json())['header']['event'], 'task-started')
+            self.keys.change(issued['credential']['id'])
+            await ws.send_bytes(bytes(6400))
+            await ws.receive_json()
+            await ws.send_json({'header': {'action': 'finish-task', 'task_id': task}})
+            self.assertEqual((await ws.receive_json())['payload']['output']['sentence']['text'], '最终正确文本。')
+            self.assertEqual((await ws.receive_json())['header']['event'], 'task-finished')
+        async with self.client.post(self.server.make_url(HTTP_PATH), json=body, headers=headers) as response:
+            self.assertEqual(response.status, 401)
+        with self.assertRaises(WSServerHandshakeError) as failure:
+            await self.client.ws_connect(self.server.make_url(WS_PATH), headers=headers)
+        self.assertEqual(failure.exception.status, 401)
+        self.assertEqual(self.manager.sessions, 0)
 
     def run_task(self, task):
         return {

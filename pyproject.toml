@@ -28,7 +28,7 @@ include = ["openlocalasr*"]
 
 [tool.setuptools.package-data]
 "openlocalasr.api" = ["web/*.html", "web/*.css", "web/*.js"]
-"openlocalasr.domain" = ["asr_assets.json"]
+"openlocalasr.domain" = ["asr_assets.json", "benchmark_reference.json"]
 
 [tool.ruff]
 target-version = "py310"

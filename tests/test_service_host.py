@@ -17,11 +17,11 @@ ROOT = Path(__file__).resolve().parents[1] / "test-results"
 
 
 class HostTests(unittest.TestCase):
-    def test_host_config_requires_explicit_key_and_absolute_paths(self):
+    def test_host_config_forbids_credentials_and_requires_absolute_paths(self):
         ROOT.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
             path = Path(temporary) / "host.json"
-            env = {"OPENLOCALASR_API_KEY": "fixture", "OPENLOCALASR_DATA": temporary,
+            env = {"OPENLOCALASR_DATA": temporary,
                    "CUDA_VISIBLE_DEVICES": "1,0", "HTTPS_PROXY": "http://127.0.0.1:8080"}
             path.write_text(json.dumps({"environment": env}), encoding="utf-8")
             self.assertEqual(configuration(path), env)

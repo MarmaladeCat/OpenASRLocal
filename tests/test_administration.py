@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import venv
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from aiohttp import ClientSession
 from aiohttp.test_utils import TestServer
@@ -18,6 +18,8 @@ from openlocalasr.application.administration import Administration
 from openlocalasr.application.environments import Environments, install_commands, interpreter
 from openlocalasr.application.service import ServiceManager
 from openlocalasr.domain.deployments import Deployment
+from openlocalasr.storage.access_keys import AccessKeys
+from openlocalasr.storage.security import ManagementAuth
 from openlocalasr.storage.settings import Settings
 
 RESULTS = Path(__file__).resolve().parents[1] / "test-results"
@@ -32,9 +34,12 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         self.envs = Environments(self.root / "runtimes")
         self.manager = ServiceManager(self.root / "models", environments=self.envs)
         self.admin = Administration(self.manager, self.settings)
-        self.server = TestServer(create_app(self.manager, "fixture-key", "off", self.admin, self.envs))
+        self.auth = ManagementAuth(self.settings.path.with_suffix('.auth.sqlite3'))
+        self.token = self.auth.setup('fixture-password-123')['token']
+        self.server = TestServer(create_app(self.manager, punctuation="off", administration=self.admin,
+                                           environments=self.envs, auth=self.auth))
         await self.server.start_server()
-        self.client = ClientSession(headers={"Authorization": "Bearer fixture-key"})
+        self.client = ClientSession(headers={"Authorization": "Bearer " + self.token})
 
     async def asyncTearDown(self):
         await self.client.close()
@@ -52,6 +57,9 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
             async with anonymous.get(self.server.make_url("/v1/config")) as response:
                 self.assertEqual(response.status, 401)
+            async with anonymous.get(self.server.make_url("/settings")) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn('id="admin-nav"', await response.text())
         fields = {"name": "qwen", "model": "qwen3_asr_0_6b", "offline": True,
                   "hotwords": ["LocalASR"], "language": "Chinese"}
         # Use a known catalog ID, independent of display titles.
@@ -83,6 +91,99 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
             await self.admin.change("save", {**value, "python": "/arbitrary"})
         self.assertFalse(self.settings.path.exists())
 
+    async def test_model_owned_runtime_installation_and_precision_validation(self):
+        async with self.client.get(self.server.make_url('/v1/models')) as response:
+            catalog = {item['name']: item for item in (await response.json())['models']}
+        self.assertEqual(catalog['qwen3_asr_06b']['execution']['engine'], 'qwen')
+        self.assertEqual(catalog['funasr_sensevoice_small']['execution']['precisions']['cuda'], ['default', 'float32'])
+        self.assertEqual(catalog['zipformer_zh_en']['execution']['devices'], ['cpu'])
+        self.assertEqual(catalog['voxtral_realtime']['execution']['precisions']['cpu'], ['default'])
+        with patch.object(self.envs, 'start', Mock(return_value={'status': 'installing'})) as start:
+            async with self.client.post(self.server.make_url('/v1/models/qwen3_asr_06b/runtime'),
+                                        json={'device': 'cpu', 'offline': True}) as response:
+                self.assertEqual(response.status, 202)
+            start.assert_called_once_with('qwen', 'cpu', True)
+            for model, body in [('zipformer_zh_en', {'device': 'cuda'}), ('unknown', {}),
+                                ('qwen3_asr_06b', {'device': 'cpu', 'engine': 'whisper'})]:
+                async with self.client.post(self.server.make_url(f'/v1/models/{model}/runtime'), json=body) as response:
+                    self.assertEqual(response.status, 400)
+            self.assertEqual(start.call_count, 1)
+        async with self.client.post(self.server.make_url('/v1/deployments'), json={
+            'name': 'invalid', 'model': 'funasr_sensevoice_small', 'compute_type': 'int8',
+        }) as response:
+            self.assertEqual(response.status, 400)
+        self.assertFalse(self.settings.path.exists())
+
+    async def test_automatic_binding_and_local_interpreter_do_not_cross_models(self):
+        directory = self.root / 'runtimes/qwen-cpu'
+        executable = interpreter(directory)
+        executable.parent.mkdir(parents=True)
+        executable.touch()
+        (directory / 'runtime.json').write_text(json.dumps({
+            'name': 'qwen-cpu', 'engine': 'qwen', 'device': 'cpu', 'status': 'ready'}))
+        value = {'name': 'paired', 'model': 'qwen3_asr_06b', 'runtime': 'auto', 'offline': True}
+        await self.admin.change('save', value)
+        config = Deployment.parse(self.settings.data['deployments'][0])
+        spec = self.manager.validate(config)
+        self.assertEqual(self.manager.inference_python(config, spec), str(executable.absolute()))
+        self.assertEqual(Settings(self.settings.path).data['deployments'][0]['runtime'], 'auto')
+        with self.assertRaises(ValueError):
+            self.manager.validate(Deployment.parse({**value, 'model': 'whisper_small', 'runtime': 'qwen-cpu'}))
+        self.settings.save({'deployments': [{'name': 'local', 'model': 'whisper_small',
+                                           'python': sys.executable, 'offline': True}]})
+        await self.admin.change('save', {'name': 'local', 'model': 'whisper_small', 'offline': True})
+        self.assertEqual(self.settings.data['deployments'][0]['python'], sys.executable)
+        await self.admin.change('save', {'name': 'local', 'model': 'qwen3_asr_06b', 'runtime': 'auto', 'offline': True})
+        self.assertEqual(self.settings.data['deployments'][0]['python'], '')
+
+    async def test_key_lifecycle_permissions_and_restart(self):
+        async with self.client.post(self.server.make_url('/v1/keys'), json={'name': 'Portal'}) as response:
+            self.assertEqual(response.status, 201)
+            self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            issued = await response.json()
+        token, identifier = issued['key'], issued['credential']['id']
+        store = AccessKeys(self.settings.path.with_suffix('.auth.sqlite3'))
+        self.assertTrue(store.accepts(token))
+        self.assertNotIn(token.encode(), store.path.read_bytes())
+        self.assertNotIn('digest', json.dumps(store.public()))
+        if os.name != 'nt':
+            self.assertEqual(store.path.stat().st_mode & 0o777, 0o600)
+        async with ClientSession(headers={'Authorization': 'Bearer ' + token}) as recognition:
+            for path in ['/v1/service', '/v1/protocol']:
+                async with recognition.get(self.server.make_url(path)) as response:
+                    self.assertEqual(response.status, 200)
+            for method, path in [('GET', '/v1/keys'), ('POST', '/v1/keys'), ('GET', '/v1/config'),
+                                 ('GET', '/v1/models'), ('PUT', '/v1/models/active'),
+                                 ('POST', '/v1/models/qwen3_asr_06b/runtime'), ('DELETE', '/v1/deployments/any')]:
+                async with recognition.request(method, self.server.make_url(path), json={}) as response:
+                    self.assertEqual(response.status, 403)
+            for enabled in [False, True]:
+                async with self.client.patch(self.server.make_url('/v1/keys/' + identifier),
+                                             json={'enabled': enabled, 'name': 'Renamed Portal'}) as response:
+                    self.assertEqual(response.status, 200)
+                async with recognition.get(self.server.make_url('/v1/service')) as response:
+                    self.assertEqual(response.status, 200 if enabled else 401)
+                self.assertEqual(AccessKeys(store.path).accepts(token), enabled)
+            async with self.client.delete(self.server.make_url('/v1/keys/' + identifier)) as response:
+                self.assertEqual(response.status, 200)
+            async with recognition.get(self.server.make_url('/v1/service')) as response:
+                self.assertEqual(response.status, 401)
+        self.assertFalse(AccessKeys(store.path).accepts(token))
+        async with self.client.patch(self.server.make_url('/v1/keys/' + identifier), json={'enabled': True}) as response:
+            self.assertEqual(response.status, 400)
+
+    async def test_key_write_failure_and_invalid_input_leave_credentials_unchanged(self):
+        store = AccessKeys(self.root / 'failure.sqlite3')
+        issued = store.create({'name': 'Portal'})
+        with patch('openlocalasr.storage.access_keys.connection', side_effect=OSError('fixture full disk')):
+            with self.assertRaises(OSError):
+                store.change(issued['credential']['id'])
+        self.assertTrue(store.accepts(issued['key']))
+        self.assertTrue(AccessKeys(store.path).accepts(issued['key']))
+        for body in [{}, {'name': ''}, {'name': []}, {'name': 'a' * 101}, {'name': 'a', 'enabled': True}]:
+            async with self.client.post(self.server.make_url('/v1/keys'), json=body) as response:
+                self.assertEqual(response.status, 400)
+
     async def test_single_mode_preserves_profiles_without_loading_or_implicit_switch(self):
         for name in ("first", "second"):
             await self.admin.change("save", {"name": name, "model": "whisper_small", "offline": True})
@@ -111,6 +212,18 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         await self.admin.change("default", "west")
         self.assertEqual(self.manager.active, "west")
         self.assertEqual(set(self.manager.deployments), {"east", "west"})
+
+    async def test_explicit_deploy_activates_hardware_profile_and_persists_selection(self):
+        await self.admin.change('save', {'name':'first', 'model':'whisper_small', 'offline':True})
+        await self.manager.deployments['first'].task
+        async with self.client.post(self.server.make_url('/v1/deployments'), json={
+            'name':'second', 'model':'qwen3_asr_06b', 'runtime':'auto', 'offline':True, 'activate':True}) as response:
+            self.assertEqual(response.status, 202)
+        self.assertEqual(set(self.manager.deployments), {'second'})
+        self.assertEqual(self.manager.active, 'second')
+        self.assertEqual(Settings(self.settings.path).data['default'], 'second')
+        await self.manager.deployments['second'].task
+        self.assertEqual(self.manager.status()['status'], 'error')  # Missing weights are never ready.
 
     async def test_service_description_tracks_only_active_deployment_and_replacement(self):
         async def describe():

@@ -99,7 +99,8 @@ def main():
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     name = "OpenLocalASRTest_" + uuid.uuid4().hex[:10]
-    env = {"OPENLOCALASR_API_KEY": "isolated-service-fixture", "OPENLOCALASR_DATA": str(root / "data"),
+    password, admin_token, recognition_key = "isolated-service-password", "", ""
+    env = {"OPENLOCALASR_DATA": str(root / "data"),
            "OPENLOCALASR_MODELS_DIR": str(args.models_dir.absolute() if args.models_dir else root / "models"),
            "OPENLOCALASR_PORT": str(port), "OPENLOCALASR_MODEL": "", "OPENLOCALASR_PUNCTUATION": "off"}
     if wheelhouse:
@@ -121,12 +122,16 @@ def main():
     def control(action, *extra):
         subprocess.run([*command, action, "--name", name, *extra], check=True, timeout=150)
 
-    def request(path, method="GET", body=None, key="isolated-service-fixture"):
+    def request(path, method="GET", body=None, key=None):
         message = Request(f"http://127.0.0.1:{port}" + path, method=method,
                           data=json.dumps(body).encode() if body is not None else None,
-                          headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+                           headers={"Authorization": "Bearer " + (admin_token if key is None else key), "Content-Type": "application/json"})
         with urlopen(message, timeout=300) as response:
             return json.load(response)
+
+    def login():
+        nonlocal admin_token
+        admin_token = request('/v1/admin/auth/login', 'POST', {'password': password})['token']
 
     def wait_ready():
         deadline = time.monotonic() + 600
@@ -134,6 +139,9 @@ def main():
             service = request("/v1/service")
             assert service["status"] != "error", request("/v1/deployments")
             if service["status"] == "ready":
+                deployments = request('/v1/deployments')['deployments']
+                real = next(item for item in deployments if item['name'] == 'real')
+                assert all(item['benchmark']['status'] == 'ready' for item in real['replicas'])
                 return service
             assert time.monotonic() < deadline, service
             time.sleep(.5)
@@ -177,12 +185,12 @@ def main():
         result = request("/api/v1/services/aigc/multimodal-generation/generation", "POST", {
             "expected_revision": service["active"]["revision"], "parameters": {"format": "wav"},
             "input": {"messages": [{"role": "user", "content": [{"input_audio": {
-                "data": "data:audio/wav;base64," + base64.b64encode(audio).decode()}}]}]}})
+                 "data": "data:audio/wav;base64," + base64.b64encode(audio).decode()}}]}]}}, key=recognition_key)
         assert result["output"]["text"].strip(), result
         with wave.open(str(args.audio), "rb") as wav:
             assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, 16000)
             pcm = wav.readframes(wav.getnframes())
-        async with aiohttp.ClientSession(headers={"Authorization": "Bearer " + env["OPENLOCALASR_API_KEY"]}) as client:
+        async with aiohttp.ClientSession(headers={"Authorization": "Bearer " + recognition_key}) as client:
             async with client.ws_connect(f"http://127.0.0.1:{port}/api-ws/v1/inference") as ws:
                 task = str(uuid.uuid4())
                 await ws.send_json({"header": {"action": "run-task", "task_id": task, "streaming": "duplex"},
@@ -230,6 +238,11 @@ def main():
         finally:
             win32service.CloseServiceHandle(handle)
             win32service.CloseServiceHandle(scm)
+        status = request('/v1/admin/auth/status')
+        assert status['initialized'] is False
+        admin_token = request('/v1/admin/auth/setup', 'POST', {'password': password,
+            'confirmPassword': password, 'setupChallenge': status['setupChallenge']})['token']
+        recognition_key = request('/v1/keys', 'POST', {'name': 'SCM recognition'})['key']
         assert request("/v1/service")["status"] == "unconfigured"
         for path in ("/v1/service", "/v1/models", "/v1/devices", "/v1/runtimes", "/v1/config"):
             request(path)
@@ -242,13 +255,16 @@ def main():
             assert error.code == 401
         request("/v1/deployments", "POST", {"name": "saved", "model": "whisper_small", "offline": True})
         control("restart")
+        login()
         assert request("/v1/config")["deployments"][0]["name"] == "saved"
         request("/v1/deployments/saved", "DELETE")
         report["checks"] += ["scm-session-zero", "auto-start-config", "admin-assets", "auth", "public-management", "restart-persistence"]
         if args.ui:
             subprocess.run([args.node, "tests/check_admin.cjs"], cwd=ROOT, check=True, timeout=120,
                            env={**os.environ, "OPENLOCALASR_TEST_URL": f"http://127.0.0.1:{port}",
-                                "OPENLOCALASR_TEST_KEY": env["OPENLOCALASR_API_KEY"]})
+                                 "OPENLOCALASR_TEST_PASSWORD": password})
+            password = 'changed-browser-password'
+            login()
             report["checks"].append("scm-bilingual-browser-management")
         if args.runtime_install:
             request("/v1/runtimes", "POST", {"engine": args.runtime_install, "device": "cpu", "offline": True})
@@ -273,6 +289,7 @@ def main():
             assert [item["device"] for item in real["replicas"]] == [args.device], real
             asyncio.run(recognize(before))
             control("restart")
+            login()
             after = wait_ready()
             assert after["active"]["revision"] != before["active"]["revision"]
             asyncio.run(recognize(after))
@@ -288,6 +305,7 @@ def main():
         assert_reaped(handles)
         win32serviceutil.WaitForServiceStatus(name, win32service.SERVICE_STOPPED, 15)
         control("start")
+        login()
         if args.model:
             asyncio.run(recognize(wait_ready()))
         else:

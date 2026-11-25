@@ -45,12 +45,10 @@ async def check(args):
         os.environ,
         HOME=str(home.resolve()),
         OPENLOCALASR_MODEL="",
-        OPENLOCALASR_API_KEY=secrets.token_urlsafe(32),
         OPENLOCALASR_PUNCTUATION="off",
         OPENLOCALASR_DATA=str((args.out / "data").resolve()),
         PYTHONUNBUFFERED="1",
     )
-    headers = {"Authorization": "Bearer " + env["OPENLOCALASR_API_KEY"]}
     rows = []
     with (args.out / "service.log").open("w") as log:
         launcher = (
@@ -71,7 +69,7 @@ async def check(args):
             stderr=log,
         )
         try:
-            async with ClientSession(headers=headers) as client:
+            async with ClientSession() as client:
                 for _ in range(100):
                     try:
                         async with client.get(url + "/health") as res:
@@ -79,6 +77,17 @@ async def check(args):
                         break
                     except OSError:
                         await asyncio.sleep(0.1)
+                async with client.get(url + '/v1/admin/auth/status') as res:
+                    status = await res.json()
+                password = secrets.token_urlsafe(32)
+                async with client.post(url + '/v1/admin/auth/setup', json={'password':password,
+                    'confirmPassword':password, 'setupChallenge':status['setupChallenge']}) as res:
+                    res.raise_for_status()
+                    client.headers['Authorization'] = 'Bearer ' + (await res.json())['token']
+                async with client.post(url + '/v1/keys', json={'name':'Device matrix'}) as res:
+                    res.raise_for_status()
+                    recognition_key = (await res.json())['key']
+                env['OPENLOCALASR_API_KEY'] = recognition_key  # Client environment only, never server configuration.
                 catalog = (await wait_state(client, url, "unconfigured"))["models"]
                 names = set(args.only.split(",")) if args.only else {m["name"] for m in catalog}
                 if names - {m["name"] for m in catalog}:
@@ -102,7 +111,7 @@ async def check(args):
                         )
                         if [r["device"] for r in replicas] != expected or state["active"] != name:
                             raise RuntimeError(f"Wrong model/device placement: {replicas}")
-                        await verify_leases(client, url, name, len(replicas))
+                        await verify_leases(client, url, name, len(replicas), recognition_key)
                         # Closing a client does not immediately cancel an in-flight native call.
                         await wait_state(client, url, "ready", idle=True)
                         english = name in (
@@ -165,10 +174,11 @@ async def check(args):
     return any(row["status"] != "passed" for row in rows)
 
 
-async def verify_leases(client, url, name, count):
+async def verify_leases(client, url, name, count, recognition_key):
     async with contextlib.AsyncExitStack() as stack:
         for _ in range(count):
-            ws = await stack.enter_async_context(client.ws_connect(url + "/api-ws/v1/inference"))
+            ws = await stack.enter_async_context(client.ws_connect(url + "/api-ws/v1/inference",
+                headers={'Authorization':'Bearer ' + recognition_key}))
             task = str(uuid.uuid4())
             await ws.send_json(
                 {

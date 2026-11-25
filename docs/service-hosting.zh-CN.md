@@ -17,7 +17,6 @@ Windows SCM、Linux 原生和 Linux Docker 运行同一套 HTTP/WS 应用、当�
 ```json
 {
   "environment": {
-    "OPENLOCALASR_API_KEY": "replace-with-a-private-random-key",
     "OPENLOCALASR_DATA": "C:\\ProgramData\\OpenASR\\localasr",
     "OPENLOCALASR_MODELS_DIR": "C:\\ProgramData\\OpenASR\\localasr\\models",
     "OPENLOCALASR_WHEELHOUSE": "C:\\OpenLocalASR\\wheels",
@@ -27,9 +26,9 @@ Windows SCM、Linux 原生和 Linux Docker 运行同一套 HTTP/WS 应用、当�
 }
 ```
 
-wheelhouse 使用真实包路径。文件包含 Key，只允许管理员和服务账户读取。文件/目录设置须为绝对路径。
+wheelhouse 使用真实包路径。配置不包含 Key，只允许管理员和服务账户修改。文件/目录设置须为绝对路径。
 此文件与网页管理部署用的 `service.json` 不同。SCM 不继承终端设置、映射盘或用户代理设置。
-Key 不出现在注册的服务命令行中。
+启动后访问 `/admin` 初始化管理密码，再为 Portal 创建识别 Key。哈希保存在 `service.auth.sqlite3`，随数据保留。
 
 托管文件还支持 `CUDA_VISIBLE_DEVICES`、`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`（含小写形式）、
 `SSL_CERT_FILE`/`REQUESTS_CA_BUNDLE`，以及绝对缓存路径 `HF_HOME`、`MODELSCOPE_CACHE`、`TORCH_HOME`、
@@ -75,12 +74,12 @@ KillMode=control-group
 WantedBy=multi-user.target
 ```
 
-受保护的环境文件设置 `OPENLOCALASR_API_KEY`、`OPENLOCALASR_DATA`，以及可选的监听地址、端口、模型目录
+受保护的环境文件设置 `OPENLOCALASR_DATA`，以及可选的监听地址、端口、模型目录
 和服务模式。授予账户数据目录写权限。启动器自动设置包内 wheelhouse。SIGTERM 与 SCM 停止进入相同清理流程。
 
 ## Linux Docker 与验证
 
-使用随包 Compose，持久化数据/模型卷并保留同一 API Key，给容器足够停止时间。管理与识别 API 共用。
+使用随包 Compose，持久化数据/模型卷，在 `/admin` 初始化管理密码，给容器足够停止时间。管理与识别 API 共用。
 GPU 容器需要 NVIDIA 设备接入，原生 Windows/Linux 需要兼容驱动。
 
 依照[测试要求](testing.zh-CN.md)分别验收生命周期、协议/界面、软件包与真实推理，比较相同模型、音频和设置。

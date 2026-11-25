@@ -1,55 +1,429 @@
-/* Credentials stay in memory. Dynamic server text is never inserted as HTML. */
+/* Credentials stay in memory. Server text is rendered with textContent, never HTML. */
 const $ = id => document.getElementById(id);
 const english = Object.fromEntries([...document.querySelectorAll('[data-i]')].map(el => [el.dataset.i, el.textContent]));
+Object.assign(english, {
+  edit: 'Edit', remove: 'Remove deployment', default: 'Set active', download: 'Download weights',
+  installed: 'Weights installed', missing: 'Weights missing', saved: 'Profile saved; active models prepare in the background.',
+  current: 'Packaged / local configuration', disconnected: 'Disconnected', deleted: 'Deployment removed',
+  failed: 'Request failed', deviceAvailable: 'Device available', deviceMissing: 'Device unavailable',
+  unverified: 'Real inference unverified', noDeployments: 'No model profiles yet. Select a model to get started.',
+  configure: 'Configure model', noModels: 'No matching models', unconfigured: 'Unconfigured', ready: 'Ready',
+  loading: 'Loading', preparing: 'Preparing', draining: 'Draining', error: 'Error', standby: 'Standby',
+  single: 'Single active model', shared: 'Shared multi-model service', none: 'None', queued: 'Queued',
+  engine: 'Engine', environment: 'Environment', capability: 'Recognition', file: 'File', realtime: 'Realtime',
+  native_streaming: 'Native streaming', offline_segments: 'Segmented recognition', unsupported: 'Not supported by this model',
+  context_prompt: 'Context keywords', decoder_bias: 'Decoder hotwords', noGPU: 'No NVIDIA GPU discovered',
+  cpuCores: 'Logical CPU cores', runtimeMissing: 'Matching managed environment not installed',
+  runtimeReady: 'Matching managed environment installed', packaged: 'This model uses its packaged or locally configured runtime.',
+  installing: 'Installing', copied: 'Key copied', copyFailed: 'Clipboard unavailable. Select and copy the displayed key.',
+  noKeys: 'No recognition keys. Create one for Portal.', enabled: 'Enabled', disabled: 'Disabled', revoked: 'Revoked',
+  disable: 'Disable', enable: 'Enable', revoke: 'Revoke', created: 'Created', rename: 'Rename', keySaved: 'Key updated',
+  keyCreated: 'Recognition key created. Copy it before leaving this page.', devicePolicy: 'Supported backends',
+  runtimeRequested: 'Paired environment installation started.', sessionCount: 'Sessions', profileCount: 'Saved profiles',
+  downloadStarted: 'Model download started.', environmentChecked: 'Environment checked. This is not a model inference test.'
+});
 const chinese = {
-  subtitle:'共享推理服务',refresh:'刷新',logout:'断开连接',connect:'连接服务',keyHelp:'使用服务器配置的 API 密钥。密钥仅保留在当前网页内存中。',key:'API 密钥',
-  overview:'服务概览',headless:'关闭浏览器不会停止服务。发现 GPU 不代表已经通过推理测试。',deployments:'模型部署',persist:'配置保存到服务器，启动时恢复。更新部署前会等待当前会话结束。',
-  editDeployment:'新建 / 编辑部署',name:'对外模型名称',model:'模型制品',runtime:'推理环境',replicas:'副本设备（逗号分隔）',precision:'推理精度',threads:'每副本 CPU 线程数',queue:'等待队列容量',queueTime:'排队超时（秒）',loadTime:'加载超时（秒）',language:'默认识别语言（可选）',hotwords:'默认热词（每行一个，仅限支持的模型）',autoDownload:'自动下载缺失模型',offline:'离线：仅使用本地权重',save:'保存并准备',clear:'新建部署',models:'模型目录',modelHelp:'在此下载权重，或由部署自动准备。离线导入时，将完整制品放入模型目录下以目录 ID 命名的子目录。',environments:'推理环境',environmentHelp:'安装产品自有环境或选择已有环境。CUDA 包可在无 GPU 时准备；设备可用和真实推理分别检查。用户自管解释器路径在本地配置文件中设置。',engine:'引擎',device:'后端',install:'安装环境',integration:'连接 Portal',portalHelp:'在 Portal 选择 LocalASR 实时或文件服务，填写本服务地址、API 密钥和已就绪部署的对外模型名称。所有引擎使用同一套 v1 协议。',
-  runtimeOffline:'仅使用此发布包的离线依赖安装',edit:'编辑',remove:'移除部署',default:'设为默认',download:'下载权重',check:'检查环境',ready:'就绪',installed:'已安装',missing:'未安装',saved:'配置已保存，后台准备中。',current:'服务解释器 / 本地配置',disconnected:'已断开连接',deleted:'部署已移除',failed:'请求失败',deviceAvailable:'设备可用',deviceMissing:'设备不可用',unverified:'未验证真实推理',noDeployments:'尚无部署。请先准备环境，再创建部署。'
+  settings:'管理设置', subtitle:'本地模型 · 共享推理服务', refresh:'刷新', logout:'断开连接', connect:'连接服务',
+  overview:'服务状态', models:'模型选择', deployments:'模型设置', access:'接入与 Key', appearance:'外观',
+  headless:'关闭浏览器不会停止识别服务。服务就绪、环境检查与硬件发现分别展示。',
+  serviceState:'服务状态', activeModel:'当前活动模型', sessions:'正在识别', activeSettings:'当前模型配置', manageModels:'管理模型',
+  hardware:'主机设备', hardwareHelp:'发现 GPU 不代表推理环境可用或模型已通过推理测试。',
+  modelHelp:'选择模型后配置。推理引擎、配套环境与支持的设置跟随模型；已下载权重不代表服务已就绪。', searchModels:'查找模型',
+  persist:'配置保存到服务器，启动时恢复。更新部署前会等待当前会话结束。', editDeployment:'新建 / 编辑模型配置',
+  name:'配置名称 / 对外模型名称', model:'模型制品', replicas:'副本设备（逗号分隔）', precision:'模型推理精度',
+  runtime:'模型配套推理环境', runtimeHelp:'引擎由模型确定，CPU/CUDA 由副本设备确定。已安装时使用匹配的托管环境，否则使用发布包或本地配置的解释器。加载失败会明确展示。',
+  install:'安装配套环境', check:'检查环境', runtimeOffline:'仅使用此发布包的离线依赖安装',
+  threads:'每副本 CPU 线程数', queue:'等待队列容量', queueTime:'排队超时（秒）', loadTime:'加载超时（秒）',
+  language:'默认识别语言（可选）', hotwords:'默认热词（每行一个）', autoDownload:'自动下载缺失模型', offline:'离线：仅使用本地权重',
+  save:'保存模型配置', clear:'新建配置', accessHelp:'为每个 Portal 或客户端创建独立识别 Key，允许发现服务和 HTTP/WebSocket 识别，无权修改设置。',
+  integration:'连接 Portal', portalHelp:'在 Portal 选择 LocalASR 实时或文件接入，填写此服务地址及识别 Key。Portal 会自动发现当前活动模型及其能力。',
+  remoteHelp:'远程接入时请使用可访问的服务地址（经反向代理提供 HTTPS/WSS）。', keyName:'客户端 / Key 名称', createKey:'创建识别 Key',
+  newKey:'新识别 Key', keyOnce:'请立即复制。服务器仅保存摘要，之后无法再次显示完整 Key。', copy:'复制 Key', dismiss:'隐藏',
+  revokeHelp:'停用或撤销后立即拒绝新请求，已接纳的识别会话可以完成。撤销不可恢复。',
+  appearanceHelp:'主题与显示偏好适用于当前浏览器，并保存在本地。', theme:'主题', colorMode:'明暗模式', system:'跟随系统', light:'浅色', dark:'深色',
+  preview:'预览', previewHelp:'统一的侧边导航、清晰的状态卡片与模型专属设置。',
+  edit:'编辑', remove:'移除部署', default:'设为活动模型', download:'下载权重', installed:'权重已安装', missing:'权重未安装',
+  saved:'配置已保存，活动模型在后台准备。', current:'发布包 / 本地配置', disconnected:'已断开连接', deleted:'部署已移除', failed:'请求失败',
+  deviceAvailable:'设备可用', deviceMissing:'设备不可用', unverified:'未验证真实推理', noDeployments:'尚无模型配置，请先选择模型。',
+  configure:'配置模型', noModels:'没有匹配的模型', unconfigured:'未配置', ready:'就绪', loading:'加载中', preparing:'准备中', draining:'等待会话结束',
+  error:'错误', standby:'待机', single:'单活动模型', shared:'多模型共享服务', none:'无', queued:'排队', engine:'引擎', environment:'推理环境',
+  capability:'识别能力', file:'文件', realtime:'实时', native_streaming:'原生流式', offline_segments:'分段识别', unsupported:'此模型不支持',
+  context_prompt:'上下文关键词', decoder_bias:'解码热词', noGPU:'未发现 NVIDIA GPU', cpuCores:'CPU 逻辑核心',
+  runtimeMissing:'尚未安装匹配的托管环境', runtimeReady:'已安装匹配的托管环境', packaged:'此模型使用配套发布包或本地配置的推理环境。',
+  installing:'安装中', copied:'Key 已复制', copyFailed:'剪贴板不可用，请选中并复制页面中的 Key。',
+  noKeys:'尚无识别 Key，可创建后供 Portal 接入。', enabled:'已启用', disabled:'已停用', revoked:'已撤销', disable:'停用', enable:'启用', revoke:'撤销',
+  created:'创建时间', rename:'重命名', keySaved:'Key 已更新', keyCreated:'识别 Key 已创建，请在离开此页面前复制。', devicePolicy:'支持的设备',
+  runtimeRequested:'已开始安装模型配套环境。', sessionCount:'会话', profileCount:'已保存配置', downloadStarted:'已开始下载模型。',
+  environmentChecked:'已检查推理环境，不代表完成模型推理验证。'
 };
-let locale = localStorage.getItem('openlocalasr-language') || (navigator.language.startsWith('zh') ? 'zh' : 'en');
-let key = '', snapshot = null, refreshing = false, generation = 0;
-const extra = {edit:'Edit',remove:'Remove deployment',default:'Set default',download:'Download weights',check:'Check environment',ready:'Ready',installed:'Installed',missing:'Not installed',saved:'Configuration saved; preparing in the background.',current:'Service interpreter / local configuration',disconnected:'Disconnected',deleted:'Deployment removed',failed:'Request failed',deviceAvailable:'Device available',deviceMissing:'Device unavailable',unverified:'Real inference unverified',noDeployments:'No deployments yet. Prepare an environment, then create a deployment.'};
-const t = id => (locale === 'zh' ? chinese[id] : null) || english[id] || extra[id] || id;
-function translate(){document.documentElement.lang=locale==='zh'?'zh-CN':'en';$('locale').value=locale;document.querySelectorAll('[data-i]').forEach(el=>el.textContent=t(el.dataset.i));if(snapshot) render(snapshot);}
-function notice(text,error=false){$('notice').textContent=text;$('notice').classList.toggle('error',error);}
-async function api(path,method='GET',body){const response=await fetch(path,{method,headers:{Authorization:'Bearer '+key,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.message||t('failed'));return data;}
-function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
-function button(label,action){const el=node('button',label);el.type='button';el.onclick=()=>perform(el,action);return el;}
-async function perform(el,action){if(el)el.disabled=true;try{await action();await refresh();}catch(error){notice(error.message,true);}finally{if(el)el.disabled=false;}}
-function card(title,description){const el=node('article',undefined,'card');el.append(node('h3',title),node('p',description));return el;}
-function options(id,values){const select=$(id),value=select.value;const signature=JSON.stringify(values);if(select.dataset.options===signature)return;select.dataset.options=signature;select.replaceChildren(...values.map(([key,label])=>{const item=node('option',label);item.value=key;return item;}));if(values.some(([key])=>key===value))select.value=value;}
-function render(data){
-  const [models,devices,runtimes,config]=data;
-  $('status').textContent=models.status;
-  $('devices').textContent=JSON.stringify(devices,null,2);
-  options('model',models.models.map(item=>[item.name,item.title+' · '+item.runtime]));
-  options('runtime',[['',t('current')],...runtimes.runtimes.map(item=>[item.name,item.name])]);
-  $('deploymentList').replaceChildren();
-  for(const saved of config.deployments){
-    const item=models.deployments.find(item=>item.name===saved.name)||{...saved,status:'standby',waiting:0,replicas:[],capabilities:{}};
-    const el=card(item.name+(config.default===item.name?' ★':''),`${item.model} · ${item.devices.join(', ')} · ${item.compute_type}`);
-    el.append(node('span',item.status,'badge'),node('p',JSON.stringify(item.capabilities)),node('p',`Queue: ${item.waiting} · Sessions: ${item.replicas.reduce((n,r)=>n+r.sessions,0)}`));
-    if(item.error)el.append(node('p',item.error,'error'));
-    const actions=node('div',undefined,'actions');
-    actions.append(button(t('edit'),()=>edit(config.deployments.find(d=>d.name===item.name)||item)),button(t('default'),()=>api('/v1/models/active','PUT',{model:item.name})),button(t('remove'),async()=>{await api('/v1/deployments/'+encodeURIComponent(item.name),'DELETE');notice(t('deleted'));}));el.append(actions);$('deploymentList').append(el);
-  }
-  if(!config.deployments.length)$('deploymentList').append(node('p',t('noDeployments')));
-  $('modelList').replaceChildren();
-  for(const item of models.models){const el=card(item.title,item.name+' · '+item.runtime);el.append(node('span',item.installed?t('installed'):item.download?.state||t('missing'),'badge'));if(item.download){el.append(node('p',`${item.download.received} / ${item.download.total} bytes`));if(item.download.error)el.append(node('p',item.download.error,'error'));}const action=button(t('download'),()=>api('/v1/models/download','POST',{model:item.name}));action.disabled=item.installed;el.append(action);$('modelList').append(el);}
-  $('runtimeList').replaceChildren();
-  for(const item of runtimes.runtimes){const el=card(item.name,item.check?.device_available?t('deviceAvailable'):t('deviceMissing'));el.append(node('p',t('unverified')),button(t('check'),()=>api('/v1/runtimes/'+encodeURIComponent(item.name)+'/check','POST',{})));$('runtimeList').append(el);}
-  $('jobs').replaceChildren();
-  for(const item of runtimes.jobs){const details=node('details');details.append(node('summary',`${item.name} · ${item.status} · ${item.step}/${item.steps}`),node('pre',item.log||''));if(item.error)details.append(node('p',item.error,'error'));$('jobs').append(details);}
-  $('endpoint').textContent=location.origin;
+function preference(name, fallback) { try { return localStorage.getItem(name) || fallback; } catch { return fallback; } }
+function remember(name, value) { try { localStorage.setItem(name, value); } catch { /* private browser */ } }
+let locale = preference('openlocalasr-language', navigator.language.startsWith('zh') ? 'zh' : 'en');
+let key = '', snapshot = null, generation = 0, pendingRefresh = null, editingRuntime = 'auto';
+let authStatus = null, referenceCache = null;
+Object.assign(english, {
+  key:'Management password', save:'Deploy & activate', setup:'Initialize management',
+  setupHelp:'First launch: choose a management password of 12–1024 characters. Only a salted password hash is stored in the private credential database. No key belongs in service configuration.',
+  loginHelp:'Sign in with your management password. A 30-minute session stays in page memory and is invalidated on logout; recognition keys cannot log in.',
+  saved:'Deployment selected. Loading onto hardware and running a short speed probe.',
+  passwordChanged:'Management password changed. Other management sessions have been invalidated.',
+  evaluating:'Measuring inference speed', pending:'Not measured', cancelled:'Cancelled', running:'Measuring',
+  loadSeconds:'Load time (s)', medianSeconds:'Median inference (s)', speedFactor:'Audio seconds / second',
+  currentBenchmark:'Current deployment speed probe', noBenchmark:'Deploy a model to load it and measure inference on this hardware.',
+  noReference:'No historical result for this exact model ID; scores from a similarly named adapter do not apply.',
+  referenceShort:'Historical FLEURS results, 2026-11-25; hardware unspecified. Not this computer’s speed.',
+  successCount:'Successful / tested', emptyCount:'Empty', firstText:'First text (s)', finalization:'Finalization (s)',
+  benchmarkOpen:'View evaluation results', measuredAt:'Measured at', samples:'Timed runs', duration:'Audio duration (s)'
+});
+Object.assign(chinese, {
+  key:'管理密码', save:'部署并启用', setup:'初始化管理', confirmPassword:'确认密码',
+  setupHelp:'首次启动：设置 12–1024 字符的管理密码。私有凭据数据库仅保存加盐密码哈希，服务配置不存放 Key。',
+  loginHelp:'使用管理密码登录。30 分钟管理会话只保留在页面内存中，退出立即失效；识别 Key 不能登录管理。',
+  saved:'已选中部署，正在加载到硬件并执行短时推理测速。', changePassword:'修改管理密码', currentPassword:'当前密码',
+  newPassword:'新密码（12–1024 字符）', passwordChanged:'管理密码已修改，其他管理会话已失效。',
+  benchmarks:'评估结果', modelReference:'此模型的历史参考结果',
+  benchmarkHelp:'每个部署副本加载到所选设备后，使用固定 3 秒合成信号预热 1 次、计时推理 3 次。结果仅反映短时合成负载，不代表语音准确率或持续吞吐量；完成后才标记就绪。',
+  currentBenchmark:'当前部署推理测速', historicalBenchmark:'历史 FLEURS 参考 · 2026-11-25',
+  referenceHelp:'历史真实模型测试：100 条普通话和 100 条英语，低音量英语 60 条是其子集。摘要未记录硬件；这些结果不代表当前电脑性能。CER/WER 计入失败和空结果，越低越好。',
+  referenceTiming:'本地 RTF 是整文件 HTTP 耗时，不含加载；在线 RTF 包含连接与等速上传，两者不能直接排名。首字/收尾延迟使用不同探测方法。Qwen 工具包与 Transformers 模型 ID 不可混用。',
+  referenceGroup:'参考分组', localModels:'本地模型（21）', onlineModels:'在线档案（6）',
+  evaluating:'推理测速中', pending:'尚未测速', cancelled:'已取消', running:'测速中', loadSeconds:'加载耗时（秒）',
+  medianSeconds:'推理中位耗时（秒）', speedFactor:'每秒处理音频秒数', noBenchmark:'部署模型后，在当前硬件实际加载并测速。',
+  noReference:'此模型 ID 暂无历史结果，不套用其他同名适配器的分数。',
+  referenceShort:'历史 FLEURS 数据，2026-11-25，硬件未记录；不是当前电脑测速。',
+  successCount:'成功 / 测试', emptyCount:'空结果', firstText:'首字（秒）', finalization:'收尾（秒）',
+  benchmarkOpen:'查看评估结果', measuredAt:'测量时间', samples:'计时轮次', duration:'音频长度（秒）'
+});
+const t = id => (locale === 'zh' ? chinese[id] : null) || english[id] || id;
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+function appearance() {
+  const theme = $('theme').value, mode = $('colorMode').value;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.mode = mode === 'system' ? (systemDark.matches ? 'dark' : 'light') : mode;
+  remember('openlocalasr-theme', theme); remember('openlocalasr-color-mode', mode);
 }
-async function refresh(){if(!key||refreshing)return;const current=generation;refreshing=true;try{const data=await Promise.all([api('/v1/models'),api('/v1/devices'),api('/v1/runtimes'),api('/v1/config')]);if(current!==generation)return;snapshot=data;render(data);}finally{refreshing=false;}}
-function edit(item){$('name').value=item.name;$('model').value=item.model;$('runtime').value=item.runtime||'';$('replicas').value=item.devices.join(',');$('precision').value=item.compute_type;$('threads').value=item.threads;$('queue').value=item.queue_size;$('queueTime').value=item.queue_timeout;$('loadTime').value=item.load_timeout;$('language').value=item.language||'';$('hotwords').value=(item.hotwords||[]).join('\n');$('offline').checked=item.offline;$('autoDownload').checked=item.auto_download;$('editor').open=true;$('editor').scrollIntoView({block:'start',behavior:'smooth'});}
-$('loginForm').onsubmit=async event=>{event.preventDefault();key=$('key').value;const current=++generation;await perform(event.submitter,async()=>{await api('/v1/protocol');if(current!==generation)return;$('key').value='';$('login').hidden=true;$('workspace').hidden=false;$('logout').hidden=false;$('refresh').hidden=false;notice('');});};
-$('logout').onclick=()=>{key='';generation++;snapshot=null;$('workspace').hidden=true;$('login').hidden=false;$('logout').hidden=true;$('refresh').hidden=true;notice(t('disconnected'));};
-$('refresh').onclick=()=>perform($('refresh'),refresh);
-$('locale').onchange=()=>{locale=$('locale').value;localStorage.setItem('openlocalasr-language',locale);translate();};
-$('clear').onclick=()=>{$('deploymentForm').reset();};
-$('deploymentForm').onsubmit=event=>{event.preventDefault();perform(event.submitter,async()=>{await api('/v1/deployments','POST',{name:$('name').value.trim(),model:$('model').value,runtime:$('runtime').value,devices:$('replicas').value.split(',').map(v=>v.trim()),compute_type:$('precision').value,threads:Number($('threads').value),queue_size:Number($('queue').value),queue_timeout:Number($('queueTime').value),load_timeout:Number($('loadTime').value),language:$('language').value.trim()||null,hotwords:$('hotwords').value.split('\n').map(v=>v.trim()).filter(Boolean),auto_download:$('autoDownload').checked,offline:$('offline').checked});notice(t('saved'));});};
-$('runtimeForm').onsubmit=event=>{event.preventDefault();perform(event.submitter,()=>api('/v1/runtimes','POST',{engine:$('engine').value,device:$('device').value,offline:$('runtimeOffline').checked}));};
-translate();setInterval(()=>refresh().catch(error=>notice(error.message,true)),5000);
+$('theme').value = preference('openlocalasr-theme', 'material');
+if (!$('theme').value) $('theme').value = 'material';
+$('colorMode').value = preference('openlocalasr-color-mode', 'system');
+if (!$('colorMode').value) $('colorMode').value = 'system';
+$('theme').onchange = $('colorMode').onchange = appearance;
+systemDark.addEventListener('change', appearance);
+appearance();
+
+function translate() {
+  document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en'; $('locale').value = locale;
+  document.querySelectorAll('[data-i]').forEach(el => el.textContent = t(el.dataset.i));
+  renderAuth();
+  if (snapshot) render(snapshot);
+}
+function notice(text, error = false) { $('notice').textContent = text; $('notice').classList.toggle('error', error); }
+async function api(path, method = 'GET', body) {
+  const current = generation;
+  const response = await fetch(path, {method, cache: 'no-store', headers: {Authorization: 'Bearer ' + key,
+    ...(body === undefined ? {} : {'Content-Type': 'application/json'})}, body: body === undefined ? undefined : JSON.stringify(body)});
+  const data = await response.json();
+  if (current !== generation) throw new DOMException('Session changed', 'AbortError');
+  if (response.status === 401 && data.code === 'UNAUTHORIZED' && key) {
+    clearSession();
+    await loadAuthStatus().catch(() => {});
+  }
+  if (!response.ok) throw new Error(data.message || t('failed'));
+  return data;
+}
+function node(tag, text, cls) { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (cls) el.className = cls; return el; }
+function button(label, action, cls) { const el = node('button', label, cls); el.type = 'button'; el.onclick = () => perform(el, action); return el; }
+async function perform(el, action) {
+  if (el) el.disabled = true;
+  try { await action(); await refresh(); }
+  catch (error) { if (error.name !== 'AbortError') notice(error.message, true); }
+  finally { if (el) el.disabled = false; if (snapshot) modelControls(); }
+}
+function card(title, description) { const el = node('article', undefined, 'card'); el.append(node('h3', title), node('p', description)); return el; }
+function badge(state, label = t(state)) { const el = node('span', label, 'badge'); el.dataset.state = state; return el; }
+function options(id, values) {
+  const select = $(id), value = select.value, signature = JSON.stringify(values);
+  if (select.dataset.options === signature) return;
+  select.dataset.options = signature;
+  select.replaceChildren(...values.map(([key, label]) => { const item = node('option', label); item.value = key; return item; }));
+  if (values.some(([key]) => key === value)) select.value = value;
+}
+function detailList(values) { const el = node('dl'); for (const [label, value] of values) el.append(node('dt', label), node('dd', value)); return el; }
+function page(name, focus = false) {
+  const changed = $('tab-' + name).getAttribute('aria-selected') !== 'true';
+  if (name !== 'access') hideIssuedKey();
+  for (const tab of document.querySelectorAll('[data-page]')) {
+    const selected = tab.dataset.page === name;
+    tab.setAttribute('aria-selected', String(selected)); tab.tabIndex = selected ? 0 : -1;
+    $('page-' + tab.dataset.page).hidden = !selected;
+    if (selected && focus) tab.focus();
+  }
+  if (changed) document.querySelector('main').scrollTop = 0;
+}
+const tabs = [...document.querySelectorAll('[data-page]')];
+for (const tab of tabs) {
+  tab.onclick = () => page(tab.dataset.page);
+  tab.onkeydown = event => {
+    let index = tabs.indexOf(tab);
+    if (['ArrowDown', 'ArrowRight'].includes(event.key)) index = (index + 1) % tabs.length;
+    else if (['ArrowUp', 'ArrowLeft'].includes(event.key)) index = (index + tabs.length - 1) % tabs.length;
+    else if (event.key === 'Home') index = 0;
+    else if (event.key === 'End') index = tabs.length - 1;
+    else return;
+    event.preventDefault(); page(tabs[index].dataset.page, true);
+  };
+}
+function selectedModel() { return snapshot?.[0].models.find(item => item.name === $('model').value); }
+function selectedBackend() { return $('replicas').value.split(',').some(value => value.trim().startsWith('cuda:')) ? 'cuda' : 'cpu'; }
+function pairedRuntime(model) { return model?.execution.engine ? model.execution.engine + '-' + selectedBackend() : ''; }
+function modelControls() {
+  const model = selectedModel(); if (!model) return;
+  const backend = selectedBackend(), profile = model.execution;
+  const devices = $('replicas').value.split(',').map(value => value.trim());
+  const validDevices = devices.length <= 32 && devices.every(value => value === 'cpu' || /^cuda:(\d+|GPU-[A-Za-z0-9-]+|MIG-[A-Za-z0-9/-]+)$/.test(value));
+  const supported = validDevices && (backend !== 'cuda' || profile.devices.includes('cuda'));
+  $('replicas').setCustomValidity(supported ? '' : t('devicePolicy') + ': ' + profile.devices.join(', '));
+  const precisions = (profile.precisions[backend] || ['default']).filter(value => !devices.includes('cpu') || profile.precisions.cpu.includes(value));
+  options('precision', precisions.map(value => [value, value === 'default' ? t('defaultPrecision') : value]));
+  $('language').disabled = !model.capabilities.language;
+  $('hotwords').disabled = model.capabilities.hotwords === 'none';
+  $('languageHint').textContent = $('language').disabled ? t('unsupported') : '';
+  $('hotwordsHint').textContent = $('hotwords').disabled ? t('unsupported') : t(model.capabilities.hotwords);
+  const name = editingRuntime && editingRuntime !== 'auto' ? editingRuntime : pairedRuntime(model);
+  const runtime = snapshot[2].runtimes.find(item => item.name === name);
+  const job = snapshot[2].jobs.find(item => item.name === name && item.status === 'installing');
+  $('runtimeSummary').textContent = `${profile.adapter} · ${backend.toUpperCase()} · ` +
+    (editingRuntime === '' ? t('current') : runtime ? `${name} · ${t('runtimeReady')}` : profile.engine ? `${name} · ${t('runtimeMissing')}` : t('packaged'));
+  if (runtime?.check) $('runtimeSummary').textContent += ' · ' + t(runtime.check.device_available ? 'deviceAvailable' : 'deviceMissing');
+  $('runtimeInstall').disabled = !profile.engine || !supported || !!runtime || !!job;
+  $('runtimeCheck').disabled = !runtime;
+  $('runtimeCheck').dataset.runtime = runtime?.name || '';
+  $('jobs').replaceChildren();
+  for (const job of snapshot[2].jobs.filter(item => item.name === pairedRuntime(model))) {
+    const el = node('details'); el.append(node('summary', `${job.name} · ${t(job.status)} · ${job.step}/${job.steps}`), node('pre', job.log || ''));
+    if (job.error) el.append(node('p', job.error, 'error')); $('jobs').append(el);
+  }
+  $('modelReference').replaceChildren();
+  const reference = referenceCache?.asr.find(row => row[0] === model.name);
+  if (reference) {
+    $('modelReference').append(node('p', t('referenceShort')), detailList([
+      ['CER · 中文', (reference[1] * 100).toFixed(2) + '%'], ['WER · English', (reference[2] * 100).toFixed(2) + '%'],
+      ['RTF', reference[4].toFixed(3)], [t('successCount'), reference[8] + ' / ' + reference[7]]
+    ]));
+  } else $('modelReference').append(node('p', t('noReference')));
+  $('modelReference').append(button(t('benchmarkOpen'), () => page('benchmarks')));
+}
+english.defaultPrecision = 'Model default'; chinese.defaultPrecision = '模型默认';
+function renderModels() {
+  const query = $('modelSearch').value.trim().toLowerCase(); $('modelList').replaceChildren();
+  for (const item of snapshot[0].models.filter(item => `${item.title} ${item.name} ${item.runtime}`.toLowerCase().includes(query))) {
+    const el = card(item.title, item.name);
+    el.append(badge(item.installed ? 'ready' : item.download?.state || 'missing', item.installed ? t('installed') : t(item.download?.state || 'missing')));
+    el.append(node('p', `${item.runtime} · ${item.execution.devices.join(' / ').toUpperCase()} · ${t(item.capabilities.inference)}`));
+    if (item.download) {
+      el.append(node('p', `${item.download.received} / ${item.download.total || '?'} bytes`));
+      if (item.download.error) el.append(node('p', item.download.error, 'error'));
+    }
+    const actions = node('div', undefined, 'actions');
+    const download = button(t('download'), async () => { await api('/v1/models/download', 'POST', {model: item.name}); notice(t('downloadStarted')); });
+    download.disabled = item.installed || ['queued', 'downloading'].includes(item.download?.state);
+    actions.append(button(t('configure'), () => newProfile(item.name), 'primary'), download); el.append(actions); $('modelList').append(el);
+  }
+  if (!$('modelList').children.length) $('modelList').append(node('p', t('noModels')));
+}
+function renderKeys(records) {
+  // Keep a name being edited intact across polling and language changes.
+  const drafts = new Map([...$('keyList').querySelectorAll('input')].map(el => [el.dataset.id, el.value]));
+  const focused = document.activeElement?.dataset.id;
+  if (focused) return;
+  $('keyList').replaceChildren();
+  for (const item of records) {
+    const el = card(item.name, `${t('created')}: ${new Date(item.created_at).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en')}`);
+    el.append(badge(item.revoked_at ? 'revoked' : item.enabled ? 'enabled' : 'disabled'));
+    if (!item.revoked_at) {
+      const label = node('label'), input = node('input'); input.value = drafts.get(item.id) ?? item.name;
+      input.maxLength = 100; input.dataset.id = item.id; input.setAttribute('aria-label', t('keyName'));
+      label.append(node('span', t('keyName')), input); el.append(label);
+      const actions = node('div', undefined, 'actions');
+      actions.append(button(t('rename'), async () => { await api('/v1/keys/' + item.id, 'PATCH', {name: input.value}); notice(t('keySaved')); }),
+        button(t(item.enabled ? 'disable' : 'enable'), () => api('/v1/keys/' + item.id, 'PATCH', {enabled: !item.enabled})),
+        button(t('revoke'), () => api('/v1/keys/' + item.id, 'DELETE'), 'danger'));
+      el.append(actions);
+    }
+    $('keyList').append(el);
+  }
+  if (!records.length) $('keyList').append(node('p', t('noKeys')));
+}
+function render(data) {
+  const [models, devices, runtimes, config, keys] = data;
+  $('status').textContent = t(models.status); $('servingMode').textContent = t(models.servingMode);
+  $('activeModel').textContent = models.active || t('none'); $('sessions').textContent = models.sessions;
+  const active = models.deployments.find(item => item.name === models.active);
+  $('activeArtifact').textContent = active?.model || '';
+  $('queueStatus').textContent = `${t('queued')}: ${models.deployments.reduce((n, item) => n + item.waiting, 0)}`;
+  $('activeDetails').replaceChildren(detailList([
+    [t('profileCount'), config.deployments.length], [t('replicas'), active?.devices.join(', ') || t('none')],
+    [t('precision'), active?.compute_type || t('none')], [t('capability'), active ? t(active.capabilities.inference) : t('none')]
+  ]));
+  $('serviceError').textContent = models.error || '';
+  $('devices').replaceChildren(card('CPU', `${t('cpuCores')}: ${devices.cpu.logical_cores ?? '?'}`));
+  for (const gpu of devices.gpus) $('devices').append(card(gpu.name, `GPU ${gpu.index} · ${gpu.memory_mib} MiB`));
+  if (!devices.gpus.length) $('devices').append(card('GPU', t('noGPU')));
+  options('model', models.models.map(item => [item.name, item.title + ' · ' + item.runtime]));
+  $('deploymentList').replaceChildren();
+  for (const saved of config.deployments) {
+    const item = models.deployments.find(item => item.name === saved.name) || {...saved, status: 'standby', waiting: 0, replicas: [], capabilities: {}};
+    const el = card(item.name + (config.default === item.name ? ' ★' : ''), `${item.model} · ${item.devices.join(', ')} · ${item.compute_type}`);
+    el.append(badge(item.status), node('p', `${t('queued')}: ${item.waiting} · ${t('sessionCount')}: ${item.replicas.reduce((n, r) => n + r.sessions, 0)}`));
+    if (item.error) el.append(node('p', item.error, 'error'));
+    const actions = node('div', undefined, 'actions');
+    const activate = button(t('default'), () => api('/v1/models/active', 'PUT', {model: item.name}));
+    activate.disabled = config.default === item.name && item.status !== 'error';
+    actions.append(button(t('edit'), () => edit(saved)), activate,
+      button(t('remove'), async () => { await api('/v1/deployments/' + encodeURIComponent(item.name), 'DELETE'); notice(t('deleted')); }, 'danger'));
+    el.append(actions); $('deploymentList').append(el);
+  }
+  if (!config.deployments.length) $('deploymentList').append(node('p', t('noDeployments')));
+  modelControls(); renderModels(); renderKeys(keys.keys); renderBenchmarks();
+  $('endpoint').textContent = location.origin;
+}
+async function refresh() {
+  if (!key) return;
+  if (pendingRefresh) return pendingRefresh;
+  const current = generation;
+  const task = (async () => {
+    if (!referenceCache) referenceCache = await api('/v1/benchmarks/reference');
+    const data = await Promise.all(['/v1/models', '/v1/devices', '/v1/runtimes', '/v1/config', '/v1/keys'].map(path => api(path)));
+    if (current !== generation) return;
+    snapshot = data; render(data);
+  })();
+  pendingRefresh = task;
+  try { await task; } finally { if (pendingRefresh === task) pendingRefresh = null; }
+}
+function renderBenchmarks() {
+  $('benchmarkList').replaceChildren();
+  for (const deployment of snapshot[0].deployments) {
+    if (!deployment.replicas.length) $('benchmarkList').append(card(deployment.name, t(deployment.status)));
+    for (const replica of deployment.replicas) {
+      const result = replica.benchmark || {status:'pending'};
+      const el = card(deployment.name + ' · ' + replica.device, deployment.model + ' · ' + deployment.compute_type);
+      el.append(badge(result.status), detailList([
+        [t('loadSeconds'), replica.load_seconds?.toFixed(3) ?? '—'],
+        [t('medianSeconds'), result.median_seconds?.toFixed(3) ?? '—'],
+        ['RTF', result.rtf?.toFixed(3) ?? '—'], [t('speedFactor'), result.speed_factor?.toFixed(2) ?? '—'],
+        [t('samples'), `${result.completed_runs || 0} / ${result.runs || 3}`],
+        [t('duration'), result.audio_seconds ?? 3], [t('measuredAt'), result.measured_at ? new Date(result.measured_at).toLocaleString() : '—']
+      ]));
+      if (result.error) el.append(node('p', result.error, 'error'));
+      $('benchmarkList').append(el);
+    }
+  }
+  if (!$('benchmarkList').children.length) $('benchmarkList').append(node('p', t('noBenchmark')));
+  if (!referenceCache) return;
+  const table = node('table'), head = node('thead'), headings = node('tr'), body = node('tbody');
+  for (const label of [t('model'), 'CER · 中文', 'WER · EN', 'WER · Quiet EN', 'RTF', t('firstText'), t('finalization'), t('successCount'), t('emptyCount')]) headings.append(node('th', label));
+  head.append(headings);
+  for (const row of referenceCache[$('referenceGroup').value]) {
+    const tr = node('tr');
+    for (const value of [row[0], ...row.slice(1, 4).map(value => (value * 100).toFixed(2) + '%'), row[4].toFixed(3), row[5].toFixed(2), row[6].toFixed(2), `${row[8]} / ${row[7]}`, row[9]]) tr.append(node('td', value));
+    body.append(tr);
+  }
+  table.append(head, body); $('referenceTable').replaceChildren(table);
+}
+function renderAuth() {
+  const setup = authStatus && !authStatus.initialized;
+  $('confirmLabel').hidden = !setup; $('confirmPassword').required = !!setup;
+  $('key').autocomplete = setup ? 'new-password' : 'current-password';
+  $('loginButton').textContent = t(setup ? 'setup' : 'connect');
+  $('authHelp').textContent = t(setup ? 'setupHelp' : 'loginHelp');
+}
+async function loadAuthStatus() {
+  authStatus = await api('/v1/admin/auth/status'); renderAuth(); $('loginButton').disabled = false;
+}
+function edit(item) {
+  $('name').value = item.name; $('model').value = item.model; editingRuntime = item.runtime || '';
+  $('replicas').value = item.devices.join(','); modelControls(); $('precision').value = item.compute_type;
+  for (const [id, field] of [['threads', 'threads'], ['queue', 'queue_size'], ['queueTime', 'queue_timeout'], ['loadTime', 'load_timeout']]) $(id).value = item[field];
+  $('language').value = item.language || ''; $('hotwords').value = (item.hotwords || []).join('\n');
+  $('offline').checked = item.offline; $('autoDownload').checked = item.auto_download;
+  page('deployments'); $('editor').open = true; $('editor').scrollIntoView({block: 'start'});
+}
+function newProfile(model) {
+  $('deploymentForm').reset(); editingRuntime = 'auto';
+  if (model) { $('model').value = model; $('name').value = model; }
+  modelControls(); page('deployments'); $('editor').open = true; $('name').focus();
+}
+function hideIssuedKey() { $('keyValue').textContent = ''; $('issuedKey').hidden = true; }
+$('loginForm').onsubmit = async event => {
+  event.preventDefault(); generation++; pendingRefresh = null;
+  const current = generation; event.submitter.disabled = true;
+  try {
+    const setup = !authStatus.initialized;
+    const credentials = await api('/v1/admin/auth/' + (setup ? 'setup' : 'login'), 'POST', {
+      password: $('key').value, ...(setup ? {confirmPassword:$('confirmPassword').value, setupChallenge:authStatus.setupChallenge} : {})
+    });
+    key = credentials.token; authStatus = {initialized:true};
+    await refresh();
+    if (current !== generation) return;
+    $('key').value = ''; $('confirmPassword').value = ''; $('login').hidden = true; $('workspace').hidden = false;
+    $('logout').hidden = false; $('refresh').hidden = false; page('overview'); notice('');
+  } catch (error) { if (current === generation) { key = ''; snapshot = null; notice(error.message, true); await loadAuthStatus().catch(() => {}); } }
+  finally { event.submitter.disabled = false; }
+};
+function clearSession() {
+  key = ''; generation++; pendingRefresh = null; snapshot = null; hideIssuedKey();
+  $('loginForm').reset(); $('keyForm').reset(); $('passwordForm').reset(); $('deploymentForm').reset(); editingRuntime = 'auto';
+  for (const id of ['keyList', 'deploymentList', 'modelList', 'devices', 'jobs', 'activeDetails', 'benchmarkList']) $(id).replaceChildren();
+  $('workspace').hidden = true; $('login').hidden = false; $('logout').hidden = true; $('refresh').hidden = true;
+}
+$('logout').onclick = async () => {
+  try { await api('/v1/admin/auth/logout', 'POST', {}); } catch { /* local logout also clears expired sessions */ }
+  clearSession();
+  notice(t('disconnected'));
+  await loadAuthStatus().catch(error => notice(error.message, true));
+};
+$('refresh').onclick = () => perform($('refresh'), refresh);
+$('locale').onchange = () => { locale = $('locale').value; remember('openlocalasr-language', locale); translate(); };
+$('clear').onclick = () => newProfile();
+$('manageModels').onclick = () => page('deployments');
+$('modelSearch').oninput = renderModels;
+$('model').onchange = () => { editingRuntime = 'auto'; modelControls(); };
+$('replicas').oninput = () => { editingRuntime = 'auto'; modelControls(); };
+$('deploymentForm').onsubmit = event => {
+  event.preventDefault(); perform(event.submitter, async () => {
+    await api('/v1/deployments', 'POST', {name: $('name').value.trim(), model: $('model').value, runtime: editingRuntime, activate:true,
+      devices: $('replicas').value.split(',').map(value => value.trim()), compute_type: $('precision').value,
+      threads: Number($('threads').value), queue_size: Number($('queue').value), queue_timeout: Number($('queueTime').value), load_timeout: Number($('loadTime').value),
+      language: $('language').disabled ? null : $('language').value.trim() || null,
+      hotwords: $('hotwords').disabled ? [] : $('hotwords').value.split('\n').map(value => value.trim()).filter(Boolean),
+      auto_download: $('autoDownload').checked, offline: $('offline').checked}); notice(t('saved'));
+  });
+};
+$('runtimeInstall').onclick = () => perform($('runtimeInstall'), async () => {
+  await api('/v1/models/' + encodeURIComponent($('model').value) + '/runtime', 'POST', {device: selectedBackend(), offline: $('runtimeOffline').checked});
+  editingRuntime = 'auto'; notice(t('runtimeRequested'));
+});
+$('runtimeCheck').onclick = () => perform($('runtimeCheck'), async () => {
+  await api('/v1/runtimes/' + encodeURIComponent($('runtimeCheck').dataset.runtime) + '/check', 'POST', {}); notice(t('environmentChecked'));
+});
+$('keyForm').onsubmit = event => {
+  event.preventDefault(); perform(event.submitter, async () => {
+    const data = await api('/v1/keys', 'POST', {name: $('keyName').value});
+    $('keyValue').textContent = data.key; $('issuedKey').hidden = false; $('keyForm').reset(); notice(t('keyCreated'));
+  });
+};
+$('hideKey').onclick = hideIssuedKey;
+$('referenceGroup').onchange = renderBenchmarks;
+$('passwordForm').onsubmit = event => {
+  event.preventDefault(); perform(event.submitter, async () => {
+    const result = await api('/v1/admin/auth/password', 'POST', {currentPassword:$('currentPassword').value,
+      password:$('newPassword').value, confirmPassword:$('newPasswordConfirm').value});
+    key = result.token; $('passwordForm').reset(); notice(t('passwordChanged'));
+  });
+};
+$('copyKey').onclick = async () => {
+  try { await navigator.clipboard.writeText($('keyValue').textContent); notice(t('copied')); }
+  catch { notice(t('copyFailed'), true); }
+};
+translate();
+loadAuthStatus().catch(error => notice(error.message, true));
+setInterval(() => { if (!$('workspace').hidden) refresh().catch(error => { if (error.name !== 'AbortError') notice(error.message, true); }); }, 5000);

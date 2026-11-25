@@ -20,7 +20,7 @@ python3.12 scripts/install-engine.py --engine sherpa --device cpu --directory .c
 Copy [the CPU config](../packaging/deployment/service.example.json) to your private configuration.
 Set each deployment's `python` to the absolute path printed by its engine installer. Paths belong
 only in your local config. Omit `python` when the control interpreter already has that engine.
-Set `OPENLOCALASR_API_KEY`, a writable `OPENLOCALASR_MODELS_DIR`, then start:
+Set a writable `OPENLOCALASR_MODELS_DIR`, then start and initialize the management password in `/admin`:
 
 ```bash
 .venv/bin/python -m openlocalasr --config service.json --punctuation rule
@@ -150,7 +150,7 @@ directories before loading inference libraries.
 Containers use the same config and model directory. The pinned Python 3.12 Dockerfile defaults
 to FunASR/CPU. Its `ENGINE` build argument accepts extras such as `whisper,sherpa`; `TORCH_INDEX`
 selects `cpu` or `cu128`. CUDA Compose is [packaging/compose.cuda.yaml](../packaging/compose.cuda.yaml):
-set `OPENLOCALASR_CONFIG_DIR` to a writable directory containing `service.json`, `OPENLOCALASR_API_KEY`, model path and published
+set `OPENLOCALASR_CONFIG_DIR` to a writable directory containing `service.json`, plus model path and published
 port. The host also needs NVIDIA Container Toolkit. Engine paths in container configs refer to
 container paths; omit `python` for the image's installed engine. Container recipes do not imply
 GPU acceptance. Release builds continue through `scripts/build.py`; default offline ZIPs contain

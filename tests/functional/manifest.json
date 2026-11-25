@@ -18,7 +18,7 @@
       "id": "web-administration",
       "suite": "ui",
       "title": "浏览器管理、双语、持久化与移动布局",
-      "expected": "真实浏览器验证鉴权、语言切换保留草稿、Qwen 离线部署保存、错误展示、删除和退出；不代表模型推理验收。",
+      "expected": "真实浏览器验证侧边栏/键盘导航、双语草稿、模型配套选项、主题持久化、独立识别 Key 生命周期、Qwen 配置、错误、响应式布局及退出；不代表模型推理验收。",
       "command": ["node", "tests/check_admin.cjs", "{python}"]
     },
     {
@@ -58,6 +58,7 @@
         "test_api.ApiTests.test_authentication_and_public_health",
         "test_api.ApiTests.test_dashscope_streaming_contract",
         "test_api.ApiTests.test_http_wav_contract",
+        "test_api.ApiTests.test_recognition_key_http_ws_and_revocation",
         "test_api.ApiTests.test_invalid_format_or_task_id_fails_and_releases_session",
         "test_api.ApiTests.test_invalid_management_json_is_rejected_before_model_work"
       ]

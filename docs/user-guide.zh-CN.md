@@ -15,11 +15,10 @@ NVIDIA CUDA 还需兼容宿主驱动。
 
 ### Linux
 
-内置 Python 的 Linux 包设置可写目录与自己的随机密钥后启动：
+内置 Python 的 Linux 包设置可写目录后启动：
 
 ```bash
 export OPENLOCALASR_DATA="$HOME/.local/share/OpenASR/localasr"
-export OPENLOCALASR_API_KEY='replace-with-your-private-random-key'
 sh run.sh
 ```
 
@@ -29,31 +28,35 @@ Windows 内置 Python 包在解压目录的 PowerShell 执行：
 
 ```powershell
 $env:OPENLOCALASR_DATA = "$env:LOCALAPPDATA\OpenASR\localasr"
-$env:OPENLOCALASR_API_KEY = 'replace-with-your-private-random-key'
 .\run.cmd
 ```
 
-保留密钥供后续启动和 Portal 使用。前台命令按 Ctrl+C 停止，长期运行交给 systemd 等服务管理器。
+在网页初始化管理密码，并为 Portal 单独创建识别 Key。前台命令按 Ctrl+C 停止，长期运行交给 systemd 等服务管理器。
 仅 wheels 的包先执行 `python3.12 install.py` / `py -3.12 install.py`，安装器校验依赖哈希并建立
 产品自己的 `.venv`。源码安装使用 `scripts/setup.sh` 和本产品解释器。
 
 未覆盖目录时，Linux 状态在 `/var/lib/OpenASR/localasr`，Windows 在
 `%ProgramData%/OpenASR/localasr`。先准备目录权限，再以普通服务用户运行。
-目录包含 `service.json`、`models/`、`cache/`、`runtimes/`；`OPENLOCALASR_MODELS_DIR` 可单独覆盖模型位置。
+目录包含 `service.json`、`service.auth.sqlite3`、`models/`、`cache/`、`runtimes/`；`OPENLOCALASR_MODELS_DIR` 可单独覆盖模型位置。
 不读取其他产品数据库或运行时。多个服务实例不要共用一份可写配置。
 
 ## 浏览器配置
 
-访问 `http://127.0.0.1:10095/admin`，输入服务 API Key：
+访问 `http://127.0.0.1:10095/admin`（或 `/settings`），首次设置并确认 12–1024 字符的管理密码，以后登录即可。
+配置不放 Key，私有 SQLite 数据库仅保存凭据哈希。管理会话有效期 30 分钟，退出/重启失效。然后：
 
-1. 使用包内引擎，或安装受管推理环境，或在本地配置自管解释器。Qwen 使用独立 Transformers 环境。
-2. 下载模型，或把完整制品放入 `models/<目录ID>`。
-3. 创建部署，选择对外模型名称、制品、环境、设备、精度与容量；非离线模式可自动下载缺失模型。
-4. 等待活动部署所有副本加载完成后的 `ready`；失败时查看错误。
+1. 在“模型选择”查找模型，点击“配置模型”。可以下载权重，或把完整制品放入 `models/<目录ID>`。
+2. 在“模型设置”配置名称、设备、支持的精度与容量。引擎和环境根据模型与 CPU/CUDA 后端自动配套，
+   发布包未附带时在此安装配套环境；Qwen 使用独立 Transformers 环境。非离线模式可自动下载缺失权重。
+3. 点击“部署并启用”，保存、选中并实际加载到配置的硬件。
+4. 等待 `ready`，每个副本先完成 1 次预热和 3 次合成音频计时推理。“评估结果”分别展示加载耗时、
+   推理中位耗时、RTF 和历史 FLEURS 参考。合成测速不是语音准确率，历史结果不代表本机性能。
 5. 默认可以保存多个具名部署，但只加载选中的一个；重启恢复这个选择。普通识别请求不会下载或切换模型。如需多个模型同时常驻，启动时显式使用 `--serving-mode shared`（或 `OPENLOCALASR_SERVING_MODE=shared`）。
 
 网页修改原子保存，重启后恢复。更新/删除先等待现有会话结束；关闭浏览器不影响服务和推理。
 空安装以 unconfigured 启动，不自动下载模型。页面支持中英文。
+“外观”提供 Material/GitHub/Nord/Rosé Pine 主题及浅色/深色/跟随系统模式；偏好保存在浏览器，
+不改变模型配置。详见[管理说明](administration.zh-CN.md)。
 
 `cpu` 选择 CPU；`cuda:0` 或 `cuda:GPU-...` 选择可见 NVIDIA 设备。逗号分隔多个设备创建独立副本，
 不是单模型跨卡切分。详见 [设备映射与限制](shared-service.zh-CN.md)。CPU 可运行不保证大模型实时延迟。
@@ -61,12 +64,13 @@ AMD/Intel GPU 推理尚未实现，whisper.cpp 仅作参考，不是引擎依赖
 
 ## 连接 Portal
 
-在 Portal 新增 LocalASR 实时或完整录音上游，填写可达地址、相同 API Key、**已就绪部署的对外名称**，
-不是权重路径。实时使用 `ws://127.0.0.1:10095/api-ws/v1/inference`；文件使用
+在“接入与 Key”为 Portal 创建识别 Key 并立即复制（只显示一次），可按客户端重命名、停用、恢复或
+永久撤销；这些 Key 无权修改管理设置。在 Portal 新增 LocalASR 实时或完整录音上游，填写可达地址
+及这个识别 Key，Portal 自动发现**当前活动模型**。实时使用 `ws://127.0.0.1:10095/api-ws/v1/inference`；文件使用
 `http://127.0.0.1:10095/api/v1/services/aigc/multimodal-generation/generation`。
 远程服务使用 TLS 和实际主机名。容器里的回环地址指容器自身。
 
-Portal 在识别前查询 `/v1/deployments`，反向代理需同时转发此鉴权 HTTP 入口和识别路径。
+Portal 在识别前查询 `/v1/service`，反向代理需同时转发此鉴权 HTTP 入口和识别路径。
 支持热词时发送无权重词条，不支持时报告省略。部署可配置默认识别语言；Portal 网页语言不是识别语言。
 LocalASR 不提供真实 Token 计费，使用音频时长额度。
 
@@ -82,7 +86,7 @@ LocalASR 不提供真实 Token 计费，使用音频时长额度。
 ![Linux 健康响应](images/linux-health.png)
 ![Windows 健康响应](images/windows-health.png)
 
-Docker 包包含 `image.tar` 和手写 Compose 说明。加载镜像，配置私有密钥、持久数据/模型卷和端口后启动。
+Docker 包包含 `image.tar` 和手写 Compose 说明。加载镜像，配置持久数据/模型卷和端口，启动后在网页初始化密码。
 CPU/CUDA 引擎分变体，CUDA 需要宿主设备接入。网页修改要求配置卷可写。
 
 升级前停止服务、保留数据目录，再解压匹配的新包。Python/依赖改变时重建受管环境，
@@ -90,7 +94,8 @@ CPU/CUDA 引擎分变体，CUDA 需要宿主设备接入。网页修改要求配
 目标须为新目录；保留源目录，不覆盖已有数据。
 
 - 连接拒绝：检查进程、监听地址、发布端口和网络路由。
-- 鉴权失败：使用 LocalASR 服务 Key，不是 Portal Key 或密码。
+- 鉴权失败：Portal 使用 LocalASR 创建的识别 Key，管理页使用首次在网页设置的管理密码。
+  检查识别 Key 是否停用/撤销；Portal 自己签发的客户端 Key 不适用于这里。
 - 环境安装失败：检查任务输出、网络/离线依赖完整性、磁盘和 Python 3.12。
 - 部署失败：检查权重、所选环境、设备、精度及服务标准错误日志。
 - 识别慢：固定音频比较线程数、模型大小和副本数；扩容前实测准确率与延迟。
