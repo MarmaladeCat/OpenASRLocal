@@ -20,7 +20,9 @@ from websockets.legacy.client import connect
 
 from ..application.administration import Administration
 from ..application.devices import inventory
+from ..application.download_instructions import instructions
 from ..application.environments import Environments
+from ..application.offline_imports import OfflineImports
 from ..application.service import ServiceManager
 from ..domain import model_registry
 from ..domain.deployments import ENGINES, Deployment
@@ -193,6 +195,7 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
     if auth is None and administration:
         auth = ManagementAuth(administration.settings.path.with_suffix(".auth.sqlite3"))
     browser_auth = BrowserAuth(auth, listen_host) if auth else None
+    imports = OfflineImports(environments.root.parent / "offline-bundles", manager.downloads) if environments else None
     def service_description():
         state = manager.status()
         current = next((item for item in state.get("deployments", [])
@@ -283,6 +286,10 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
             )
 
     app = web.Application(middlewares=[authentication], client_max_size=4 * 1024 * 1024)
+    if imports:
+        async def close_imports(app):
+            await imports.close()
+        app.on_cleanup.append(close_imports)
     if browser_auth:
         app.router.add_get(PREFIX + "/{action:status}", browser_auth.handle)
         app.router.add_post(PREFIX + "/{action:setup|login|logout|password}", browser_auth.handle)
@@ -296,8 +303,27 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
     async def models(request):
         catalog = load_catalog(manager.root) if hasattr(manager, "root") else {}
         return web.json_response({**manager.status(), "servingMode": "shared" if administration and administration.shared else "single",
+                                  "models_directory": str(getattr(manager.downloads, "root", "")),
                                   "models": [{**item, "execution": execution(catalog[item["name"]])} for item in manager.downloads.entries([])
-                                  if item["runtime"] in ENGINES and item["task"] == "asr"]})
+                                   if item["runtime"] in ENGINES and item["task"] == "asr"]})
+
+    async def download_commands(request):
+        spec = manager.downloads.catalog.get(request.match_info["name"])
+        if spec is None:
+            raise ValueError("unknown model")
+        return web.json_response(instructions(spec, manager.downloads.root, manager.downloads.hf_endpoint))
+
+    async def offline_packages(request):
+        if imports is None:
+            raise RuntimeError("offline import requires runtime management")
+        if request.method == "POST":
+            return web.json_response(await imports.upload(request), status=202)
+        return web.json_response(imports.describe())
+
+    async def install_offline_environment(request):
+        if imports is None:
+            raise RuntimeError("offline import requires runtime management")
+        return web.json_response(await environments.start_bundle(imports.store, request.match_info["name"]), status=202)
 
     async def keys(request):
         if access_keys is None:
@@ -604,6 +630,11 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
     app.router.add_get("/v1/models", models)
     app.router.add_put("/v1/models/active", activate)
     app.router.add_post("/v1/models/download", download)
+    app.router.add_post("/v1/models/refresh", models)
+    app.router.add_get("/v1/models/{name}/download-commands", download_commands)
+    app.router.add_get("/v1/offline/packages", offline_packages)
+    app.router.add_post("/v1/offline/packages", offline_packages)
+    app.router.add_post("/v1/offline/environments/{name}/install", install_offline_environment)
     app.router.add_post("/v1/models/{name}/runtime", model_runtime)
     app.router.add_get("/v1/deployments", deployments)
     app.router.add_post("/v1/deployments", deployments)

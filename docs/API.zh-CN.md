@@ -4,6 +4,29 @@
 
 本文描述当前 DashScope 兼容子集与本产品模型管理，不承诺实现完整云端 API。安装和状态截图见 [使用手册](user-guide.zh-CN.md)，调用者通常是 Portal 的上游适配器。
 
+## 离线模型与环境管理
+
+以下接口均要求管理会话，识别 Key 访问返回 403：
+
+- `GET /v1/models` 和 `POST /v1/models/refresh` 返回即时本地模型状态及
+  `models_directory` 服务端路径；刷新不下载、不启用模型。
+- `GET /v1/models/{name}/download-commands` 返回 `model`、`directory`、`repository`、
+  `revision`、`note` 和 `commands`；每条命令包含 `tool`、`posix`、`powershell`、`cmd`。
+- `POST /v1/offline/packages` 流式接收原始 `application/zip` 请求体，最多 32 GiB，
+  返回 202 `{id,status:"verifying",error:"",bytes}`；同时只允许一个上传/导入。
+- `GET /v1/offline/packages` 返回 `environments`、`jobs`、`max_upload_bytes`。
+  导入完成后任务为 `ready`，`result.models` 包含 `id` 和 `status: imported|reused`，
+  及 `result.environments`（全部依赖集）；恰好一个环境时保留 `result.environment`，否则为 null。
+  失败为 `error` 并带原因。最近 20 条任务保存在内存至重启。
+- `POST /v1/offline/environments/{name}/install` 开始安装已导入依赖集并返回 202，
+  通过现有 `GET /v1/runtimes` 跟踪。已就绪环境包含 `fingerprint`、`target`、
+  配方依赖/约束和模块检查；重复安装完全相同的已安装环境返回现有就绪记录。
+
+安装创建新 venv，用 no-index/no-deps 方式安装 wheel 并执行 `pip check`，
+不选择或启用模型。将部署的现有 `runtime` 字段设为导入环境名称即可使用。
+平台、版本、清单校验错误显示在后台任务；上传请求非法返回 400，繁忙返回 409。
+原有 JSON/识别请求的 4 MiB 限制不变。详见[导入包格式与冲突规则](offline-packages.zh-CN.md)。
+
 ## 认证与端口
 
 默认端口 10095。所有业务 HTTP 和 WebSocket 握手携带 `Authorization: Bearer <API Key>`。
@@ -53,6 +76,25 @@
 `asr`/`online` 行数组。`date` 为本地评测日期，`online_date` 为历史在线评测日期；
 `hardware` 包含中英文硬件说明，`manifest_sha256` 标识冻结语料。缺失数值为 null。
 这些是随包语料集实测记录，与实时部署测速分开，解释见[管理说明](administration.zh-CN.md)。
+
+## 独立下载器
+
+下载器独立监听，默认 `127.0.0.1:10096`。全部资源需启动 key 链接/浏览器会话，
+或 `Authorization: Bearer <启动key>`；LocalASR 管理/识别凭据不能用于下载器。
+POST 使用 JSON，并检查同源。
+
+- `GET /api/catalog`：模型目录、产品 wheel 可用性、工作目录。
+- `POST /api/plan`：`{models:[...],device:"cpu"|"cuda",include_environments:true,recipes:{...}}`，
+  返回模型资源/参数、去重配方及本机目标平台。
+- `POST /api/jobs`：`{selection:<计划输入>,network:{hf_endpoint,index_url,torch_index,proxy}}`，
+  返回 202 排队任务；最多八个排队/执行任务，依次执行。
+- `GET /api/jobs`：进度及保留结果，状态 `queued`、`running`、`ready`、`error`、`cancelled`，
+  已知时提供阶段、接收/总字节数。
+- `POST /api/jobs/{id}/cancel`：取消自有工作进程树。
+- `GET /api/jobs/{id}/export`：鉴权下载已完成 ZIP。
+- `POST /api/quit`：关闭监听并取消未完成任务。
+
+这些下载器内部路由不改变识别协议 v1；详见[下载器及文件格式](offline-packages.zh-CN.md)。
 
 ## 当前服务发现
 

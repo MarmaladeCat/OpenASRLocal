@@ -8,6 +8,7 @@
 
 - **Shared service:** [CPU/CUDA, multiple models/replicas, downloads and hotwords](docs/shared-service.md).
 - **Administration:** [headless web console and self-contained runtime packages](docs/administration.md).
+- **Offline use:** [Windows/Linux keyed downloader WebUI, model cart and conflict-safe dependency packages](docs/offline-packages.md).
 - **Unattended hosting:** [Windows service, Linux systemd and Docker](docs/service-hosting.md).
 
 - **Deploy/use:** [Windows / Linux guide](docs/user-guide.md), with real health-response captures.

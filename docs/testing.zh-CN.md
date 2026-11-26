@@ -9,6 +9,18 @@
 
 ## 本仓库内启动测试
 
+下载器：`core/downloader-workflow` 覆盖清单分组、v2 共享 wheel 导入/复用、全部资源鉴权、
+跨域拒绝、工作目录占用及子进程取消。`ui/downloader-browser` 在 Chromium 验证购物车/汇总、
+双语选择保留、桌面/移动布局、完成时 Web Audio 振荡器、真实夹具导出/导入、刷新及显式退出。
+声音检查验证浏览器调度，不代表物理扬声器验收。原生包需用内置 Python 验证 WebUI。
+夹具模型/wheel 不代表真实推理。
+
+`core` 的 `offline-bundles` 覆盖导入包清单/哈希错误、不安全路径/链接、平台不匹配、
+重复导入、模型冲突、回滚、鉴权 HTTP 上传/刷新/命令，以及使用微型测试 wheel 的真实
+venv/pip 安装。这些 wheel 只是夹具，不是真实引擎。浏览器覆盖上传/复用/错误、
+离线安装、下载命令与终端选择、双语定制环境选择。原生 ZIP 还需在禁网环境验证包内下载器和导入。
+真实镜像/代理下载、模型推理、CUDA、Windows 需各自目标验收，不能由夹具检查代替。
+
 协议单元测试 Python 3.10+，真实推理使用 Python 3.12。无桌面服务不依赖 Node；浏览器测试安装产品自己的 Playwright/Chromium。执行 `python scripts/test.py setup --suite ui` 和 `python scripts/test.py run --suite ui`，覆盖登录、侧边栏/键盘导航、双语草稿、模型配套设置、Qwen 部署持久化、Key 创建/重命名/停用/启用/撤销、主题持久化、错误、退出及桌面/移动布局。使用缺失的离线权重，不模拟识别成功。
 
 ```bash

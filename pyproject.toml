@@ -21,13 +21,14 @@ catalog = ["funasr==1.4.16", "modelscope==1.40.1", "torch==2.9.1", "torchaudio==
 [project.scripts]
 openlocalasr = "openlocalasr.api.server:main"
 openlocalasr-download = "openlocalasr.entrypoints.download_cli:main"
+openlocalasr-downloader = "openlocalasr.entrypoints.offline_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["openlocalasr*"]
 
 [tool.setuptools.package-data]
-"openlocalasr.api" = ["web/*.html", "web/*.css", "web/*.js"]
+"openlocalasr.api" = ["web/*.html", "web/*.css", "web/*.js", "downloader_web/*.html", "downloader_web/*.css", "downloader_web/*.js"]
 "openlocalasr.domain" = ["asr_assets.json", "benchmark_reference.json"]
 
 [tool.ruff]

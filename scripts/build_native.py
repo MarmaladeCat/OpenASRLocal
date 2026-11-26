@@ -130,7 +130,7 @@ def build(args):
     ):
         raise RuntimeError("Build Windows amd64 in the isolated Windows Python 3.12.10 environment")
     fingerprint = source_digest()
-    variant = ("bundled-" if args.bundle_python else "wheels-") + args.engine.replace(",", "-") + "-" + args.torch_index
+    variant = ("downloader-" if args.downloader else "") + ("bundled-" if args.bundle_python else "wheels-") + args.engine.replace(",", "-") + "-" + args.torch_index
     work = ROOT / ".cache/build/native" / (args.platform + "-" + args.arch + "-" + variant)
     payload = work / "payload"
     if payload.exists():
@@ -189,7 +189,7 @@ def build(args):
         if args.bundle_python:
             bundle_python(work, args.engine)
         environment = {"python": platform.python_version(), "os": "windows"}
-    for filename in ("install.py", "run.py", "run.sh", "run.cmd", "README.md", "README.zh-CN.md"):
+    for filename in ("install.py", "run.py", "run.sh", "run.cmd", "downloader.sh", "downloader.cmd", "README.md", "README.zh-CN.md"):
         shutil.copy2(ROOT / "packaging/native" / filename, payload)
     shutil.copy2(ROOT / "LICENSE", payload / "LICENSE")
     rows = [
@@ -207,6 +207,7 @@ def build(args):
                 "engine": args.engine,
                 "torch_index": args.torch_index,
                 "bundled_python": args.bundle_python,
+                "purpose": "downloader" if args.downloader else "service",
                 "wheels": rows,
             },
             indent=2,
@@ -235,6 +236,7 @@ if __name__ == "__main__":
     parser.add_argument("--engine", default="funasr")
     parser.add_argument("--torch-index", choices=("cpu", "cu128"), default="cpu")
     parser.add_argument("--bundle-python", action="store_true")
+    parser.add_argument("--downloader", action="store_true", help="Label the private-Python package as the standalone downloader")
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--work", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--deployment", choices=("local", "docker", "docker-full", "windows"), required=True
+        "--deployment", choices=("local", "docker", "docker-full", "windows", "downloader-linux", "downloader-windows"), required=True
     )
     parser.add_argument("--arch", choices=("amd64", "arm64"), default="amd64")
     parser.add_argument("--build-network")
@@ -24,7 +24,8 @@ def main():
     if args.deployment == "docker-full" and args.arch != "amd64":
         parser.error("docker-full requires Linux amd64")
     container = args.deployment.startswith("docker")
-    target = "windows" if args.deployment == "windows" else "linux"
+    downloader = args.deployment.startswith("downloader-")
+    target = "windows" if args.deployment in {"windows", "downloader-windows"} else "linux"
     before = prepare_candidates(target, args.arch)
     command = [
         sys.executable,
@@ -36,9 +37,11 @@ def main():
         command += ["--full"]
     if not container:
         command += ["--platform", target]
-        command += ["--engine", args.engine, "--torch-index", args.torch_index]
-        if args.bundle_python:
+        command += ["--engine", "none" if downloader else args.engine, "--torch-index", args.torch_index]
+        if args.bundle_python or downloader:
             command += ["--bundle-python"]
+        if downloader:
+            command += ["--downloader"]
     else:
         command += ["--engine", args.engine, "--torch-index", args.torch_index]
     if args.build_network:

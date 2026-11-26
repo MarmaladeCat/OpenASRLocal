@@ -1,0 +1,6 @@
+{
+  "engine": "whisper",
+  "device": "cpu",
+  "requirements": [],
+  "constraints": ["numpy==2.2.6"]
+}

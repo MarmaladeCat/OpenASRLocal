@@ -1,0 +1,358 @@
+"""Independent authenticated downloader WebUI; no LocalASR service/database required."""
+
+import argparse
+import asyncio
+import ipaddress
+import json
+import os
+import secrets
+import signal
+import sys
+import uuid
+import webbrowser
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from aiohttp import web
+
+from .. import __version__
+from ..application.download_plan import catalog_rows, make_plan
+from ..entrypoints.offline_cli import endpoint
+from ..storage.offline_bundle import canonical
+
+DEFAULT_PORT = 10096
+
+
+def network_settings(body):
+    if not isinstance(body, dict) or set(body) - {"hf_endpoint", "index_url", "torch_index", "proxy"}:
+        raise ValueError("invalid network settings")
+    result = {"hf_endpoint": endpoint(body.get("hf_endpoint", "https://huggingface.co")),
+              "index_url": endpoint(body.get("index_url", "https://pypi.org/simple")),
+              "torch_index": endpoint(body["torch_index"]) if body.get("torch_index") else "",
+              "proxy": body.get("proxy", "")}
+    proxy = result["proxy"]
+    if not isinstance(proxy, str) or len(proxy) > 2048:
+        raise ValueError("invalid proxy")
+    if proxy:
+        parsed = urlsplit(proxy)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("proxy must be an HTTP(S) URL")
+    return result
+
+
+class DownloadQueue:
+    def __init__(self, root, product_wheel=None):
+        self.root = Path(root).resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.product_wheel = str(Path(product_wheel).resolve()) if product_wheel else ""
+        self.jobs = {}
+        self.tasks = {}
+        self.children = {}
+        self.closed = False
+        # Results are credentials-free and survive a downloader restart.
+        for path in sorted((self.root / "jobs").glob("*.json"))[-100:]:
+            try:
+                job = json.loads(path.read_text())
+                if path.stem != job["id"] or len(job["id"]) != 32:
+                    continue
+                if job["status"] in {"queued", "running"}:
+                    job.update(status="cancelled", error="Downloader stopped before completion")
+                self.jobs[job["id"]] = job
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        self.semaphore = asyncio.Semaphore(1)
+
+    def save(self, job):
+        directory = self.root / "jobs"
+        directory.mkdir(exist_ok=True)
+        path = directory / (job["id"] + ".json")
+        temporary = path.with_suffix(".tmp")
+        temporary.write_bytes(canonical(job))
+        temporary.replace(path)
+
+    def submit(self, selection, settings):
+        if self.closed:
+            raise RuntimeError("downloader is closing")
+        if sum(not task.done() for task in self.tasks.values()) >= 8:
+            raise RuntimeError("download queue is full")
+        plan = make_plan(selection, self.root / "models")
+        if plan["environments"] and (not self.product_wheel or not Path(self.product_wheel).is_file()):
+            raise ValueError("Start with --product-wheel or a native release containing wheels/")
+        identifier = uuid.uuid4().hex
+        job = {"id": identifier, "status": "queued", "phase": "queued", "plan": plan,
+               "received": 0, "total": 0, "completed": 0,
+               "steps": len(plan["models"]) + len(plan["environments"]) + 1,
+               "error": "", "item": ""}
+        self.jobs[identifier] = job
+        self.save(job)
+        self.tasks[identifier] = asyncio.create_task(self._run(job, settings))
+        return job
+
+    async def _run(self, job, settings):
+        child = None
+        spawning = None
+        try:
+            async with self.semaphore:
+                job.update(status="running", phase="starting")
+                self.save(job)
+                spawning = asyncio.create_task(asyncio.create_subprocess_exec(
+                    sys.executable, "-u", "-m", "openlocalasr.entrypoints.download_worker",
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL, start_new_session=os.name != "nt",
+                    env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2])}))
+                child = await asyncio.shield(spawning)
+                self.children[job["id"]] = child
+                data = {"job": job, "settings": settings, "root": str(self.root),
+                        "product_wheel": self.product_wheel}
+                child.stdin.write(canonical(data) + b"\n")
+                await child.stdin.drain()
+                child.stdin.close()
+                while line := await child.stdout.readline():
+                    update = json.loads(line)
+                    if not isinstance(update, dict):
+                        raise ValueError("invalid worker progress")
+                    job.update({k: v for k, v in update.items() if k in {
+                        "status", "phase", "item", "completed", "steps", "received", "total",
+                        "state", "files", "error", "result"}})
+                code = await child.wait()
+                if code or job["status"] != "ready":
+                    job.update(status="error", error=job["error"] or "Downloader worker failed")
+        except asyncio.CancelledError:
+            job.update(status="cancelled", error="Cancelled by user or downloader shutdown")
+        except Exception:
+            job.update(status="error", error="Downloader worker could not complete the job")
+        finally:
+            if child is None and spawning is not None:
+                try:
+                    child = await spawning
+                except Exception:
+                    pass
+            if child and child.returncode is None:
+                if os.name == "nt":
+                    killer = await asyncio.create_subprocess_exec("taskkill", "/PID", str(child.pid), "/T", "/F",
+                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+                    await killer.wait()
+                else:
+                    try:
+                        os.killpg(child.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                try:
+                    await asyncio.wait_for(child.wait(), 5)
+                except asyncio.TimeoutError:
+                    if os.name == "nt":
+                        child.kill()
+                    else:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    await child.wait()
+            self.children.pop(job["id"], None)
+            self.save(job)
+
+    async def cancel(self, identifier):
+        if identifier not in self.jobs:
+            raise ValueError("unknown job")
+        task = self.tasks.get(identifier)
+        if task and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            self.jobs[identifier].update(status="cancelled", error="Cancelled by user")
+            self.save(self.jobs[identifier])
+        return self.jobs[identifier]
+
+    async def close(self):
+        self.closed = True
+        await asyncio.gather(*(self.cancel(name) for name in self.tasks), return_exceptions=True)
+
+
+@contextmanager
+def work_lock(root):
+    """A downloader owns its cache/output directory on both Windows and Linux."""
+    Path(root).mkdir(parents=True, exist_ok=True)
+    with (Path(root) / ".downloader.lock").open("a+b") as stream:
+        stream.seek(0)
+        if os.name == "nt":
+            import msvcrt
+            if not stream.read(1):
+                stream.write(b"0")
+                stream.flush()
+            stream.seek(0)
+            try:
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as error:
+                raise ValueError("another downloader owns this work directory") from error
+        else:
+            import fcntl
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as error:
+                raise ValueError("another downloader owns this work directory") from error
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def create_downloader_app(queue, key, shutdown):
+    session = secrets.token_urlsafe(32)
+    cookie = "olad_" + secrets.token_hex(6)
+    assets = Path(__file__).with_name("downloader_web")
+
+    @web.middleware
+    async def authentication(request, handler):
+        try:
+            supplied = request.query.get("key", "")
+            if request.path == "/" and request.method == "GET" and supplied:
+                if not secrets.compare_digest(supplied.encode(), key.encode()):
+                    raise web.HTTPUnauthorized(text="Invalid downloader key")
+                response = web.HTTPSeeOther("/")
+                response.set_cookie(cookie, session, httponly=True, samesite="Strict",
+                                    secure=request.secure, path="/")
+            else:
+                bearer = request.headers.get("Authorization", "").removeprefix("Bearer ")
+                authorized = secrets.compare_digest(request.cookies.get(cookie, "").encode(), session.encode())
+                authorized = authorized or secrets.compare_digest(bearer.encode(), key.encode())
+                if not authorized:
+                    raise web.HTTPUnauthorized(text="Open the keyed URL printed by the downloader")
+                if request.method != "GET":
+                    origin = request.headers.get("Origin")
+                    if (origin and origin != f"{request.scheme}://{request.host}") or request.headers.get("Sec-Fetch-Site") == "cross-site":
+                        raise web.HTTPForbidden(text="Cross-origin downloader request rejected")
+                    if request.content_type != "application/json":
+                        raise ValueError("expected application/json")
+                response = await handler(request)
+        except (ValueError, KeyError, TypeError) as error:
+            response = web.json_response({"error": str(error)}, status=400)
+        except RuntimeError as error:
+            response = web.json_response({"error": str(error)}, status=409)
+        except web.HTTPException as error:
+            response = error
+        response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff", "Content-Security-Policy":
+            "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+            "media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+        return response
+
+    app = web.Application(middlewares=[authentication], client_max_size=128 * 1024)
+
+    async def page(request):
+        filename = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}[request.path]
+        return web.FileResponse(assets / filename)
+
+    async def catalog(request):
+        return web.json_response({"version": __version__, "models": catalog_rows(queue.root / "models"),
+                                  "product_wheel_available": bool(queue.product_wheel),
+                                  "work_directory": str(queue.root)})
+
+    async def plan(request):
+        return web.json_response(make_plan(await request.json(), queue.root / "models"))
+
+    async def jobs(request):
+        if request.method == "GET":
+            return web.json_response({"jobs": list(queue.jobs.values())})
+        body = await request.json()
+        if not isinstance(body, dict) or set(body) != {"selection", "network"}:
+            raise ValueError("expected selection and network settings")
+        return web.json_response(queue.submit(body["selection"], network_settings(body["network"])), status=202)
+
+    async def cancel(request):
+        return web.json_response(await queue.cancel(request.match_info["id"]))
+
+    async def export(request):
+        identifier = request.match_info["id"]
+        job = queue.jobs.get(identifier)
+        if not job or job["status"] != "ready":
+            raise ValueError("package is not ready")
+        path = queue.root / "exports" / (identifier + ".zip")
+        if not path.is_file():
+            raise ValueError("export was removed locally")
+        return web.FileResponse(path, headers={"Content-Disposition":
+            f'attachment; filename="OpenLocalASR-offline-{identifier}.zip"'})
+
+    async def quit_downloader(request):
+        queue.closed = True
+        # Give the response a chance to reach the browser before stopping the listener.
+        asyncio.get_running_loop().call_later(.2, shutdown.set)
+        return web.json_response({"status": "closing"})
+
+    async def cleanup(app):
+        await queue.close()
+
+    for path in ("/", "/app.js", "/style.css"):
+        app.router.add_get(path, page)
+    app.router.add_get("/api/catalog", catalog)
+    app.router.add_post("/api/plan", plan)
+    app.router.add_get("/api/jobs", jobs)
+    app.router.add_post("/api/jobs", jobs)
+    app.router.add_post("/api/jobs/{id}/cancel", cancel)
+    app.router.add_get("/api/jobs/{id}/export", export)
+    app.router.add_post("/api/quit", quit_downloader)
+    app.on_cleanup.append(cleanup)
+    return app
+
+
+def add_arguments(parser):
+    parser.add_argument("--host", default="127.0.0.1", help="interface IP/hostname to bind")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--work-dir", type=Path, default=Path.cwd() / "runtime/downloader")
+    parser.add_argument("--product-wheel", type=Path, help="matching release product wheel")
+    parser.add_argument("--open-browser", action="store_true")
+
+
+async def serve(args):
+    if not 0 <= args.port <= 65535:
+        raise ValueError("port must be in 0..65535")
+    wheel = args.product_wheel
+    if not wheel:
+        root = Path(os.getenv("OPENLOCALASR_WHEELHOUSE", Path(sys.base_prefix).parent / "wheels"))
+        candidates = list(root.glob(f"openlocalasr-{__version__}-*.whl"))
+        wheel = candidates[0] if len(candidates) == 1 else None
+    if wheel and not wheel.is_file():
+        raise ValueError("product wheel does not exist")
+    key, shutdown = secrets.token_urlsafe(32), asyncio.Event()
+    queue = DownloadQueue(args.work_dir, wheel)
+    runner = web.AppRunner(create_downloader_app(queue, key, shutdown), access_log=None)
+    await runner.setup()
+    try:
+        site = web.TCPSite(runner, args.host, args.port)
+        await site.start()
+        port = runner.addresses[0][1]
+        host = args.host
+        if host in {"0.0.0.0", "::"}:
+            host = "127.0.0.1" if host == "0.0.0.0" else "::1"
+        try:
+            if ipaddress.ip_address(host).version == 6:
+                host = f"[{host}]"
+        except ValueError:
+            pass
+        url = f"http://{host}:{port}/?key={key}"
+        print(f"OpenLocalASR downloader · {args.host}:{port}\n{url}\n"
+              "Use Quit downloader in the page or Ctrl+C to stop.", flush=True)
+        if args.open_browser:
+            webbrowser.open(url)
+        if os.name != "nt":
+            asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, shutdown.set)
+        await shutdown.wait()
+    finally:
+        if os.name != "nt":
+            asyncio.get_running_loop().remove_signal_handler(signal.SIGTERM)
+        await runner.cleanup()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="OpenLocalASR downloader WebUI")
+    add_arguments(parser)
+    args = parser.parse_args(argv)
+    try:
+        with work_lock(args.work_dir):
+            asyncio.run(serve(args))
+    except KeyboardInterrupt:
+        pass
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"Downloader could not start: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

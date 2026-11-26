@@ -20,6 +20,22 @@ setup creates protocol environment under .cache/functional/. Prepare real depend
 
 ## Required coverage
 
+Downloader: `core/downloader-workflow` covers cart grouping, shared-wheel v2 import/reuse,
+authentication on all resources, cross-origin rejection, cache ownership and child cancellation.
+`ui/downloader-browser` exercises Chromium cart/plan, language retention, desktop/mobile layout,
+completion Web Audio oscillator, real fixture export/import, reload and explicit server exit.
+The audio check verifies browser scheduling, not a physical speaker. Native acceptance must
+exercise the packaged WebUI using private Python. Fixture models/wheels are not real inference.
+
+Offline bundles: `core` includes `offline-bundles`, covering manifest/checksum failures, unsafe
+paths/links, platform mismatch, repeated import, model conflicts, rollback, authenticated HTTP
+upload/refresh/commands and actual venv/pip installation with tiny test-only wheels. These wheels
+are fixtures, not real engines. The browser suite covers upload/reuse/error, offline installation,
+command display/shell choice and bilingual custom-environment selection. Native ZIP acceptance
+must additionally exercise the packaged downloader and imports with networking disabled. Real
+dependency downloads through mirrors/proxies, genuine model inference, CUDA and Windows need
+their own target acceptance; fixture checks do not substitute for those.
+
 Browser-auth checks cover first-run challenges and password confirmation, salted hash persistence,
 origin rejection, attempt limits, login/logout, expiry, password changes invalidating sessions, and
 restart requiring login. Recognition keys and management sessions cannot substitute for each other.

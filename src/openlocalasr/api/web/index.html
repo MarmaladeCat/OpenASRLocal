@@ -29,6 +29,7 @@
     <nav id="admin-nav" role="tablist" aria-label="Settings / 设置" aria-orientation="vertical">
       <button id="tab-overview" role="tab" data-page="overview" aria-controls="page-overview" aria-selected="true"><span aria-hidden="true">◇</span><span data-i="overview">Service status</span></button>
       <button id="tab-models" role="tab" data-page="models" aria-controls="page-models" aria-selected="false" tabindex="-1"><span aria-hidden="true">▦</span><span data-i="models">Model selection</span></button>
+      <button id="tab-offline" role="tab" data-page="offline" aria-controls="page-offline" aria-selected="false" tabindex="-1"><span aria-hidden="true">⇩</span><span data-i="offlinePackages">Offline packages</span></button>
       <button id="tab-deployments" role="tab" data-page="deployments" aria-controls="page-deployments" aria-selected="false" tabindex="-1"><span aria-hidden="true">⚙</span><span data-i="deployments">Model settings</span></button>
       <button id="tab-access" role="tab" data-page="access" aria-controls="page-access" aria-selected="false" tabindex="-1"><span aria-hidden="true">⌁</span><span data-i="access">Access & keys</span></button>
       <button id="tab-benchmarks" role="tab" data-page="benchmarks" aria-controls="page-benchmarks" aria-selected="false" tabindex="-1"><span aria-hidden="true">▥</span><span data-i="benchmarks">Evaluation results</span></button>
@@ -49,7 +50,19 @@
       <section id="page-models" role="tabpanel" aria-labelledby="tab-models" hidden>
         <div class="page-heading"><h2 data-i="models">Model selection</h2><p data-i="modelHelp">Select a model to configure it. Its engine, environment and supported settings follow the model. Downloaded weights alone do not mean it is ready to serve.</p></div>
         <label class="search"><span data-i="searchModels">Find a model</span><input id="modelSearch" type="search" autocomplete="off"></label>
+        <div class="info-card"><p data-i="modelDirectoryHelp">Place complete model files under this server directory / model ID, then refresh. Directory discovery does not verify recognition quality.</p><code id="modelsDirectory"></code><div class="actions"><button id="refreshModels" data-i="refreshModels">Refresh local models</button></div></div>
+        <details id="downloadInstructions" class="info-card" hidden><summary data-i="downloadCommands">Download commands</summary><p id="commandModel"></p><p data-i="commandsHelp">Run all commands for one tool on the machine holding the model directory. The product downloader verifies upstream hashes. Git clone alone may leave LFS pointers. Review the destination when downloading on another machine.</p><label><span data-i="commandShell">Command shell</span><select id="commandShell"><option value="posix">POSIX sh</option><option value="powershell">PowerShell</option><option value="cmd">Windows cmd</option></select></label><div id="commandList"></div></details>
         <div id="modelList" class="grid"></div>
+      </section>
+      <section id="page-offline" role="tabpanel" aria-labelledby="tab-offline" hidden>
+        <div class="page-heading"><h2 data-i="offlinePackages">Offline packages</h2><p data-i="offlineHelp">Prepare models and dependencies with openlocalasr-downloader on an online machine. Import its ZIP here. Identical content is reused; conflicting models are rejected and custom environments remain isolated. Import only packages from trusted sources: dependency wheels contain executable code.</p></div>
+        <form id="importForm" class="editor-card">
+          <label><span data-i="importFile">Downloader package (.zip, up to 32 GiB)</span><input id="importFile" type="file" accept=".zip,application/zip" required></label>
+          <div class="actions"><button class="primary" data-i="importPackage">Import package</button></div>
+          <progress id="uploadProgress" max="100" value="0" hidden aria-label="Upload"></progress><p id="uploadStatus" role="status"></p>
+        </form>
+        <h3 data-i="importJobs">Import results</h3><div id="importJobs" class="grid"></div>
+        <h3 data-i="importedEnvironments">Imported dependency environments</h3><p data-i="importedHelp">Install an imported wheel set using this service's private Python, entirely offline. After checking, select its named environment in model settings. Different dependency fingerprints never overwrite one another.</p><div id="importedEnvironments" class="grid"></div>
       </section>
       <section id="page-deployments" role="tabpanel" aria-labelledby="tab-deployments" hidden>
         <div class="page-heading"><h2 data-i="deployments">Model settings</h2><p data-i="persist">Profiles are saved on the server and restored at startup. Updating a deployment drains its current sessions first.</p></div>
@@ -62,6 +75,7 @@
             <label><span data-i="precision">Model precision</span><select id="precision"></select></label>
             <div class="info-card wide">
               <h3 data-i="runtime">Paired inference environment</h3><p id="runtimeSummary"></p><p data-i="runtimeHelp">The model determines its engine; replica devices determine CPU/CUDA. A matching managed environment is used when installed, otherwise the packaged or locally configured interpreter is used. Loading errors remain visible.</p>
+              <label><span data-i="runtimeSelection">Select compatible environment</span><select id="runtimeSelection"></select></label>
               <div class="actions"><button id="runtimeInstall" type="button" data-i="install">Install paired environment</button><button id="runtimeCheck" type="button" data-i="check">Check environment</button></div>
               <label class="check"><input id="runtimeOffline" type="checkbox"><span data-i="runtimeOffline">Install only from this release's offline wheels</span></label>
               <div id="jobs"></div>

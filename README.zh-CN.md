@@ -8,6 +8,7 @@
 
 - **共享服务**：[CPU/CUDA、多模型副本、自动下载与会话热词](docs/shared-service.zh-CN.md)。
 - **网页管理**：[无桌面管理与自包含运行环境包](docs/administration.zh-CN.md)。
+- **离线使用**：[Windows/Linux 带 key 下载器 WebUI、模型购物车与防冲突依赖包](docs/offline-packages.zh-CN.md)。
 - **无人值守**：[Windows 服务、Linux systemd 与 Docker](docs/service-hosting.zh-CN.md)。
 
 - **部署和使用**：[Windows / Linux 手册](docs/user-guide.zh-CN.md)，包含真实健康查询截图。

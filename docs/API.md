@@ -60,6 +60,51 @@ identifies the frozen corpus. Missing numeric measurements are null. These are r
 results, separate from live deployment speed probes;
 see [evaluation interpretation](administration.md#evaluation-results).
 
+## Offline model and environment management
+
+All routes below require a management session; recognition keys receive 403.
+
+- `GET /v1/models` and `POST /v1/models/refresh` return fresh local model availability and
+  `models_directory` (server path); refreshing does not download or activate models.
+- `GET /v1/models/{name}/download-commands` returns `model`, `directory`, `repository`, `revision`,
+  `note` and `commands`, each with `tool`, `posix`, `powershell` and `cmd` strings.
+- `POST /v1/offline/packages` streams a raw `application/zip` body, up to 32 GiB, and returns
+  202 `{id,status:"verifying",error:"",bytes}`. It accepts one upload/import at a time.
+- `GET /v1/offline/packages` returns `environments`, `jobs` and `max_upload_bytes`. Import jobs
+  settle to `ready` with `result.models` (`id`, `status: imported|reused`) and optional
+  `result.environments` (all imported sets). `result.environment` is retained when there is exactly
+  one set, otherwise null. Failures settle to `error` with an explanation. Completed jobs are memory-only (latest 20).
+- `POST /v1/offline/environments/{name}/install` starts installation of an imported dependency set
+  and returns 202. Track installation through existing `GET /v1/runtimes`; ready environments include
+  their `fingerprint`, `target`, recipe requirements/constraints and module check. Repeating an
+  already-installed identical environment returns its ready record.
+
+Installation creates a fresh venv with no-index/no-deps wheel installation and `pip check`;
+it does not select or deploy a model. Set the deployment's existing `runtime` field to the imported
+environment name to use it. Import target/version/inventory errors surface in the background job;
+invalid upload requests return 400 and busy admission returns 409. Existing 4 MiB JSON/recognition
+limits are unchanged. See the [bundle format and conflict rules](offline-packages.md).
+
+## Standalone downloader
+
+The downloader is a separate listener, default `127.0.0.1:10096`. Every resource requires its
+startup key via the keyed entry URL/browser cookie or `Authorization: Bearer <startup-key>`;
+LocalASR management and recognition keys cannot authorize it. POST bodies use JSON and same-origin checks.
+
+- `GET /api/catalog`: catalog, wheel availability, work directory.
+- `POST /api/plan`: `{models:[...],device:"cpu"|"cuda",include_environments:true,recipes:{...}}`;
+  returns model assets/parameters, deduplicated recipes and the host target.
+- `POST /api/jobs`: `{selection:<plan-input>,network:{hf_endpoint,index_url,torch_index,proxy}}`;
+  returns 202 with a queued job. At most eight queued/running jobs, processed sequentially.
+- `GET /api/jobs`: progress and retained results. Status is `queued`, `running`, `ready`, `error`
+  or `cancelled`; phases and received/total bytes are available where known.
+- `POST /api/jobs/{id}/cancel`: cancels the owned worker tree.
+- `GET /api/jobs/{id}/export`: authenticated completed ZIP.
+- `POST /api/quit`: stops the listener and unfinished jobs.
+
+These private downloader routes do not change the recognition protocol v1. See
+[downloader use and file schemas](offline-packages.md).
+
 ## Active-service discovery
 
 Authenticated `GET /v1/service` returns `service: "OpenLocalASR"`, `protocolVersion: 1`,

@@ -56,6 +56,7 @@ class Environments:
         self.wheelhouse = wheelhouse
         self.jobs = {}
         self.tasks = {}
+        self.preparing_bundle = False
 
     def describe(self):
         entries = {}
@@ -92,7 +93,7 @@ class Environments:
         name = engine + "-" + device
         if name in self.tasks and not self.tasks[name].done():
             return self.jobs[name]
-        if any(not task.done() for task in self.tasks.values()):
+        if self.preparing_bundle or any(not task.done() for task in self.tasks.values()):
             raise RuntimeError("another runtime installation is running")
         directory = self.root / name
         if directory.exists():
@@ -106,11 +107,40 @@ class Environments:
         self.tasks[name] = asyncio.create_task(self._install(job, commands, directory))
         return job
 
+    async def start_bundle(self, store, name):
+        if self.preparing_bundle or any(not task.done() for task in self.tasks.values()):
+            raise RuntimeError("another runtime installation is running")
+        self.preparing_bundle = True
+        try:
+            entry, wheelhouse = await asyncio.to_thread(store.verified_environment, name)
+            directory = self.root / entry["name"]
+            if directory.exists() or directory.is_symlink():
+                record = next((r for r in self.describe()["runtimes"] if r["name"] == name), None)
+                if record and record.get("fingerprint") == entry["fingerprint"] and record.get("status") == "ready":
+                    return record
+                raise ValueError("runtime conflict; existing environment retained")
+            # Install all resolved wheels without dependency resolution or index access.
+            commands = [
+                [sys.executable, "-m", "venv", str(directory)],
+                [str(interpreter(directory)), "-m", "pip", "--isolated", "install", "--no-index",
+                 "--no-deps", *map(str, sorted(wheelhouse.glob("*.whl")))],
+                [str(interpreter(directory)), "-m", "pip", "--isolated", "check"],
+            ]
+            job = {**entry, "status": "installing", "step": 0, "steps": len(commands),
+                   "log": "", "error": ""}
+            self.jobs[name] = job
+            self.tasks[name] = asyncio.create_task(self._install(job, commands, directory))
+            return job
+        finally:
+            self.preparing_bundle = False
+
     async def _run(self, command, job):
+        environment = {key: value for key, value in os.environ.items()
+                       if key not in {"PYTHONPATH", "PYTHONHOME"}}
         spawning = asyncio.create_task(asyncio.create_subprocess_exec(
             *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
             start_new_session=os.name != "nt",
-            env={**os.environ, "PIP_NO_INPUT": "1", "PYTHONUNBUFFERED": "1"}))
+            env={**environment, "PIP_NO_INPUT": "1", "PYTHONUNBUFFERED": "1"}))
         child = None
         try:
             child = await asyncio.shield(spawning)
@@ -151,6 +181,8 @@ class Environments:
                 await self._run(command, job)
             result = await self.probe(interpreter(directory), job["engine"], job["device"])
             record = {key: job[key] for key in ("name", "engine", "device")}
+            if "fingerprint" in job:
+                record.update({key: job[key] for key in ("fingerprint", "target", "requirements", "constraints")})
             record.update(status="ready", check=result)
             (directory / "runtime.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
             job["status"] = "ready"

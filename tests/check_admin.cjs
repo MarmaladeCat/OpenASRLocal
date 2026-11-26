@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
-const {spawn} = require('node:child_process');
+const {spawn,spawnSync} = require('node:child_process');
 const root=path.resolve(__dirname,'..');
 process.env.PLAYWRIGHT_BROWSERS_PATH=path.join(root,'.cache/test-lab/browsers');
 const {chromium}=require(path.join(root,'.cache/test-lab/ui/node_modules/playwright'));
@@ -41,6 +41,45 @@ async function main(){
     let adminToken=(await (await loginResponse).json()).token;
     await page.locator('#workspace').waitFor({state:'visible'});
     assert.equal(await page.locator('#status').textContent(),'Unconfigured');
+    // Only the locally owned service receives fixtures; external native acceptance retains its own data.
+    if(child){
+      const packagePath=path.join(data,'offline-fixture.zip');
+      const prepared=spawnSync(process.argv[2],['-c',
+        'import shutil,sys; from test_offline_bundles import BundleTests; f=BundleTests(); f.setUp(); p,_=f.bundle(environment=True); shutil.copyfile(p,sys.argv[1]); f.doCleanups()',
+        packagePath],{cwd:root,env:{...process.env,PYTHONPATH:[path.join(root,'src'),path.join(root,'tests')].join(path.delimiter)},encoding:'utf8'});
+      assert.equal(prepared.status,0,prepared.stderr);
+      await page.locator('#tab-offline').click();
+      await page.locator('#importFile').setInputFiles(packagePath);
+      await page.locator('#importForm button').click();
+      await page.locator('#importedEnvironments .card').waitFor();
+      assert.match(await page.locator('#importJobs').textContent(),/whisper_small/);
+      await page.locator('#importedEnvironments button').click();
+      await page.locator('#importedEnvironments .badge[data-state="ready"]').waitFor({timeout:60000});
+      const importedName=await page.locator('#importedEnvironments h3').textContent();
+      await page.locator('#tab-models').click();
+      await page.locator('#modelSearch').fill('whisper_small');
+      await page.locator('#refreshModels').click();
+      await page.locator('#modelList .badge[data-state="ready"]').waitFor();
+      await page.locator('#modelList button').filter({hasText:'Download commands'}).click();
+      await page.locator('#downloadInstructions').waitFor({state:'visible'});
+      assert.match(await page.locator('#commandList').textContent(),/hf download/);
+      await page.locator('#commandShell').selectOption('powershell');
+      assert.match(await page.locator('#commandList').textContent(),/\$env:HF_ENDPOINT/);
+      await page.locator('#modelList button.primary').click();
+      await page.locator('#runtimeSelection').selectOption(importedName);
+      await page.locator('#locale').selectOption('zh');
+      assert.equal(await page.locator('#runtimeSelection').inputValue(),importedName);
+      await page.locator('#locale').selectOption('en');
+      await page.locator('#tab-offline').click();
+      await page.locator('#importFile').setInputFiles(packagePath);
+      await page.locator('#importForm button').click();
+      await page.waitForFunction(()=>document.querySelector('#importJobs').textContent.includes('Reused'));
+      const damaged=path.join(data,'damaged.zip');fs.writeFileSync(damaged,'invalid');
+      await page.locator('#importFile').setInputFiles(damaged);
+      await page.locator('#importForm button').click();
+      await page.waitForFunction(()=>document.querySelector('#importJobs').textContent.includes('damaged'));
+      await page.screenshot({path:path.join(data,'offline-packages.png'),fullPage:true});
+    }
     await page.locator('#tab-models').click();
     await page.locator('#modelSearch').fill('qwen3_asr_06b');
     assert.equal(await page.locator('#modelList .card').count(),1);
@@ -120,7 +159,7 @@ async function main(){
     assert.equal(await page.locator('#keyValue').textContent(),'');
     await page.screenshot({path:path.join(data,'access.png'),fullPage:true});
     await page.setViewportSize({width:360,height:780});
-    for(const tab of ['overview','models','deployments','access','benchmarks','appearance']){
+    for(const tab of ['overview','models','offline','deployments','access','benchmarks','appearance']){
       await page.locator('#tab-'+tab).click();
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),tab+' page overflow');
     }

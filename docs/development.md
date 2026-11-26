@@ -16,6 +16,25 @@ Set a product-owned OPENLOCALASR_MODELS_DIR and initialize the management passwo
 
 ## Implementation and checks
 
+Standalone downloader builds use `python scripts/build.py --deployment downloader-linux --arch amd64`
+in the pinned Linux container, or `--deployment downloader-windows --arch amd64` in the isolated
+Windows Python 3.12.10 environment. Both force private Python and the control-only wheel set;
+inference dependencies are selected later in the cart. They remain OpenLocalASR 0.14.0 artifacts.
+
+`api/downloader.py` owns the keyed standalone server and cancellable child queue;
+`application/download_plan.py` derives recipes from the catalog, and
+`entrypoints/download_worker.py` prepares models, shared wheels and schema-v2 collections.
+The downloader's `api/downloader_web/` assets ship as package data. The importer accepts v1/v2
+file schemas; HTTP/WS remain v1. Keep both launchers and packaged assets covered by native checks.
+
+Offline transfer is implemented in `storage/offline_bundle.py` (schema, hashes, staging/conflicts),
+`application/offline_imports.py` (bounded upload/background work), `application/environments.py`
+(fresh offline venv installation), and `entrypoints/offline_cli.py` (online preparation).
+Keep these separate from model activation and the worker protocol. No archive-provided scripts,
+venv copies or global pip installs are allowed. Network configuration belongs to the downloader
+process, never a manifest or persisted credential. See [offline package design/use](offline-packages.md).
+Change the schema explicitly if interoperability changes; keep product version 0.14.0.
+
 Install optional product-owned engine environments through `scripts/install-engine.py`; see [shared service](shared-service.md). The control API does not import model frameworks. Worker settings and authentication use stdin; device binding precedes framework imports. File/realtime inference semantics are independent of HTTP/WS transport.
 
 Model-specific execution choices live in `domain/model_settings.py`; the browser consumes their public

@@ -8,6 +8,27 @@
   "prepareUI": [["node", "tests/setup_browser.cjs"]],
   "cases": [
     {
+      "id": "downloader-browser",
+      "suite": "ui",
+      "title": "Downloader shopping cart, progress, sound and shutdown",
+      "expected": "Real Chromium checks keyed entry, bilingual cart, grouping, mobile layout, completion oscillator, fixture export/import and process exit; not physical speaker or real inference acceptance.",
+      "command": ["node", "tests/check_downloader.cjs", "{python}"]
+    },
+    {
+      "id": "downloader-workflow",
+      "suite": "core",
+      "title": "Keyed downloader, shopping cart and shared-wheel collections",
+      "expected": "Authentication on all resources, environment deduplication, v2 import compatibility, owned child cancellation and restart-safe export; cached fixture weights, not real inference.",
+      "command": ["{python}", "-m", "unittest", "-v", "test_downloader"]
+    },
+    {
+      "id": "offline-bundles",
+      "suite": "core",
+      "title": "Offline package transfer, conflicts and isolated installation",
+      "expected": "Hashed ZIP import, local refresh, authenticated upload, rollback, target checks and actual venv/pip installation using tiny test-only wheels; not real model inference.",
+      "command": ["{python}", "-m", "unittest", "-v", "test_offline_bundles"]
+    },
+    {
       "id": "windows-service",
       "suite": "windows-native",
       "title": "Windows SCM service lifecycle",

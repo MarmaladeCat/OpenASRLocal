@@ -6,6 +6,17 @@ Independent shared ASR service **0.14.0**, public protocol v1. Product versions 
 
 ## Capabilities
 
+- Windows/Linux standalone downloader WebUI with a keyed startup URL, configurable bind address/port,
+  model cart, automatic compatible-environment grouping, shared-wheel collections, progress,
+  browser completion beep and explicit shutdown. LocalASR imports multi-environment schema-v2
+  collections while retaining schema-v1 compatibility; public HTTP/WS remain v1.
+
+- Local model-directory refresh and copyable download commands; a separate configurable downloader
+  prepares model/dependency ZIPs with PyPI/Tsinghua, Hugging Face endpoint and proxy options.
+  Settings import validates manifests, targets and SHA-256, reuses identical content and rejects
+  model conflicts. Custom wheel environments install offline into fingerprint-isolated venvs and
+  can be selected per model. See [offline packages](offline-packages.md).
+
 - First-run browser management-password setup, 30-minute memory-only sessions, logout and password
   changes. Configuration is credential-free; a private SQLite database stores salted password hashes
   and recognition-key digests. Legacy digest files migrate automatically.

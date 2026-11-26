@@ -21,7 +21,7 @@ button { cursor: pointer; }
 button:hover:not(:disabled) { background: var(--subtle); }
 button:disabled { opacity: .55; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
-button.primary:hover { filter: brightness(1.08); }
+button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
 button.danger { color: var(--error); }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
 .shell { height: 100dvh; max-width: 1180px; margin: auto; display: flex; flex-direction: column; background: var(--bg); border-inline: 1px solid var(--line); }

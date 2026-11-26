@@ -6,6 +6,13 @@
 
 ## 源码环境
 
+离线传输由 `storage/offline_bundle.py`（协议、哈希、暂存/冲突）、
+`application/offline_imports.py`（有界上传/后台任务）、`application/environments.py`
+（全新离线 venv 安装）和 `entrypoints/offline_cli.py`（联网准备）负责。
+与模型启用及 worker 协议分开；不执行包内安装脚本、不复制 venv、不全局安装依赖。
+网络配置属于下载器进程，不写入清单或持久凭据。设计及使用见
+[离线导入包](offline-packages.zh-CN.md)。互操作变化需明确修改协议版本，产品版本保持 0.14.0。
+
 ```bash
 OPENLOCALASR_PYTHON=python3.12 bash scripts/setup.sh
 bash scripts/download-model.sh funasr_sensevoice_small
@@ -15,6 +22,16 @@ bash scripts/run.sh --model funasr_sensevoice_small
 用 `OPENLOCALASR_MODELS_DIR` 指定本产品模型目录，启动后在 `/admin` 初始化管理密码，配置不放 Key。Windows 使用 Python 3.12 创建自己的 venv，按 pyproject.toml 安装项目和选定引擎依赖；普通用户优先使用 [离线依赖包](user-guide.zh-CN.md)。真实权重、Key 和录音均不写入 Git。
 
 ## 实现和验证
+
+独立下载器构建使用 `python scripts/build.py --deployment downloader-linux --arch amd64`
+（固定 Linux 容器），或 `--deployment downloader-windows --arch amd64`（隔离 Windows
+Python 3.12.10）。两者强制内置 Python 和控制层 wheel，推理依赖之后在购物车中选择，
+仍属于 OpenLocalASR 0.14.0 制品。
+
+`api/downloader.py` 负责带 key 的独立服务及可取消子进程队列，
+`application/download_plan.py` 按目录推导配方，`entrypoints/download_worker.py` 准备模型、
+共享 wheel 和 schema-v2 集合。`api/downloader_web/` 静态资源随 wheel 发布。
+导入器兼容 v1/v2 文件格式，HTTP/WS 仍为 v1；两个启动器和打包资源均需原生验证。
 
 可选引擎通过 `scripts/install-engine.py` 安装到产品自己的独立环境，参见 [共享服务](shared-service.zh-CN.md)。控制 API 不导入推理框架，工作进程配置及认证通过 stdin 传递，导入框架前完成设备绑定。文件/实时推理语义独立于 HTTP/WS 传输。
 

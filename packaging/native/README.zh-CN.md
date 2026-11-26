@@ -5,6 +5,22 @@
 `deployment.json` 记录系统、架构、引擎、CPU/CUDA、是否内置 Python 和 wheels 哈希。
 核对发行 `SHA256SUMS`，模型权重单独准备。
 
+独立 WebUI 用 `sh downloader.sh`（Linux）或 `downloader.cmd`（Windows）启动，
+终端生成带随机 key 的链接；默认 `127.0.0.1:10096`，可用 `--host` / `--port` 修改。
+将模型加入清单、计算环境、提交后保存导入 ZIP；共享环境/wheel 去重，显示进度并在完成时响一声。
+点击**退出下载器**或 Ctrl+C 停止；单独关闭标签页仍继续下载。
+`--work-dir` 指定可写缓存/导出目录，`web --help` 查看选项。
+标记 downloader 的包内置 Python，自动查找产品 wheel。
+
+设置支持刷新手动放入的模型目录及导入下载器 ZIP。在同平台联网机器运行
+`sh downloader.sh --help`（Linux）或 `downloader.cmd --help`（Windows）。
+`bundle --recipe recipe.json --product-wheel wheels/openlocalasr-0.14.0-py3-none-any.whl
+--models-dir models --work-dir work --output offline.zip` 制作依赖包；
+加 `--model <目录ID>` 包含模型，`--tsinghua` 使用清华 PyPI 镜像，`--proxy <HTTP(S)地址>` 设置代理。
+配方包含 `engine`、`device`，可选 `requirements` 和 `constraints`。
+在“离线导入包”导入、安装隔离环境后，在模型设置选择对应环境；
+详见文档归档中的 `offline-packages.zh-CN.md` / `offline-packages.md`。
+
 内置 Python 的 Linux 包直接执行 `sh run.sh`，Windows 执行 `run.cmd`。
 仅 wheels 的包先准备 Python 3.12 并运行 `python install.py`，校验后创建 `.venv/`。
 自定义安装目录需直接使用对应解释器。Linux 基线为 glibc 2.36（Debian 12），Windows 需要匹配的

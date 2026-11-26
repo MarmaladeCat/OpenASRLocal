@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -92,6 +93,100 @@ async def inside(args):
                 assert response.status == 401
             await request("/v1/deployments/saved", "DELETE")
             report["checks"] += ["relocated-readonly-bundle", "assets", "browser-setup-login", "config-restart", "key-lifecycle-restart", "reference-results", "graceful-stop"]
+            subprocess.run(["sh", "/bundle/downloader.sh", "--help"], env=environment, check=True,
+                           stdout=log, stderr=log)
+            report["checks"].append("packaged-downloader-private-python")
+            downloader = await asyncio.create_subprocess_exec(
+                "sh", "/bundle/downloader.sh", "--port", "0", "--work-dir", "/state/web-downloader",
+                env=environment, stdout=asyncio.subprocess.PIPE, stderr=log)
+            try:
+                await asyncio.wait_for(downloader.stdout.readline(), 10)
+                keyed_url = (await asyncio.wait_for(downloader.stdout.readline(), 10)).decode().strip()
+                from urllib.parse import parse_qs, urlsplit
+                parsed = urlsplit(keyed_url)
+                download_base = f"{parsed.scheme}://{parsed.netloc}"
+                download_headers = {"Authorization": "Bearer " + parse_qs(parsed.query)["key"][0]}
+                for route in ("/", "/app.js", "/style.css", "/api/catalog", "/api/jobs"):
+                    async with client.get(download_base + route) as response:
+                        assert response.status == 401
+                    async with client.get(download_base + route, headers=download_headers) as response:
+                        assert response.status == 200
+                        if route == "/api/catalog":
+                            assert (await response.json())["product_wheel_available"]
+                async with client.post(download_base + "/api/plan", headers=download_headers,
+                                       json={"models": ["whisper_small", "whisper_large_v3"]}) as response:
+                    plan = await response.json()
+                    assert response.status == 200 and len(plan["environments"]) == 1, plan
+                async with client.post(download_base + "/api/quit", headers=download_headers,
+                                       json={}) as response:
+                    assert response.status == 200
+                assert await asyncio.wait_for(downloader.wait(), 10) == 0
+                report["checks"].append("packaged-keyed-webui-assets-cart-shutdown")
+            finally:
+                if downloader.returncode is None:
+                    downloader.terminate()
+                    await downloader.wait()
+            if not args.model:
+                # Real file transfer and pip/venv, with deliberately non-inference fixture weights/module.
+                from openlocalasr.domain.model_registry import load_catalog
+                from openlocalasr.storage.offline_bundle import create_collection, target_platform
+                source = Path("/state/offline-source/whisper_small")
+                source.mkdir(parents=True)
+                for name in ("config.json", "tokenizer.json", "model.bin"):
+                    (source / name).write_text("native transfer fixture, not a real model")
+                archive = Path("/state/model-fixture.zip")
+                subprocess.run(["sh", "/bundle/downloader.sh", "bundle", "--model", "whisper_small",
+                                "--models-dir", str(source.parent), "--local-only", "--work-dir",
+                                "/state/download-work", "--output", str(archive)],
+                               env=environment, check=True, stdout=log, stderr=log)
+
+                async def import_archive(path):
+                    with path.open("rb") as body:
+                        async with client.post(base + "/v1/offline/packages", data=body,
+                                               headers={"Content-Type": "application/zip"}) as response:
+                            job = await response.json()
+                            assert response.status == 202, job
+                    deadline = time.monotonic() + 60
+                    while True:
+                        state = await request("/v1/offline/packages")
+                        result = next(j for j in state["jobs"] if j["id"] == job["id"])
+                        if result["status"] != "verifying":
+                            assert result["status"] == "ready", result
+                            return result
+                        assert time.monotonic() < deadline, "import timed out"
+                        await asyncio.sleep(.1)
+
+                await import_archive(archive)
+                assert (await import_archive(archive))["result"]["models"][0]["status"] == "reused"
+                assert next(m for m in (await request("/v1/models/refresh", "POST"))["models"]
+                            if m["name"] == "whisper_small")["installed"]
+                payload = Path("/state/dependency-payload")
+                wheels = payload / "wheels"
+                shutil.copytree("/bundle/wheels", wheels)
+                # The bundled product wheel and control dependencies are genuine; this engine module is a fixture.
+                with zipfile.ZipFile(wheels / "faster_whisper-1.2.1-py3-none-any.whl", "w") as wheel:
+                    info = "faster_whisper-1.2.1.dist-info"
+                    wheel.writestr("faster_whisper/__init__.py", "# native fixture only\n")
+                    wheel.writestr(info + "/METADATA", "Metadata-Version: 2.1\nName: faster-whisper\nVersion: 1.2.1\n")
+                    wheel.writestr(info + "/WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+                    wheel.writestr(info + "/RECORD", "")
+                dependency_archive = Path("/state/dependency-fixture.zip")
+                create_collection(payload, dependency_archive, [], load_catalog("/models"), [{
+                    "recipe": {"engine": "whisper", "device": "cpu", "requirements": [], "constraints": []},
+                    "target": target_platform(), "wheels": ["wheels/" + p.name for p in wheels.glob("*.whl")]}])
+                installed = await import_archive(dependency_archive)
+                runtime = installed["result"]["environment"]["name"]
+                await request(f"/v1/offline/environments/{runtime}/install", "POST")
+                deadline = time.monotonic() + 300
+                while True:
+                    state = await request("/v1/runtimes")
+                    job = next(j for j in state["jobs"] if j["name"] == runtime)
+                    if job["status"] != "installing":
+                        assert job["status"] == "ready", job
+                        break
+                    assert time.monotonic() < deadline, "offline fixture install timed out"
+                    await asyncio.sleep(.2)
+                report["checks"] += ["offline-model-export-import-reuse", "offline-fingerprint-venv-fixture"]
             if args.runtime_install:
                 await request("/v1/runtimes", "POST", {"engine": "qwen", "device": "cpu", "offline": True})
                 deadline = time.monotonic() + 300

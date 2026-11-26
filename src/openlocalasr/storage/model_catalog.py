@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlencode, urlparse
-from urllib.request import ProxyHandler, build_opener, urlopen
+from urllib.request import urlopen
 
 from ..domain.deployments import capabilities
 from ..domain.model_registry import ASSETS, CHECKPOINTS, NATIVE_STREAMS, load_catalog
@@ -38,6 +38,14 @@ def local_capabilities(spec, directory):
 
 def valid_weights(directory, runtime):
     root = Path(directory)
+    if not root.is_dir():
+        return False
+    # Manual git downloads may contain LFS pointer text rather than actual weights.
+    for file in root.iterdir():
+        if file.is_file() and file.suffix in {".pt", ".bin", ".onnx", ".safetensors", ".zip"}:
+            size = file.stat().st_size
+            if not size or (size < 1024 and file.read_bytes().startswith(b"version https://git-lfs.github.com/spec/")):
+                return False
     if runtime == "faster-whisper":
         return all((root / name).is_file() for name in ("config.json", "model.bin", "tokenizer.json"))
     if runtime == "sherpa-onnx":
@@ -52,7 +60,10 @@ def valid_weights(directory, runtime):
         if index.is_file():
             try:
                 shards = json.loads(index.read_text())["weight_map"].values()
-                return bool(shards) and all((root / s).is_file() for s in shards)
+                return bool(shards) and all(
+                    isinstance(s, str) and not PurePosixPath(s).is_absolute()
+                    and ".." not in PurePosixPath(s).parts and "\\" not in s and ":" not in s
+                    and (root / s).is_file() for s in shards)
             except (ValueError, KeyError, TypeError):
                 return False
         return (root / "model.safetensors").is_file()
@@ -161,9 +172,14 @@ def safe_extract(archive, destination):
 
 
 class ModelDownloads:
-    def __init__(self, models_dir, opener=urlopen):
+    def __init__(self, models_dir, opener=urlopen, hf_endpoint=None):
         self.root = Path(models_dir).resolve()
         self.opener = opener
+        self.hf_endpoint = (hf_endpoint or os.getenv("HF_ENDPOINT", "https://huggingface.co")).rstrip("/")
+        parsed = urlparse(self.hf_endpoint)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.query
+                or parsed.fragment or parsed.username or parsed.password):
+            raise ValueError("invalid Hugging Face endpoint")
         self.lock = threading.Lock()
         self.jobs = {}
         self.active = None
@@ -357,7 +373,7 @@ class ModelDownloads:
                 self.active = None
 
     def _install_locked(self, spec, temporary, destination):
-        """Pinned files, including all shards. Mirror transfers bypass system proxies."""
+        """Pinned files, including all shards, using the configured endpoint/proxy."""
         try:
             from huggingface_hub import try_to_load_from_cache
         except ImportError:
@@ -365,7 +381,6 @@ class ModelDownloads:
 
         lock = ASSETS[spec.name]
         files = lock["files"]
-        mirror = build_opener(ProxyHandler({}))
         received = 0
         self._update(spec.name, state="downloading", total=sum(size for size, _ in files.values()))
         for path, (size, oid) in files.items():
@@ -377,8 +392,8 @@ class ModelDownloads:
             else:
                 if os.getenv("HF_HUB_OFFLINE", "").lower() in {"1", "on", "true", "yes"}:
                     raise ValueError("离线缓存缺少文件：" + path)
-                url = f"https://hf-mirror.com/{spec.repository}/resolve/{spec.revision}/{path}"
-                source = mirror.open(url, timeout=90)
+                url = f"{self.hf_endpoint}/{spec.repository}/resolve/{spec.revision}/{path}"
+                source = self.opener(url, timeout=90)
             digest = hashlib.sha256() if len(oid) == 64 else hashlib.sha1(f"blob {size}\0".encode())
             with source, target.open("xb") as output:
                 for chunk in iter(lambda: source.read(1024 * 1024), b""):
@@ -398,27 +413,28 @@ class ModelDownloads:
 
     def _download_checkpoint(self, spec, temporary, destination):
         try:
-            from huggingface_hub import hf_hub_download
-            from huggingface_hub.errors import LocalEntryNotFoundError
-        except ImportError as exc:
-            raise ValueError("请在服务环境中安装 openlocalasr[funasr] 以下载此模型") from exc
+            from huggingface_hub import try_to_load_from_cache
+        except ImportError:
+            try_to_load_from_cache = None
         assets = CHECKPOINTS[spec.runtime]
         received = 0
         self._update(spec.name, state="downloading", total=assets.weight_bytes)
         for name in (*assets.files, "model.safetensors"):
-            options = dict(repo_id=spec.repository, revision=spec.revision, filename=name)
             target = temporary / name
-            try:
-                cached = hf_hub_download(**options, local_files_only=True)
-            except LocalEntryNotFoundError:
+            cached = try_to_load_from_cache(spec.repository, name, revision=spec.revision) if try_to_load_from_cache else None
+            if not isinstance(cached, str):
                 if os.getenv("HF_HUB_OFFLINE", "").lower() in {"1", "on", "true", "yes"}:
                     raise ValueError("离线缓存缺少文件：" + name) from None
-                url = f"https://hf-mirror.com/{spec.repository}/resolve/{spec.revision}/{name}"
+                url = f"{self.hf_endpoint}/{spec.repository}/resolve/{spec.revision}/{name}"
                 with (
-                    build_opener(ProxyHandler({})).open(url, timeout=90) as source,
+                    self.opener(url, timeout=90) as source,
                     target.open("xb") as output,
                 ):
-                    shutil.copyfileobj(source, output, 1024 * 1024)
+                    limit = assets.weight_bytes if name == "model.safetensors" else 16 * 1024**2
+                    while chunk := source.read(1024 * 1024):
+                        if output.tell() + len(chunk) > limit:
+                            raise ValueError("checkpoint file exceeds allowed size")
+                        output.write(chunk)
             else:
                 shutil.copyfile(cached, target)
             if name == "model.safetensors":
@@ -538,8 +554,8 @@ class ModelDownloads:
         """Resolve a pinned commit; verify LFS SHA256 or Git blob SHA1 for every file."""
         self._update(spec.name, state="resolving")
         repo = quote(spec.repository, safe="/")
-        direct = build_opener(ProxyHandler({})).open if self.opener is urlopen else self.opener
-        url = f"https://hf-mirror.com/api/models/{repo}/revision/{spec.revision}?blobs=true"
+        direct = self.opener
+        url = f"{self.hf_endpoint}/api/models/{repo}/revision/{spec.revision}?blobs=true"
         with direct(url, timeout=30) as response:
             raw = response.read(4 * 1024**2 + 1)
         if len(raw) > 4 * 1024**2:
@@ -584,7 +600,7 @@ class ModelDownloads:
             sha256 = hashlib.sha256()
             if len(expected) == 40:
                 digest.update(f"blob {size}\0".encode())
-            url = f"https://hf-mirror.com/{repo}/resolve/{spec.revision}/{quote(name, safe='/')}"
+            url = f"{self.hf_endpoint}/{repo}/resolve/{spec.revision}/{quote(name, safe='/')}"
             try:
                 from huggingface_hub import try_to_load_from_cache
                 cached = try_to_load_from_cache(spec.repository, name, revision=spec.revision)

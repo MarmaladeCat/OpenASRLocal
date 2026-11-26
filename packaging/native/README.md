@@ -5,6 +5,23 @@
 Check `deployment.json` for OS, architecture, engine extras, CPU/CUDA flavor, private-Python flag
 and wheel hashes. Verify the release SHA256SUMS. Model weights are separate.
 
+Start the independent WebUI with `sh downloader.sh` (Linux) or `downloader.cmd` (Windows).
+It prints a fresh keyed URL; default `127.0.0.1:10096`, configurable with `--host` / `--port`.
+Add models to the cart, calculate environments, submit and save the completed import ZIP.
+Shared environments/wheels are deduplicated; progress and a browser completion beep are included.
+Use **Quit downloader** or Ctrl+C to stop; closing a tab alone keeps downloads running.
+`--work-dir` selects writable cache/export storage; `web --help` lists WebUI options.
+Downloader-labelled bundles include private Python and automatically find the product wheel.
+
+Settings can refresh manually placed model directories and import downloader ZIPs. Use
+`sh downloader.sh --help` (Linux) or `downloader.cmd --help` (Windows) on a matching online machine
+to prepare models and customized dependencies. `bundle --recipe recipe.json --product-wheel
+wheels/openlocalasr-0.14.0-py3-none-any.whl --models-dir models --work-dir work --output offline.zip`
+creates a dependency package; add `--model <catalog-id>` for weights, `--tsinghua` for the PyPI mirror,
+or `--proxy <HTTP(S)-URL>` for a proxy. Recipes contain `engine`, `device`, optional `requirements`
+and `constraints`. Import in **Offline packages**, install the isolated environment, then select it
+in model settings. See `offline-packages.md` / `offline-packages.zh-CN.md` in the documentation archive.
+
 Bundled-Python variants run directly with `sh run.sh` on Linux or `run.cmd` on Windows.
 Wheels-only variants first require Python 3.12 and `python install.py`, which verifies wheels and
 creates `.venv/`. A custom install directory requires invoking its interpreter directly.

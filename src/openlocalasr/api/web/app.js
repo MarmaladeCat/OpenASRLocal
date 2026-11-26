@@ -61,6 +61,33 @@ function remember(name, value) { try { localStorage.setItem(name, value); } catc
 let locale = preference('openlocalasr-language', navigator.language.startsWith('zh') ? 'zh' : 'en');
 let key = '', snapshot = null, generation = 0, pendingRefresh = null, editingRuntime = 'auto';
 let authStatus = null, referenceCache = null;
+let commandData = null, uploadRequest = null;
+Object.assign(english, {
+  offlinePackages:'Offline packages', downloadCommands:'Download commands', refreshModels:'Refresh local models',
+  modelDirectoryHelp:'Place complete model files under this server directory / model ID, then refresh. Directory discovery does not verify recognition quality.',
+  commandsHelp:'Run all commands for one tool on the machine holding the model directory. The product downloader verifies upstream hashes. Git clone alone may leave LFS pointers. Review the destination when downloading on another machine.',
+  commandShell:'Command shell', copyCommands:'Copy commands', commandsCopied:'Commands copied',
+  commandsCopyFailed:'Clipboard unavailable. Select and copy the displayed commands.',
+  offlineHelp:'Prepare models and dependencies with openlocalasr-downloader on an online machine. Import its ZIP here. Identical content is reused; conflicting models are rejected and custom environments remain isolated. Import only packages from trusted sources: dependency wheels contain executable code.',
+  importFile:'Downloader package (.zip, up to 32 GiB)', importPackage:'Import package', importJobs:'Import results',
+  importedEnvironments:'Imported dependency environments', importedHelp:"Install an imported wheel set using this service's private Python, entirely offline. After checking, select its named environment in model settings. Different dependency fingerprints never overwrite one another.",
+  runtimeSelection:'Select compatible environment', automaticEnvironment:'Automatic paired environment',
+  noImports:'No packages imported yet.', verifying:'Verifying package', uploadComplete:'Upload complete; verifying and importing in the background.',
+  uploading:'Uploading', installImported:'Install offline environment', packageImported:'Package imported',
+  imported:'Imported', reused:'Reused', fileTooLarge:'Package exceeds 32 GiB.', uploadFailed:'Upload failed or interrupted.'
+});
+Object.assign(chinese, {
+  offlinePackages:'离线导入包', downloadCommands:'下载命令', refreshModels:'刷新本地模型',
+  modelDirectoryHelp:'将完整模型文件放到以下服务端目录 / 模型 ID 下，然后刷新。目录发现不代表已验证识别效果。',
+  commandsHelp:'在模型目录所在机器上，执行同一种工具的全部命令。专用下载器校验上游哈希。仅 git clone 可能留下 LFS 指针；在其他机器下载时请修改目标目录。',
+  commandShell:'命令终端', copyCommands:'复制命令', commandsCopied:'命令已复制', commandsCopyFailed:'剪贴板不可用，请选中并复制显示的命令。',
+  offlineHelp:'在联网机器上使用 openlocalasr-downloader 准备模型和依赖，在此导入其 ZIP 包。相同内容复用，冲突模型拒绝覆盖，定制环境隔离保存。仅导入可信来源的包：依赖 wheel 包含可执行代码。',
+  importFile:'下载器导入包（.zip，最大 32 GiB）', importPackage:'导入包', importJobs:'导入结果',
+  importedEnvironments:'已导入的依赖环境', importedHelp:'使用服务自带的 Python 全离线安装已导入的 wheel 集合。检查完成后，在模型设置中选择对应环境。不同依赖指纹的环境不会互相覆盖。',
+  runtimeSelection:'选择兼容环境', automaticEnvironment:'自动匹配配套环境', noImports:'尚未导入任何包。',
+  verifying:'正在校验导入包', uploadComplete:'上传完成，正在后台校验并导入。', uploading:'上传中',
+  installImported:'离线安装环境', packageImported:'导入完成', imported:'已导入', reused:'已复用', fileTooLarge:'导入包超过 32 GiB。', uploadFailed:'上传失败或中断。'
+});
 Object.assign(english, {
   key:'Management password', save:'Deploy & activate', setup:'Initialize management',
   setupHelp:'First launch: choose a management password of 12–1024 characters. Only a salted password hash is stored in the private credential database. No key belongs in service configuration.',
@@ -125,6 +152,7 @@ function translate() {
   document.querySelectorAll('[data-i]').forEach(el => el.textContent = t(el.dataset.i));
   renderAuth();
   if (snapshot) render(snapshot);
+  if (commandData) renderCommands();
 }
 function notice(text, error = false) { $('notice').textContent = text; $('notice').classList.toggle('error', error); }
 async function api(path, method = 'GET', body) {
@@ -206,6 +234,11 @@ function modelControls() {
   $('languageHint').textContent = $('language').disabled ? t('unsupported') : '';
   $('hotwordsHint').textContent = $('hotwords').disabled ? t('unsupported') : t(model.capabilities.hotwords);
   const name = editingRuntime && editingRuntime !== 'auto' ? editingRuntime : pairedRuntime(model);
+  const compatible = snapshot[2].runtimes.filter(item => item.engine === profile.engine &&
+    (backend !== 'cuda' || item.device === 'cuda') && item.status === 'ready');
+  const choices = [['auto', t('automaticEnvironment')], ['', t('current')], ...compatible.map(item => [item.name, item.name])];
+  if (!choices.some(([value]) => value === editingRuntime)) choices.push([editingRuntime, editingRuntime + ' · ' + t('runtimeMissing')]);
+  options('runtimeSelection', choices); $('runtimeSelection').value = editingRuntime;
   const runtime = snapshot[2].runtimes.find(item => item.name === name);
   const job = snapshot[2].jobs.find(item => item.name === name && item.status === 'installing');
   $('runtimeSummary').textContent = `${profile.adapter} · ${backend.toUpperCase()} · ` +
@@ -215,7 +248,7 @@ function modelControls() {
   $('runtimeCheck').disabled = !runtime;
   $('runtimeCheck').dataset.runtime = runtime?.name || '';
   $('jobs').replaceChildren();
-  for (const job of snapshot[2].jobs.filter(item => item.name === pairedRuntime(model))) {
+  for (const job of snapshot[2].jobs.filter(item => item.engine === profile.engine && item.device === backend)) {
     const el = node('details'); el.append(node('summary', `${job.name} · ${t(job.status)} · ${job.step}/${job.steps}`), node('pre', job.log || ''));
     if (job.error) el.append(node('p', job.error, 'error')); $('jobs').append(el);
   }
@@ -244,7 +277,13 @@ function renderModels() {
     const actions = node('div', undefined, 'actions');
     const download = button(t('download'), async () => { await api('/v1/models/download', 'POST', {model: item.name}); notice(t('downloadStarted')); });
     download.disabled = item.installed || ['queued', 'downloading'].includes(item.download?.state);
-    actions.append(button(t('configure'), () => newProfile(item.name), 'primary'), download); el.append(actions); $('modelList').append(el);
+    actions.append(button(t('configure'), () => newProfile(item.name), 'primary'), download,
+      button(t('downloadCommands'), async () => {
+        commandData = await api('/v1/models/' + encodeURIComponent(item.name) + '/download-commands');
+        renderCommands(); $('downloadInstructions').hidden = false; $('downloadInstructions').open = true;
+        $('downloadInstructions').scrollIntoView({block:'nearest'});
+      }));
+    el.append(actions); $('modelList').append(el);
   }
   if (!$('modelList').children.length) $('modelList').append(node('p', t('noModels')));
 }
@@ -303,6 +342,8 @@ function render(data) {
   if (!config.deployments.length) $('deploymentList').append(node('p', t('noDeployments')));
   modelControls(); renderModels(); renderKeys(keys.keys); renderBenchmarks();
   $('endpoint').textContent = location.origin;
+  $('modelsDirectory').textContent = models.models_directory;
+  renderImports(data[5]);
 }
 async function refresh() {
   if (!key) return;
@@ -310,7 +351,7 @@ async function refresh() {
   const current = generation;
   const task = (async () => {
     if (!referenceCache) referenceCache = await api('/v1/benchmarks/reference');
-    const data = await Promise.all(['/v1/models', '/v1/devices', '/v1/runtimes', '/v1/config', '/v1/keys'].map(path => api(path)));
+    const data = await Promise.all(['/v1/models', '/v1/devices', '/v1/runtimes', '/v1/config', '/v1/keys', '/v1/offline/packages'].map(path => api(path)));
     if (current !== generation) return;
     snapshot = data; render(data);
   })();
@@ -397,9 +438,12 @@ $('loginForm').onsubmit = async event => {
   finally { event.submitter.disabled = false; }
 };
 function clearSession() {
+  if (uploadRequest) uploadRequest.abort();
+  commandData = null; $('commandList').replaceChildren(); $('downloadInstructions').hidden = true;
+  $('importForm').reset(); $('uploadProgress').hidden = true; $('uploadStatus').textContent = '';
   key = ''; generation++; pendingRefresh = null; snapshot = null; hideIssuedKey();
   $('loginForm').reset(); $('keyForm').reset(); $('passwordForm').reset(); $('deploymentForm').reset(); editingRuntime = 'auto';
-  for (const id of ['keyList', 'deploymentList', 'modelList', 'devices', 'jobs', 'activeDetails', 'benchmarkList']) $(id).replaceChildren();
+  for (const id of ['keyList', 'deploymentList', 'modelList', 'devices', 'jobs', 'activeDetails', 'benchmarkList', 'importJobs', 'importedEnvironments']) $(id).replaceChildren();
   $('workspace').hidden = true; $('login').hidden = false; $('logout').hidden = true; $('refresh').hidden = true;
 }
 $('logout').onclick = async () => {
@@ -414,6 +458,7 @@ $('clear').onclick = () => newProfile();
 $('manageModels').onclick = () => page('deployments');
 $('modelSearch').oninput = renderModels;
 $('model').onchange = () => { editingRuntime = 'auto'; modelControls(); };
+$('runtimeSelection').onchange = () => { editingRuntime = $('runtimeSelection').value; modelControls(); };
 $('replicas').oninput = () => { editingRuntime = 'auto'; modelControls(); };
 $('deploymentForm').onsubmit = event => {
   event.preventDefault(); perform(event.submitter, async () => {
@@ -450,6 +495,83 @@ $('passwordForm').onsubmit = event => {
 $('copyKey').onclick = async () => {
   try { await navigator.clipboard.writeText($('keyValue').textContent); notice(t('copied')); }
   catch { notice(t('copyFailed'), true); }
+};
+function renderCommands() {
+  $('commandModel').textContent = commandData.model + ' · ' + commandData.directory;
+  $('commandList').replaceChildren();
+  const grouped = new Map();
+  for (const command of commandData.commands) {
+    const list = grouped.get(command.tool) || []; list.push(command[$('commandShell').value]); grouped.set(command.tool, list);
+  }
+  for (const [tool, commands] of grouped) {
+    const el = node('details'), text = commands.join('\n');
+    el.append(node('summary', tool), node('pre', text), button(t('copyCommands'), async () => {
+      try { await navigator.clipboard.writeText(text); notice(t('commandsCopied')); }
+      catch { notice(t('commandsCopyFailed'), true); }
+    }));
+    $('commandList').append(el);
+  }
+}
+function renderImports(data) {
+  $('importJobs').replaceChildren();
+  for (const job of data.jobs) {
+    const el = card(job.id, t(job.status));
+    if (job.error) el.append(node('p', job.error, 'error'));
+    for (const model of job.result?.models || []) el.append(node('p', model.id + ' · ' + t(model.status)));
+    for (const environment of job.result?.environments || (job.result?.environment ? [job.result.environment] : [])) el.append(node('p', environment.name));
+    $('importJobs').append(el);
+  }
+  if (!data.jobs.length) $('importJobs').append(node('p', t('noImports')));
+  $('importedEnvironments').replaceChildren();
+  for (const entry of data.environments) {
+    const installed = snapshot[2].runtimes.find(item => item.name === entry.name);
+    const job = snapshot[2].jobs.find(item => item.name === entry.name);
+    const el = card(entry.name, `${entry.engine} · ${entry.device} · ${entry.target.os}/${entry.target.arch} · Python ${entry.target.python}`);
+    el.append(node('p', entry.fingerprint));
+    if (entry.requirements.length || entry.constraints.length) el.append(node('pre', [...entry.requirements, ...entry.constraints].join('\n')));
+    const install = button(t('installImported'), async () => {
+      await api('/v1/offline/environments/' + encodeURIComponent(entry.name) + '/install', 'POST', {});
+      notice(t('runtimeRequested'));
+    });
+    install.disabled = !!installed || job?.status === 'installing';
+    el.append(install);
+    if (installed || job) el.append(badge(installed?.status || job.status));
+    if (job?.error) el.append(node('p', job.error, 'error'));
+    if (job?.log) { const log = node('details'); log.append(node('summary', t('install')), node('pre', job.log)); el.append(log); }
+    $('importedEnvironments').append(el);
+  }
+  if (!data.environments.length) $('importedEnvironments').append(node('p', t('noImports')));
+}
+$('commandShell').onchange = () => { if (commandData) renderCommands(); };
+$('refreshModels').onclick = () => perform($('refreshModels'), () => api('/v1/models/refresh', 'POST', {}));
+$('importForm').onsubmit = event => {
+  event.preventDefault();
+  perform(event.submitter, async () => {
+    const file = $('importFile').files[0], current = generation;
+    if (!file || file.size > 32 * 1024 ** 3) throw new Error(t('fileTooLarge'));
+    $('uploadProgress').hidden = false; $('uploadProgress').value = 0;
+    await new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest(); uploadRequest = request;
+      request.open('POST', '/v1/offline/packages'); request.timeout = 3600000;
+      request.setRequestHeader('Authorization', 'Bearer ' + key); request.setRequestHeader('Content-Type', 'application/zip');
+      request.upload.onprogress = e => {
+        if (current !== generation) return;
+        $('uploadProgress').value = e.lengthComputable ? e.loaded / e.total * 100 : 0;
+        $('uploadStatus').textContent = `${t('uploading')}: ${Math.round(e.loaded / file.size * 100)}%`;
+      };
+      request.onerror = request.ontimeout = () => reject(new Error(t('uploadFailed')));
+      request.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
+      request.onload = () => {
+        if (current !== generation) return reject(new DOMException('Session changed', 'AbortError'));
+        let result; try { result = JSON.parse(request.responseText); } catch { return reject(new Error(t('uploadFailed'))); }
+        if (request.status === 401) { clearSession(); loadAuthStatus().catch(() => {}); }
+        if (request.status >= 400) return reject(new Error(result.message || t('failed')));
+        $('uploadStatus').textContent = t('uploadComplete'); $('importForm').reset(); resolve();
+      };
+      request.onloadend = () => { if (uploadRequest === request) uploadRequest = null; };
+      request.send(file);
+    });
+  });
 };
 translate();
 loadAuthStatus().catch(error => notice(error.message, true));

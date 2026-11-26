@@ -53,6 +53,7 @@ class CheckpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manager = ModelDownloads(root)
+            manager.opener = Mock(side_effect=AssertionError("cache test must not use network"))
             spec = load_catalog(root)["qwen3_asr_1_7b"]
             assets = CHECKPOINTS[spec.runtime]
             checkpoint = Checkpoint(assets.files, 3, hashlib.sha256(b"ASR").hexdigest())
@@ -63,11 +64,9 @@ class CheckpointTests(unittest.TestCase):
             weights = cache / "model.safetensors"
             weights.write_bytes(b"BAD")
             hub = ModuleType("huggingface_hub")
-            hub.hf_hub_download = Mock(side_effect=lambda filename, **_: str(cache / filename))
-            errors = ModuleType("huggingface_hub.errors")
-            errors.LocalEntryNotFoundError = FileNotFoundError
+            hub.try_to_load_from_cache = Mock(side_effect=lambda repo, filename, **_: str(cache / filename))
             with (
-                patch.dict(sys.modules, {hub.__name__: hub, errors.__name__: errors}),
+                patch.dict(sys.modules, {hub.__name__: hub}),
                 patch.dict(CHECKPOINTS, {spec.runtime: checkpoint}),
             ):
 
@@ -88,13 +87,13 @@ class CheckpointTests(unittest.TestCase):
                 )
                 self.assertTrue(
                     all(
-                        c.kwargs["local_files_only"] and c.kwargs["revision"] == spec.revision
-                        for c in hub.hf_hub_download.call_args_list
+                        c.args[0] == spec.repository and c.kwargs["revision"] == spec.revision
+                        for c in hub.try_to_load_from_cache.call_args_list
                     )
                 )
-                hub.hf_hub_download.reset_mock()
+                hub.try_to_load_from_cache.reset_mock()
                 self.assertEqual(manager.start(spec.name)["state"], "ready")
-                hub.hf_hub_download.assert_not_called()
+                hub.try_to_load_from_cache.assert_not_called()
                 row = next(r for r in manager.entries([]) if r["name"] == spec.name)
                 self.assertEqual((row["installed"], row["modelFile"]), (True, "model.safetensors"))
                 (dest / "chat_template.jinja").unlink()
