@@ -74,7 +74,7 @@
             <label class="wide"><span data-i="hotwords">Default hotwords (one per line)</span><textarea id="hotwords" rows="3"></textarea><small id="hotwordsHint"></small></label>
             <label class="check"><input id="autoDownload" type="checkbox" checked><span data-i="autoDownload">Download missing model automatically</span></label>
             <label class="check"><input id="offline" type="checkbox"><span data-i="offline">Offline: use local weights only</span></label>
-            <div class="info-card wide"><h3 data-i="modelReference">Historical reference for this model</h3><div id="modelReference"></div></div>
+            <div class="info-card wide"><h3 data-i="modelReference">FLEURS results for this model</h3><div id="modelReference"></div></div>
             <div class="actions wide"><button class="primary" data-i="save">Deploy & activate</button><button id="clear" type="button" data-i="clear">New profile</button></div>
           </form>
         </details>
@@ -97,8 +97,9 @@
       <section id="page-benchmarks" role="tabpanel" aria-labelledby="tab-benchmarks" hidden>
         <div class="page-heading"><h2 data-i="benchmarks">Evaluation results</h2><p data-i="benchmarkHelp">Each deployed replica loads on its selected device, then runs one warmup and three timed inferences on a fixed 3-second synthetic signal. This measures a short synthetic workload, not speech accuracy or sustained throughput. Readiness waits for completion.</p></div>
         <h3 data-i="currentBenchmark">Current deployment speed probe</h3><div id="benchmarkList" class="grid"></div>
-        <div class="page-heading"><h3 data-i="historicalBenchmark">Historical FLEURS reference · 2026-11-25</h3><p data-i="referenceHelp">Recorded real-model tests: 100 Mandarin and 100 English clips; 60 quiet-English clips are a subset. Hardware is not recorded in the summary. These historical results do not measure this computer. CER/WER count failed and empty results; lower is better.</p><p data-i="referenceTiming">Local RTF measures whole-file HTTP time, excluding loading. Online RTF includes connection and paced upload, so the two cannot be ranked directly. First-text/finalization times use different probes. Qwen toolkit and Transformers model IDs are distinct.</p></div>
-        <label><span data-i="referenceGroup">Reference group</span><select id="referenceGroup"><option value="asr" data-i="localModels">Local models (21)</option><option value="online" data-i="onlineModels">Online profiles (6)</option></select></label>
+        <div class="page-heading"><h3 data-i="historicalBenchmark">FLEURS model comparison</h3><p data-i="referenceHelp">The same 100 Mandarin and 100 US English recordings; 60 quiet-English recordings are a subset. CER/WER include failed requests and empty transcripts; lower is better.</p><p data-i="referenceTiming">Local RTF measures whole-file HTTP time, excluding loading. Online RTF includes connection and paced upload and is not directly comparable. Local first-text/finalization times are separate single-recording paced WebSocket observations, not corpus percentiles. Qwen toolkit and Transformers model IDs are distinct.</p></div>
+        <label><span data-i="referenceGroup">Reference group</span><select id="referenceGroup"><option value="asr">Local models</option><option value="online">Online profiles · historical</option></select></label>
+        <div id="referenceMeta" class="info-card"></div>
         <div id="referenceTable" class="table-scroll" tabindex="0" role="region" aria-label="FLEURS results"></div>
       </section>
       <section id="page-appearance" role="tabpanel" aria-labelledby="tab-appearance" hidden>

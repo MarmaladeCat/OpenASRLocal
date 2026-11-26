@@ -70,8 +70,15 @@ Object.assign(english, {
   evaluating:'Measuring inference speed', pending:'Not measured', cancelled:'Cancelled', running:'Measuring',
   loadSeconds:'Load time (s)', medianSeconds:'Median inference (s)', speedFactor:'Audio seconds / second',
   currentBenchmark:'Current deployment speed probe', noBenchmark:'Deploy a model to load it and measure inference on this hardware.',
-  noReference:'No historical result for this exact model ID; scores from a similarly named adapter do not apply.',
-  referenceShort:'Historical FLEURS results, 2026-11-25; hardware unspecified. Not this computer’s speed.',
+  noReference:'No measured result for this exact model ID; scores from a similarly named adapter do not apply.',
+  modelReference:'FLEURS results for this model', historicalBenchmark:'FLEURS model comparison',
+  referenceHelp:'The same 100 Mandarin and 100 US English recordings; 60 quiet-English recordings are a subset. CER/WER include failed requests and empty transcripts; lower is better.',
+  referenceTiming:'Local RTF measures whole-file HTTP time, excluding loading. Online RTF includes connection and paced upload and is not directly comparable. Local first-text/finalization times are separate single-recording paced WebSocket observations, not corpus percentiles. Qwen toolkit and Transformers model IDs are distinct.',
+  referenceShort:'Recorded corpus measurements, separate from the current deployment speed probe.',
+  localModels:'Local models', onlineModels:'Online profiles · historical',
+  testDate:'Test date', testHardware:'Test hardware', unknownHardware:'Not recorded',
+  historicalOnline:'Historical online results; these profiles were not rerun with the local models.',
+  manifestHash:'Sample manifest SHA-256',
   successCount:'Successful / tested', emptyCount:'Empty', firstText:'First text (s)', finalization:'Finalization (s)',
   benchmarkOpen:'View evaluation results', measuredAt:'Measured at', samples:'Timed runs', duration:'Audio duration (s)'
 });
@@ -81,16 +88,19 @@ Object.assign(chinese, {
   loginHelp:'使用管理密码登录。30 分钟管理会话只保留在页面内存中，退出立即失效；识别 Key 不能登录管理。',
   saved:'已选中部署，正在加载到硬件并执行短时推理测速。', changePassword:'修改管理密码', currentPassword:'当前密码',
   newPassword:'新密码（12–1024 字符）', passwordChanged:'管理密码已修改，其他管理会话已失效。',
-  benchmarks:'评估结果', modelReference:'此模型的历史参考结果',
+  benchmarks:'评估结果', modelReference:'此模型的 FLEURS 实测结果',
   benchmarkHelp:'每个部署副本加载到所选设备后，使用固定 3 秒合成信号预热 1 次、计时推理 3 次。结果仅反映短时合成负载，不代表语音准确率或持续吞吐量；完成后才标记就绪。',
-  currentBenchmark:'当前部署推理测速', historicalBenchmark:'历史 FLEURS 参考 · 2026-11-25',
-  referenceHelp:'历史真实模型测试：100 条普通话和 100 条英语，低音量英语 60 条是其子集。摘要未记录硬件；这些结果不代表当前电脑性能。CER/WER 计入失败和空结果，越低越好。',
-  referenceTiming:'本地 RTF 是整文件 HTTP 耗时，不含加载；在线 RTF 包含连接与等速上传，两者不能直接排名。首字/收尾延迟使用不同探测方法。Qwen 工具包与 Transformers 模型 ID 不可混用。',
-  referenceGroup:'参考分组', localModels:'本地模型（21）', onlineModels:'在线档案（6）',
+  currentBenchmark:'当前部署推理测速', historicalBenchmark:'FLEURS 模型效果对比',
+  referenceHelp:'同一批 100 条普通话和 100 条美国英语录音，60 条低音量英语是其子集。CER/WER 计入失败请求和空转写，越低越好。',
+  referenceTiming:'本地 RTF 是整文件 HTTP 耗时，不含加载；在线 RTF 包含连接与等速上传，两者不能直接排名。本地首字/收尾延迟来自另行等速发送的单条 WebSocket 录音，不是语料集分位数。Qwen 工具包与 Transformers 模型 ID 不可混用。',
+  referenceGroup:'参考分组', localModels:'本地模型', onlineModels:'在线档案 · 历史',
   evaluating:'推理测速中', pending:'尚未测速', cancelled:'已取消', running:'测速中', loadSeconds:'加载耗时（秒）',
   medianSeconds:'推理中位耗时（秒）', speedFactor:'每秒处理音频秒数', noBenchmark:'部署模型后，在当前硬件实际加载并测速。',
-  noReference:'此模型 ID 暂无历史结果，不套用其他同名适配器的分数。',
-  referenceShort:'历史 FLEURS 数据，2026-11-25，硬件未记录；不是当前电脑测速。',
+  noReference:'此模型 ID 暂无实测结果，不套用其他同名适配器的分数。',
+  referenceShort:'语料集实测结果，与当前部署的短时测速分别展示。',
+  testDate:'测试日期', testHardware:'测试硬件', unknownHardware:'未记录',
+  historicalOnline:'历史在线结果；本次本地模型复测未重新测试这些在线档案。',
+  manifestHash:'样本清单 SHA-256',
   successCount:'成功 / 测试', emptyCount:'空结果', firstText:'首字（秒）', finalization:'收尾（秒）',
   benchmarkOpen:'查看评估结果', measuredAt:'测量时间', samples:'计时轮次', duration:'音频长度（秒）'
 });
@@ -148,6 +158,13 @@ function options(id, values) {
   if (values.some(([key]) => key === value)) select.value = value;
 }
 function detailList(values) { const el = node('dl'); for (const [label, value] of values) el.append(node('dt', label), node('dd', value)); return el; }
+function referenceHardware() {
+  const hardware = referenceCache?.hardware;
+  return typeof hardware === 'string' ? hardware : hardware?.[locale] || hardware?.en || t('unknownHardware');
+}
+function metric(value, digits, percent = false) {
+  return Number.isFinite(value) ? (value * (percent ? 100 : 1)).toFixed(digits) + (percent ? '%' : '') : '—';
+}
 function page(name, focus = false) {
   const changed = $('tab-' + name).getAttribute('aria-selected') !== 'true';
   if (name !== 'access') hideIssuedKey();
@@ -206,8 +223,9 @@ function modelControls() {
   const reference = referenceCache?.asr.find(row => row[0] === model.name);
   if (reference) {
     $('modelReference').append(node('p', t('referenceShort')), detailList([
-      ['CER · 中文', (reference[1] * 100).toFixed(2) + '%'], ['WER · English', (reference[2] * 100).toFixed(2) + '%'],
-      ['RTF', reference[4].toFixed(3)], [t('successCount'), reference[8] + ' / ' + reference[7]]
+      [t('testDate'), referenceCache.date], [t('testHardware'), referenceHardware()],
+      ['CER · 中文', metric(reference[1], 2, true)], ['WER · English', metric(reference[2], 2, true)],
+      ['RTF', metric(reference[4], 3)], [t('successCount'), reference[8] + ' / ' + reference[7]]
     ]));
   } else $('modelReference').append(node('p', t('noReference')));
   $('modelReference').append(button(t('benchmarkOpen'), () => page('benchmarks')));
@@ -319,12 +337,21 @@ function renderBenchmarks() {
   }
   if (!$('benchmarkList').children.length) $('benchmarkList').append(node('p', t('noBenchmark')));
   if (!referenceCache) return;
+  const group = $('referenceGroup').value;
+  for (const option of $('referenceGroup').options) {
+    option.textContent = `${t(option.value === 'asr' ? 'localModels' : 'onlineModels')} (${referenceCache[option.value].length})`;
+  }
+  $('referenceMeta').replaceChildren(detailList([
+    [t('testDate'), group === 'asr' ? referenceCache.date : referenceCache.online_date || referenceCache.date],
+    [t('testHardware'), group === 'asr' ? referenceHardware() : t('unknownHardware')],
+    [t('manifestHash'), referenceCache.manifest_sha256]
+  ]), node('p', t(group === 'asr' ? 'referenceShort' : 'historicalOnline')));
   const table = node('table'), head = node('thead'), headings = node('tr'), body = node('tbody');
   for (const label of [t('model'), 'CER · 中文', 'WER · EN', 'WER · Quiet EN', 'RTF', t('firstText'), t('finalization'), t('successCount'), t('emptyCount')]) headings.append(node('th', label));
   head.append(headings);
-  for (const row of referenceCache[$('referenceGroup').value]) {
+  for (const row of referenceCache[group]) {
     const tr = node('tr');
-    for (const value of [row[0], ...row.slice(1, 4).map(value => (value * 100).toFixed(2) + '%'), row[4].toFixed(3), row[5].toFixed(2), row[6].toFixed(2), `${row[8]} / ${row[7]}`, row[9]]) tr.append(node('td', value));
+    for (const value of [row[0], ...row.slice(1, 4).map(value => metric(value, 2, true)), metric(row[4], 3), metric(row[5], 2), metric(row[6], 2), `${row[8]} / ${row[7]}`, row[9]]) tr.append(node('td', value));
     body.append(tr);
   }
   table.append(head, body); $('referenceTable').replaceChildren(table);

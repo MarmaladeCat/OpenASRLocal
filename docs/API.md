@@ -53,8 +53,11 @@ three-second synthetic audio before ready. `GET /v1/deployments` exposes replica
 Errors include `error`; measurements are in memory and repeat on loading. Replica `evaluating` maps
 to public service `loading`; failed probes prevent readiness.
 
-Management-only `GET /v1/benchmarks/reference` returns dated historical FLEURS metadata, `columns`,
-and `asr`/`online` row arrays. These are packaged historical results, not current-machine measurements;
+Management-only `GET /v1/benchmarks/reference` returns packaged FLEURS metadata, `columns`,
+and `asr`/`online` row arrays. `date` identifies the local evaluation; `online_date` identifies the
+historical online evaluation. `hardware` contains English/Chinese descriptions, and `manifest_sha256`
+identifies the frozen corpus. Missing numeric measurements are null. These are recorded corpus
+results, separate from live deployment speed probes;
 see [evaluation interpretation](administration.md#evaluation-results).
 
 ## Active-service discovery

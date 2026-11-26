@@ -118,11 +118,14 @@ is `evaluating` and public service status remains `loading`; failure prevents re
 belong to the current loaded replica and are repeated on reload/restart, not saved as a benchmark history.
 Synthetic audio measures a short workload, not recognition accuracy or sustained throughput.
 
-The same page displays the [historical FLEURS reference](fleurs-200/README.md), dated 2026-11-25:
-21 local models and six online profiles. It is real recorded recognition testing, not this machine's
-synthetic probe. Hardware is unspecified in the source summary. Local HTTP RTF excludes loading;
-online RTF includes connection and paced upload, so the two cannot be directly ranked. Model settings
-show only an exact model-ID match; Qwen toolkit and Transformers adapters never share scores.
+The same page displays the [FLEURS model comparison](fleurs-200/README.md). The local group uses
+the latest published 200-recording evaluation and shows its test date, hardware and sample-manifest
+SHA-256. Historical online profiles are a separate group with their own date; updating local results
+does not imply an online rerun. These corpus scores are separate from the current deployment's
+synthetic probe. Local HTTP RTF excludes loading; online RTF includes connection and paced upload,
+so the two cannot be directly ranked. Local first-text/finalization times are single-recording paced
+WebSocket observations, not corpus percentiles. Missing measurements appear as “—”, not zero.
+Model settings show only an exact model-ID match; Qwen toolkit and Transformers adapters never share scores.
 
 ## Persistence and protocol
 

@@ -74,7 +74,10 @@ async def inside(args):
             session = await request('/v1/admin/auth/login', 'POST', {'password': password})
             client.headers['Authorization'] = 'Bearer ' + session['token']
             reference = await request('/v1/benchmarks/reference')
-            assert len(reference['asr']) == 21 and len(reference['online']) == 6
+            from importlib.resources import files
+            packaged = json.loads(files("openlocalasr.domain").joinpath("benchmark_reference.json").read_text())
+            assert reference == packaged
+            assert reference['asr'] and reference['online'] and reference['manifest_sha256']
             assert (await request("/v1/config"))["deployments"][0]["name"] == "saved"
             async with client.get(base + '/v1/service', headers=recognition_headers) as response:
                 assert response.status == 200

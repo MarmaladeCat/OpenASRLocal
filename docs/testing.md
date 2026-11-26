@@ -26,7 +26,11 @@ restart requiring login. Recognition keys and management sessions cannot substit
 Check migration of legacy digest-only key records into SQLite without credentials in configuration.
 Deployment checks verify explicit activation, real worker loading, one synthetic warmup plus three
 timed inferences, failure/cancellation before readiness, and separation of loading/inference times.
-Historical reference values must exactly match the authored FLEURS report and model IDs.
+Published corpus values must exactly match the authored FLEURS report and model IDs. Verify the
+local test date, bilingual hardware description and manifest hash in both the API and browser.
+Online references retain their own date and must not be presented as rerun local measurements.
+Missing numeric observations render as “—”; every published local accuracy row requires all 200
+fresh sample IDs and matching audio hashes. Toolkit and Transformers adapters require separate predictions.
 
 Windows SCM: run `python scripts/test.py setup --suite windows-native`, then
 `python scripts/test.py run --suite windows-native` on the isolated Windows desktop and approve test

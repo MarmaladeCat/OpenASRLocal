@@ -50,7 +50,9 @@
 测量只存内存，每次加载重测。副本 `evaluating` 对外仍为服务 `loading`，测速失败不会就绪。
 
 仅管理会话可访问 `GET /v1/benchmarks/reference`，返回带日期的 FLEURS 元数据、`columns` 和
-`asr`/`online` 行数组。这是随包历史记录，不是本机测量，解释见[管理说明](administration.zh-CN.md)。
+`asr`/`online` 行数组。`date` 为本地评测日期，`online_date` 为历史在线评测日期；
+`hardware` 包含中英文硬件说明，`manifest_sha256` 标识冻结语料。缺失数值为 null。
+这些是随包语料集实测记录，与实时部署测速分开，解释见[管理说明](administration.zh-CN.md)。
 
 ## 当前服务发现
 

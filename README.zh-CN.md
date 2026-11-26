@@ -15,7 +15,7 @@
 - **内部设计**：[架构说明](docs/architecture.zh-CN.md)。
 - **开发交付**：[开发与发布](docs/development.zh-CN.md)。
 - **验证标准**：[测试环境与约束](docs/testing.zh-CN.md)。
-- **模型对比**：[21 个本地模型与 6 个在线档案的 FLEURS 评分](docs/fleurs-200/README.zh-CN.md)。
+- **模型对比**：[本地模型 FLEURS 评分与历史在线参考](docs/fleurs-200/README.zh-CN.md)。
 - **版本变化**：[0.14.0 版本说明](docs/release.zh-CN.md)。
 
 推理环境使用 Python 3.12；原生 ZIP 可选内置 Python 与 CPU/CUDA 引擎，也提供仅 wheels 和容器变体。模型单独准备。`/admin` 网页管理无需服务器桌面、Electron 或 Node.js。
@@ -26,7 +26,8 @@
 模型、框架与 WeNet 等资源遵循各自许可证，见 [第三方说明](third_party/README.zh-CN.md)。文档人工维护；模型权重、环境、运行数据与发布包均不提交 Git。
 
 安装后在网页初始化管理密码，配置不放 Key。部署实际加载模型到所选硬件，完成短时合成测速后就绪。
-评估设置另外展示带日期的历史 FLEURS 结果，与本机测量分开。
+评估设置展示带测试日期和硬件说明的 FLEURS 语料集实测结果，与当前部署的合成测速分开。
+历史在线参考保留独立测试日期。
 
 ## 许可证
 

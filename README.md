@@ -15,7 +15,7 @@
 - **Design:** [architecture](docs/architecture.md).
 - **Develop/deliver:** [development/releases](docs/development.md).
 - **Verify:** [testing requirements](docs/testing.md).
-- **Compare models:** [FLEURS scores for 21 local models and 6 online profiles](docs/fleurs-200/README.md).
+- **Compare models:** [FLEURS local-model scores and historical online references](docs/fleurs-200/README.md).
 - **Changes:** [0.14.0 release notes](docs/release.md).
 
 Inference environments use Python 3.12. Native ZIPs optionally include private Python and selected CPU/CUDA engines; wheels-only and container variants are also available. Models remain separate. The `/admin` browser console needs no desktop, Electron or Node on the server.
@@ -25,7 +25,8 @@ and themes. Environments follow the selected model; independently revocable reco
 
 Initialize the management password in the browser after installation; configuration contains no keys.
 Deploying loads the model onto selected hardware and measures a short synthetic workload before ready.
-Evaluation settings also show dated historical FLEURS results separately from this machine's measurements.
+Evaluation settings also show FLEURS corpus results with their test date and hardware,
+separately from the current deployment's synthetic speed probe. Online references retain their own date.
 
 Models/frameworks/WeNet retain their own licenses; see [third-party notes](third_party/README.md). English/Chinese docs are authored manually. Weights, environments, runtime data, and release packages never enter Git.
 

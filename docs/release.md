@@ -11,7 +11,8 @@ Independent shared ASR service **0.14.0**, public protocol v1. Product versions 
   and recognition-key digests. Legacy digest files migrate automatically.
 - Deploy-and-activate loads each replica on its configured hardware and runs one warmup plus three
   timed synthetic inferences before ready. Evaluation settings separate live loading/RTF measurements
-  from the dated historical FLEURS reference for 21 local models and six online profiles.
+  from dated FLEURS corpus results. Local-model comparisons include test hardware and corpus identity;
+  historical online profiles retain their separate evaluation date.
 
 - Windows SCM hosting with automatic-start registration, Session 0 operation, graceful stop/restart,
   process-tree ownership and data-preserving removal. Native Linux and Docker use the same application
