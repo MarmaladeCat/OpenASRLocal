@@ -16,7 +16,7 @@ Downloader-labelled bundles include private Python and automatically find the pr
 Settings can refresh manually placed model directories and import downloader ZIPs. Use
 `sh downloader.sh --help` (Linux) or `downloader.cmd --help` (Windows) on a matching online machine
 to prepare models and customized dependencies. `bundle --recipe recipe.json --product-wheel
-wheels/openlocalasr-0.14.0-py3-none-any.whl --models-dir models --work-dir work --output offline.zip`
+wheels/openlocalasr-0.15.0-py3-none-any.whl --models-dir models --work-dir work --output offline.zip`
 creates a dependency package; add `--model <catalog-id>` for weights, `--tsinghua` for the PyPI mirror,
 or `--proxy <HTTP(S)-URL>` for a proxy. Recipes contain `engine`, `device`, optional `requirements`
 and `constraints`. Import in **Offline packages**, install the isolated environment, then select it

@@ -2,7 +2,7 @@
 
 **English** | [简体中文](user-guide.zh-CN.md)
 
-OpenLocalASR **0.14.0** serves local ASR models over HTTP/WS and provides a browser management
+OpenLocalASR **0.15.0** serves local ASR models over HTTP/WS and provides a browser management
 console at `/admin`. It runs on headless servers; recording clients and desktop input remain
 separate products. See [administration and packages](administration.md), [shared inference](shared-service.md)
 and [API v1](API.md).

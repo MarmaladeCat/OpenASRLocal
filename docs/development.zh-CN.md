@@ -11,7 +11,7 @@
 （全新离线 venv 安装）和 `entrypoints/offline_cli.py`（联网准备）负责。
 与模型启用及 worker 协议分开；不执行包内安装脚本、不复制 venv、不全局安装依赖。
 网络配置属于下载器进程，不写入清单或持久凭据。设计及使用见
-[离线导入包](offline-packages.zh-CN.md)。互操作变化需明确修改协议版本，产品版本保持 0.14.0。
+[离线导入包](offline-packages.zh-CN.md)。互操作变化需明确修改协议版本，产品版本保持 0.15.0。
 
 ```bash
 OPENLOCALASR_PYTHON=python3.12 bash scripts/setup.sh
@@ -26,7 +26,7 @@ bash scripts/run.sh --model funasr_sensevoice_small
 独立下载器构建使用 `python scripts/build.py --deployment downloader-linux --arch amd64`
 （固定 Linux 容器），或 `--deployment downloader-windows --arch amd64`（隔离 Windows
 Python 3.12.10）。两者强制内置 Python 和控制层 wheel，推理依赖之后在购物车中选择，
-仍属于 OpenLocalASR 0.14.0 制品。
+仍属于 OpenLocalASR 0.15.0 制品。
 
 `api/downloader.py` 负责带 key 的独立服务及可取消子进程队列，
 `application/download_plan.py` 按目录推导配方，`entrypoints/download_worker.py` 准备模型、
@@ -61,7 +61,7 @@ python scripts/build.py --deployment windows --arch amd64
 
 Linux 使用 Python 3.12.10 / Debian 12 容器，Windows 使用隔离原生 Python 3.12.10。原生 `--engine`、`--torch-index` 选择推理依赖，`--bundle-python` 加入私有 Python 和已安装引擎；省略则仅交付 wheels。模型权重独立准备。详见 [运行环境包](administration.zh-CN.md)。
 
-版本为 0.14.0。候选在 `.cache/build/artifacts/<系统>/<架构>/<变体>/`，最终 `release/0.14.0/` 平铺 ZIP、镜像部署包、文档 ZIP、中英文 README、manifest.json 和 SHA256SUMS；禁止以 dist/ 为产品输出。发布器核验平台、版本、唯一候选与哈希，同源的其他平台产物才可合并。
+版本为 0.15.0。候选在 `.cache/build/artifacts/<系统>/<架构>/<变体>/`，最终 `release/0.15.0/` 平铺 ZIP、镜像部署包、文档 ZIP、中英文 README、manifest.json 和 SHA256SUMS；禁止以 dist/ 为产品输出。发布器核验平台、版本、唯一候选与哈希，同源的其他平台产物才可合并。
 
 离线 wheel 安装、pip check、CPU imports、健康查询、HTTP/WS 真实推理和安装包验收是不同层次；发布时分别记录，不能用构建成功代替。
 

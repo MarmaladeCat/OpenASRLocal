@@ -1,8 +1,8 @@
-# OpenLocalASR 0.14.0 release notes
+# OpenLocalASR 0.15.0 release notes
 
 **English** | [简体中文](release.zh-CN.md)
 
-Independent shared ASR service **0.14.0**, public protocol v1. Product versions are independent.
+Independent shared ASR service **0.15.0**, public protocol v1. Product versions are independent.
 
 ## Capabilities
 
@@ -51,13 +51,18 @@ Independent shared ASR service **0.14.0**, public protocol v1. Product versions 
 
 ## Packages
 
+The base delivery targets Windows amd64 and Linux amd64/arm64. Each target has a private-Python
+control-service ZIP and a standalone downloader ZIP. Linux additionally has FunASR CPU Docker
+deployment archives. Prepare model weights and model-specific environments with the downloader;
+the lightweight service ZIP does not include inference engines or weights.
+
 Native ZIP flavors select engine(s), CPU/cu128 and optionally private Python through `--bundle-python`.
 Bundled variants launch with `run.sh`/`run.cmd`; wheels-only variants require Python 3.12/install.py.
 Linux builds use Python 3.12.10 / Debian 12; glibc 2.36 is the baseline. Windows needs the matching
 VC++ runtime. CUDA requires a compatible host driver; container GPU deployments additionally need
 device integration. Weights remain separate. See [administration](administration.md).
 
-Release output is flat under `release/0.14.0/`, with packages, bilingual original documentation,
+Release output is flat under `release/0.15.0/`, with packages, bilingual original documentation,
 manifest and SHA256SUMS. Retain data/configuration on upgrade and recreate managed environments
 when dependencies change. Never copy venvs between machines or operating systems.
 

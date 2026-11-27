@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-**0.14.0** · 本地模型下载、加载与推理服务。提供模型管理 HTTP API、HTTP 识别与 DashScope 兼容 WebSocket 子集；Portal 将其适配成统一客户端协议。它不是桌面录音或笔记软件。
+**0.15.0** · 本地模型下载、加载与推理服务。提供模型管理 HTTP API、HTTP 识别与 DashScope 兼容 WebSocket 子集；Portal 将其适配成统一客户端协议。它不是桌面录音或笔记软件。
 
 ## 文档导航
 
@@ -17,7 +17,7 @@
 - **开发交付**：[开发与发布](docs/development.zh-CN.md)。
 - **验证标准**：[测试环境与约束](docs/testing.zh-CN.md)。
 - **模型对比**：[本地模型 FLEURS 评分与历史在线参考](docs/fleurs-200/README.zh-CN.md)。
-- **版本变化**：[0.14.0 版本说明](docs/release.zh-CN.md)。
+- **版本变化**：[0.15.0 版本说明](docs/release.zh-CN.md)。
 
 推理环境使用 Python 3.12；原生 ZIP 可选内置 Python 与 CPU/CUDA 引擎，也提供仅 wheels 和容器变体。模型单独准备。`/admin` 网页管理无需服务器桌面、Electron 或 Node.js。
 

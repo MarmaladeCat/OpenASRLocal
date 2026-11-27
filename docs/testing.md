@@ -129,7 +129,7 @@ Commit reproducible Dockerfiles/Compose/scripts/locks. Exports/layers, VM disks/
 
 ## Screenshot provenance
 
-docs/images/linux-health.png: independent Linux amd64 source service/Chrome. windows-health.png: CPU ZIP under isolated Windows 11 amd64 Python 3.12/Edge. Both capture product **1.0**, with new ports/empty model directories, explicitly disabled startup model, real /health, browser zoom 200%. These remain capture-source versions, not 0.14.0 acceptance claims.
+docs/images/linux-health.png: independent Linux amd64 source service/Chrome. windows-health.png: CPU ZIP under isolated Windows 11 amd64 Python 3.12/Edge. Both capture product **1.0**, with new ports/empty model directories, explicitly disabled startup model, real /health, browser zoom 200%. These remain capture-source versions, not 0.15.0 acceptance claims.
 
 Both intentionally show unconfigured, distinguishing API liveness/model readiness. No fake ready or real weights. Windows test Python used app-local VC++ DLLs; captures do not certify system runtime installation/inference. Originals/scripts stay in test-results/; public images have no private paths/keys.
 

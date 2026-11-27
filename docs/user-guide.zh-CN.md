@@ -2,7 +2,7 @@
 
 [English](user-guide.md) | **简体中文**
 
-OpenLocalASR **0.14.0** 通过 HTTP/WS 提供本地 ASR，在 `/admin` 提供网页管理。
+OpenLocalASR **0.15.0** 通过 HTTP/WS 提供本地 ASR，在 `/admin` 提供网页管理。
 可运行于无桌面服务器；录音客户端和桌面输入由独立产品负责。另见
 [管理与发布包](administration.zh-CN.md)、[共享推理](shared-service.zh-CN.md)、[API v1](API.zh-CN.md)。
 

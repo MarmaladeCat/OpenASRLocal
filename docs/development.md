@@ -19,7 +19,7 @@ Set a product-owned OPENLOCALASR_MODELS_DIR and initialize the management passwo
 Standalone downloader builds use `python scripts/build.py --deployment downloader-linux --arch amd64`
 in the pinned Linux container, or `--deployment downloader-windows --arch amd64` in the isolated
 Windows Python 3.12.10 environment. Both force private Python and the control-only wheel set;
-inference dependencies are selected later in the cart. They remain OpenLocalASR 0.14.0 artifacts.
+inference dependencies are selected later in the cart. They remain OpenLocalASR 0.15.0 artifacts.
 
 `api/downloader.py` owns the keyed standalone server and cancellable child queue;
 `application/download_plan.py` derives recipes from the catalog, and
@@ -33,7 +33,7 @@ Offline transfer is implemented in `storage/offline_bundle.py` (schema, hashes, 
 Keep these separate from model activation and the worker protocol. No archive-provided scripts,
 venv copies or global pip installs are allowed. Network configuration belongs to the downloader
 process, never a manifest or persisted credential. See [offline package design/use](offline-packages.md).
-Change the schema explicitly if interoperability changes; keep product version 0.14.0.
+Change the schema explicitly if interoperability changes; keep product version 0.15.0.
 
 Install optional product-owned engine environments through `scripts/install-engine.py`; see [shared service](shared-service.md). The control API does not import model frameworks. Worker settings and authentication use stdin; device binding precedes framework imports. File/realtime inference semantics are independent of HTTP/WS transport.
 
@@ -64,7 +64,7 @@ python scripts/build.py --deployment windows --arch amd64
 
 Linux uses Python 3.12.10 / Debian 12 containers; Windows isolated native Python 3.12.10. Native `--engine` and `--torch-index` select runtime dependencies; `--bundle-python` adds private Python and installed engines. Omit it for wheels-only delivery. Weights remain separate. See [runtime package design](administration.md).
 
-Version 0.14.0. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/0.14.0/ flat output: ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
+Version 0.15.0. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/0.15.0/ flat output: ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
 
 Offline installation, pip check, CPU imports, health, real HTTP/WS inference, and package acceptance are distinct. Record each; building is not acceptance.
 

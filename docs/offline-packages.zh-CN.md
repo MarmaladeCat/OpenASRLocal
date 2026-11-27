@@ -2,7 +2,7 @@
 
 [English](offline-packages.md) | **简体中文**
 
-OpenLocalASR 0.14.0 将服务自带 Python、模型文件和独立推理环境分开管理。目标机器没有 Python
+OpenLocalASR 0.15.0 将服务自带 Python、模型文件和独立推理环境分开管理。目标机器没有 Python
 或无法联网时，使用带 `--bundle-python` 的原生发布包。包内提供 `downloader.sh` /
 `downloader.cmd`，也可以将发布包复制到同平台的联网机器准备资源。
 安装后的 CLI 为 `openlocalasr-downloader`，源码入口为 `python scripts/downloader.py`。
@@ -56,7 +56,7 @@ HTTP(S) 代理。可用 JSON 按引擎定制依赖，例如 `{"whisper":{"constr
 同一工作目录仅允许一个下载器占用；网络/代理凭据不进入任务记录或导入包。
 
 Windows 依赖用 Windows 下载器准备，Linux 依赖用 Linux 下载器准备，架构及 glibc 基线需兼容目标；
-纯模型包可跨平台。WebUI 生成的 schema-v2 多环境包由配套更新后的 LocalASR 0.14.0 导入，
+纯模型包可跨平台。WebUI 生成的 schema-v2 多环境包由配套 LocalASR 0.15.0 导入，
 导入器也兼容此前 schema-v1 CLI 包。使用 v2 包前请同步更新同次发布的服务。
 
 ## 发现磁盘上的模型
@@ -124,7 +124,7 @@ python scripts/downloader.py bundle \
 python scripts/downloader.py bundle \
   --model whisper_small --models-dir ./runtime/downloaded-models \
   --recipe examples/offline-whisper-cpu.json \
-  --product-wheel ./wheels/openlocalasr-0.14.0-py3-none-any.whl \
+  --product-wheel ./wheels/openlocalasr-0.15.0-py3-none-any.whl \
   --work-dir ./.cache/offline-work --output ./runtime/whisper-with-dependencies.zip \
   --tsinghua
 ```

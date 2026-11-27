@@ -1,8 +1,8 @@
-# OpenLocalASR 0.14.0 版本说明
+# OpenLocalASR 0.15.0 版本说明
 
 [English](release.md) | **简体中文**
 
-独立共享 ASR 服务 **0.14.0**，公开协议 v1，各产品版本独立。
+独立共享 ASR 服务 **0.15.0**，公开协议 v1，各产品版本独立。
 
 ## 能力
 
@@ -47,7 +47,11 @@
 Linux 基于 Python 3.12.10 / Debian 12，glibc 2.36 为基线；Windows 需要匹配的 VC++ 运行库。
 CUDA 需要兼容宿主驱动，GPU 容器还需设备接入。模型权重单独准备，详见 [网页管理](administration.zh-CN.md)。
 
-发行目录 `release/0.14.0/` 平铺软件包、中英文原始文档、清单与 SHA256SUMS。
+基础交付覆盖 Windows amd64 与 Linux amd64/arm64：每个平台提供自带 Python 的轻量服务 ZIP
+和独立下载器 ZIP；Linux 另提供 FunASR CPU Docker 部署包。模型权重与模型专用环境通过下载器
+准备，轻量服务 ZIP 不内置推理引擎和权重。
+
+发行目录 `release/0.15.0/` 平铺软件包、中英文原始文档、清单与 SHA256SUMS。
 升级保留数据/配置，依赖改变时重建受管环境，不跨机器/系统复制 venv。
 
 ## 范围

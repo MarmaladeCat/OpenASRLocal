@@ -14,7 +14,7 @@
 
 设置支持刷新手动放入的模型目录及导入下载器 ZIP。在同平台联网机器运行
 `sh downloader.sh --help`（Linux）或 `downloader.cmd --help`（Windows）。
-`bundle --recipe recipe.json --product-wheel wheels/openlocalasr-0.14.0-py3-none-any.whl
+`bundle --recipe recipe.json --product-wheel wheels/openlocalasr-0.15.0-py3-none-any.whl
 --models-dir models --work-dir work --output offline.zip` 制作依赖包；
 加 `--model <目录ID>` 包含模型，`--tsinghua` 使用清华 PyPI 镜像，`--proxy <HTTP(S)地址>` 设置代理。
 配方包含 `engine`、`device`，可选 `requirements` 和 `constraints`。
