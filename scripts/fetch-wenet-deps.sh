@@ -22,6 +22,12 @@ WETEXT_COMMIT="039007e6b819bd40c4c4a0644f3939da1da47e44"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BASE="$ROOT/.cache/wenet-deps"
+ARCH="$(uname -m)"
+case "$ARCH" in
+  x86_64) ;;
+  aarch64) BASE="$BASE/aarch64" ;;
+  *) echo "Unsupported WeNet dependency architecture: $ARCH" >&2; exit 1 ;;
+esac
 ARCHIVES="$BASE/archives"
 
 mkdir -p "$ARCHIVES"
@@ -89,9 +95,17 @@ extract() {
   fi
 }
 
-fetch "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-2.2.0%2Bcpu.zip" \
-  "$ARCHIVES/libtorch-2.2.0-cpu.zip" \
-  "e1f6bc48403022ff4680c7299cc8b160df146892c414b8a6b6f7d5aff65bcbce"
+if [ "$ARCH" = aarch64 ]; then
+  # Official ARM64 Torch contains the same native C++ headers/libraries/CMake
+  # config. Python extension modules are not needed by the standalone server.
+  fetch "https://files.pythonhosted.org/packages/49/0c/46ffc4377156b1126c1bec9e177e16bb0410b592c5391e690486b21e4f62/torch-2.2.0-cp312-cp312-manylinux2014_aarch64.whl" \
+    "$ARCHIVES/torch-2.2.0-aarch64.whl" \
+    "9eeb42971619e24392c9088b5b6d387d896e267889d41d267b1fec334f5227c5"
+else
+  fetch "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-2.2.0%2Bcpu.zip" \
+    "$ARCHIVES/libtorch-2.2.0-cpu.zip" \
+    "e1f6bc48403022ff4680c7299cc8b160df146892c414b8a6b6f7d5aff65bcbce"
+fi
 # Boost comes from libboost-all-dev and is used header-only via
 # -DFETCHCONTENT_SOURCE_DIR_BOOST=/usr/include, so no archive is needed.
 fetch "https://github.com/gflags/gflags/archive/v2.2.2.zip" \
@@ -108,7 +122,20 @@ fetch "https://github.com/wenet-e2e/WeTextProcessing/archive/${WETEXT_COMMIT}.ta
   "$ARCHIVES/wetextprocessing-${WETEXT_COMMIT}.tar.gz" \
   "038a919f38378e63b1722554146de5f96164e09ad0ad7ffd2240ebbe53a3830c"
 
-extract "$ARCHIVES/libtorch-2.2.0-cpu.zip" "$BASE/libtorch"
+if [ "$ARCH" = aarch64 ]; then
+  mkdir -p "$BASE/libtorch.tmp"
+  unzip -qo "$ARCHIVES/torch-2.2.0-aarch64.whl" 'torch/include/*' 'torch/lib/*' \
+    'torch/share/*' 'torch.libs/*' -d "$BASE/libtorch.tmp"
+  # auditwheel stores BLAS/OpenMP/ARM Compute beside torch, not in torch/lib.
+  # The standalone payload uses one library directory and an explicit loader path.
+  cp -a "$BASE/libtorch.tmp/torch.libs/." "$BASE/libtorch.tmp/torch/lib/"
+  rm -rf "$BASE/libtorch.tmp/torch.libs"
+  rm -rf "$BASE/libtorch"
+  mv "$BASE/libtorch.tmp/torch" "$BASE/libtorch"
+  rmdir "$BASE/libtorch.tmp"
+else
+  extract "$ARCHIVES/libtorch-2.2.0-cpu.zip" "$BASE/libtorch"
+fi
 extract "$ARCHIVES/gflags-2.2.2.zip" "$BASE/gflags"
 extract "$ARCHIVES/glog-0.4.0.zip" "$BASE/glog"
 extract "$ARCHIVES/openfst-1.7.2.1.tar.gz" "$BASE/openfst"

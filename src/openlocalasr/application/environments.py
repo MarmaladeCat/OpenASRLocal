@@ -8,14 +8,22 @@ import signal
 import sys
 from pathlib import Path
 
-ENGINES = {"funasr": "funasr", "whisper": "faster-whisper", "sherpa": "sherpa-onnx",
-           "qwen": "qwen-asr"}
-MODULES = {"funasr": "funasr", "whisper": "faster_whisper", "sherpa": "sherpa_onnx",
-           "qwen": "qwen_asr"}
+from ..domain.environment_profiles import PROFILES, supported
+from ..storage.offline_bundle import target_platform
+
+ENGINES = {name: profile["adapters"][0] for name, profile in PROFILES.items()}
+MODULES = {name: profile["modules"][0] for name, profile in PROFILES.items()}
 
 
 def interpreter(directory):
     return Path(directory) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def native_binary(directory):
+    relative = ("Lib/site-packages/openlocalasr_wenet_native/websocket_server_main.exe"
+                if os.name == "nt" else
+                "lib/python3.12/site-packages/openlocalasr_wenet_native/websocket_server_main")
+    return Path(directory) / relative
 
 
 def product_requirement(wheelhouse=None):
@@ -33,13 +41,17 @@ def product_requirement(wheelhouse=None):
 def install_commands(python, directory, engine, device, wheelhouse=None, offline=True):
     if engine not in ENGINES or device not in {"cpu", "cuda"}:
         raise ValueError("unknown engine or device")
-    if engine == "sherpa" and device == "cuda":
-        raise ValueError("the pinned sherpa runtime is CPU-only")
+    if PROFILES[engine].get("cpu_only") and device == "cuda":
+        raise ValueError("this runtime is CPU-only")
+    if not supported(engine, target_platform()):
+        raise ValueError("runtime is unavailable on this OS/architecture")
+    if PROFILES[engine].get("supplement"):
+        raise ValueError("prepare this complete environment with the downloader, then import and install it in Settings")
     requirement = product_requirement(wheelhouse)
     local = wheelhouse if offline else None
     pip = [str(interpreter(directory)), "-m", "pip"]
     commands = [[str(python), "-m", "venv", str(directory)]]
-    if engine in {"funasr", "qwen"} or device == "cuda":
+    if PROFILES[engine]["torch"] or device == "cuda":
         commands.append([*pip, "install", "torch==2.9.1", "torchaudio==2.9.1",
                          *(["--no-index", "--find-links", str(local)] if local else
                            ["--index-url", "https://download.pytorch.org/whl/" +
@@ -68,8 +80,9 @@ class Environments:
                         entries[item["name"]] = item
                 except (OSError, ValueError, KeyError, TypeError):
                     continue
-        return {"engines": [{"id": key, "adapter": value,
-                             "devices": ["cpu"] if key == "sherpa" else ["cpu", "cuda"]}
+        return {"engines": [{"id": key, "adapter": value, "adapters": PROFILES[key]["adapters"],
+                             "title": PROFILES[key]["title"],
+                             "devices": ["cpu"] if PROFILES[key].get("cpu_only") else ["cpu", "cuda"]}
                             for key, value in ENGINES.items()],
                 "runtimes": list(entries.values()), "jobs": list(self.jobs.values()),
                 "offline_wheels": bool(self.wheelhouse)}
@@ -78,12 +91,19 @@ class Environments:
         entry = next((item for item in self.describe()["runtimes"] if item["name"] == name), None)
         if not entry or entry.get("status") != "ready":
             raise ValueError("runtime is not installed and checked")
-        if ENGINES.get(entry.get("engine")) != adapter:
+        if adapter not in PROFILES.get(entry.get("engine"), {}).get("adapters", []):
             raise ValueError("runtime engine does not match model")
         if any(device.startswith("cuda:") for device in devices) and entry["device"] != "cuda":
             raise ValueError("CUDA deployment requires a CUDA runtime")
         # Preserve the venv entry path: resolving its Python symlink loses pyvenv.cfg.
         return str(interpreter(self.root / name).absolute())
+
+    def binary(self, name):
+        self.resolve(name, "libtorch", ("cpu",))
+        path = native_binary(self.root / name)
+        if not path.is_file():
+            raise ValueError("installed WeNet runtime is missing its native executable")
+        return path.absolute()
 
     def start(self, engine, device, offline=False):
         if engine not in ENGINES or device not in {"cpu", "cuda"}:
@@ -179,6 +199,11 @@ class Environments:
             for index, command in enumerate(commands, 1):
                 job["step"] = index
                 await self._run(command, job)
+            if job["engine"] == "wenet-native":
+                binary = native_binary(directory)
+                if not binary.is_file():
+                    raise ValueError("native environment does not contain its executable")
+                binary.chmod(0o755)
             result = await self.probe(interpreter(directory), job["engine"], job["device"])
             record = {key: job[key] for key in ("name", "engine", "device")}
             if "fingerprint" in job:
@@ -199,8 +224,25 @@ class Environments:
     async def probe(self, python, engine, device):
         if engine not in ENGINES or device not in {"cpu", "cuda"}:
             raise ValueError("unknown engine or device")
-        code = ("import importlib,json,sys; importlib.import_module(" + repr(MODULES[engine]) + "); "
-                "result={'python':sys.version.split()[0],'imports':True,'inference_verified':False}; ")
+        code = ("import importlib,importlib.util,json,sys; "
+                + (f"assert importlib.util.find_spec({MODULES[engine]!r}); "
+                   if engine in {"wenet-python", "wenet-native"} else
+                   "".join(f"importlib.import_module({module!r}); " for module in PROFILES[engine]["modules"])) +
+                 "result={'python':sys.version.split()[0],'imports':True,'inference_verified':False}; ")
+        if engine == "wenet-python":
+            code += ("from openlocalasr.runtimes.sensevoice_server import _install_shims,_import_wenet; "
+                     "_install_shims(); _import_wenet(); ")
+        if engine == "wenet-native":
+            code += (
+                "import os,subprocess,pathlib; "
+                "root=pathlib.Path(importlib.util.find_spec('openlocalasr_wenet_native').origin).parent; "
+                "env=dict(os.environ); key='PATH' if os.name=='nt' else 'LD_LIBRARY_PATH'; "
+                "env[key]=str(root/'lib')+os.pathsep+env.get(key,''); "
+                "binary=root/('websocket_server_main.exe' if os.name=='nt' else 'websocket_server_main'); "
+                "p=subprocess.run([str(binary),'--help'],env=env,"
+                "stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=30); "
+                "assert p.returncode in (0,1) and 'core_number' in p.stdout, 'native executable could not load'; "
+            )
         if device == "cuda":
             code += "import torch; assert torch.version.cuda, 'runtime has no CUDA libraries'; "
             if engine == "whisper":

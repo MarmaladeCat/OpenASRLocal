@@ -30,7 +30,10 @@ async def infer(replica, pcm):
     url = f"ws://127.0.0.1:{replica.port}" + ("" if replica.native_binary else "/inference")
     headers = None if replica.native_binary else {"Authorization": "Bearer " + replica.token}
     started = time.perf_counter()
-    async with connect(url, extra_headers=headers, open_timeout=5, close_timeout=2, max_queue=32) as socket:
+    # Native workers may process a whole chunk before servicing control frames.
+    # measure() already bounds inference; match the API's loopback worker transport.
+    async with connect(url, extra_headers=headers, open_timeout=5, close_timeout=2,
+                       max_queue=32, ping_interval=None) as socket:
         await socket.send(json.dumps({"signal": "start", "nbest": 1, "continuous_decoding": True,
                                       "mode": "file", "openlocalasr_mode": "utterance",
                                       "options": {"language": None, "hotwords": []}}))

@@ -17,6 +17,9 @@ service = arguments[:1] == ["service"]
 module = ("openlocalasr.entrypoints.windows_service" if service else
           "openlocalasr.entrypoints.download_cli" if download else "openlocalasr")
 environment = dict(os.environ)
+environment.pop("PYTHONHOME", None)
+environment.pop("PYTHONPATH", None)
+environment["PYTHONDONTWRITEBYTECODE"] = "1"
 environment.setdefault("OPENLOCALASR_WHEELHOUSE", str(root / "wheels"))
 command = [str(python), "-m", module, *(arguments[1:] if download or service else arguments)]
 if os.name != "nt":

@@ -21,6 +21,7 @@ from urllib.request import urlopen
 from aiohttp import ClientSession, ClientTimeout, web
 
 from openlocalasr.api.server import HTTP_PATH, WS_PATH, create_app
+from openlocalasr.application.environments import Environments
 from openlocalasr.application.service import ServiceManager
 from openlocalasr.domain.deployments import Deployment
 from openlocalasr.storage.model_catalog import ModelDownloads
@@ -51,11 +52,18 @@ def prepare(directory, model):
 
 
 async def check(args, audio):
-    manager = ServiceManager(args.directory / "models", "unused")
+    environments = Environments(args.directory / "runtimes") if getattr(args, "runtime", "") else None
+    manager = ServiceManager(args.directory / "models", "unused", environments=environments)
+    inference_timeout = getattr(args, "inference_timeout", None)
+    if inference_timeout is not None:
+        if inference_timeout <= 0:
+            raise ValueError("inference timeout must be positive")
+        # Explicit test allowance for slow emulation; never changes product defaults.
+        manager.timeout = lambda name: inference_timeout
     started = time.monotonic()
     await manager.deploy(Deployment("acceptance", args.model, offline=True,
                                      threads=4, compute_type=args.compute_type,
-                                     python=args.engine_python))
+                                     python=args.engine_python, runtime=getattr(args, "runtime", "") or "auto"))
     await manager.deployments["acceptance"].task
     load_seconds = time.monotonic() - started
     if manager.status()["status"] != "ready":
@@ -67,7 +75,9 @@ async def check(args, audio):
     await site.start()
     base = f"http://127.0.0.1:{runner.addresses[0][1]}"
     report = {"model": args.model, "device": "cpu", "load_seconds": load_seconds,
-              "audio_sha256": hashlib.sha256(audio.read_bytes()).hexdigest(), "runs": []}
+               "audio_sha256": hashlib.sha256(audio.read_bytes()).hexdigest(), "runs": []}
+    if inference_timeout is not None:
+        report["test_inference_timeout_seconds"] = inference_timeout
     report["python"] = platform.python_version()
     report["platform"] = platform.platform()
     report["control_packages"] = {}
@@ -88,9 +98,10 @@ async def check(args, audio):
         with wave.open(str(audio), "rb") as wav:
             assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (16000, 1, 2)
             pcm = wav.readframes(wav.getnframes())
-        words = ["开放语音"] if args.model != "funasr_sensevoice_small" else []
+        capabilities = manager.describe()[0]["capabilities"]
+        words = ["开放语音"] if capabilities.get("hotwords") != "none" else []
         async with ClientSession(headers={"Authorization": "Bearer isolated-acceptance-key"},
-                                 timeout=ClientTimeout(total=180)) as client:
+                                  timeout=ClientTimeout(total=inference_timeout or 180)) as client:
             started = time.monotonic()
             async with client.post(base + HTTP_PATH, json={
                 "model": "acceptance", "parameters": {"format": "wav", "hotwords": words},
@@ -120,7 +131,7 @@ async def check(args, audio):
                 upload = asyncio.create_task(send())
                 finals, previews = [], 0
                 while True:
-                    message = await asyncio.wait_for(ws.receive_json(), 90)
+                    message = await asyncio.wait_for(ws.receive_json(), inference_timeout or 90)
                     kind = message["header"]["event"]
                     assert kind != "task-failed", message
                     if kind == "task-finished":
@@ -152,7 +163,10 @@ def main():
     parser.add_argument("--model", required=True)
     parser.add_argument("--compute-type", default="default")
     parser.add_argument("--engine-python", default="")
+    parser.add_argument("--runtime", default="", help="managed environment under directory/runtimes")
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--inference-timeout", type=float,
+                        help="explicit test-only inference budget, recorded for slow emulation")
     parser.add_argument("--directory", type=Path, default=ROOT / "test-results/engines")
     args = parser.parse_args()
     os.environ["OPENLOCALASR_DATA"] = str(args.directory / "data")

@@ -28,10 +28,53 @@ bash scripts/run.sh --model funasr_sensevoice_small
 Python 3.12.10）。两者强制内置 Python 和控制层 wheel，推理依赖之后在购物车中选择，
 仍属于 OpenLocalASR 0.15.0 制品。
 
+每次构建直接发布 `OpenLocalASR-Downloader-only_<版本>_<系统>_<架构>.zip`。
+`packaging/downloader/` 提供独立 Windows/Linux 启动脚本、双语 `README.txt` 和共用 `app/launch.py`。
+每包仅在 `app/python/` 包含自身平台的 Python/依赖，许可证在 `app/licenses/`，
+产品和原生组件 wheel 在 `app/wheels/`。核心应用和页面共用源码，不再跨系统或架构合包。
+引导程序将 WebUI 数据默认放在启动器旁的 `LocalASREnv-0.15.0/`，
+同时保留 `model`、`bundle` 和 `web` 选项；显式保存设置可选择其他绝对目标目录。
+轻量服务在 Linux 使用 `.deb`，Windows 使用 `.msi`，均自带 Python。
+`scripts/build_installers.py` 打包，`packaging/linux/` 拥有 systemd/dpkg 生命周期，
+`packaging/windows/` 初始化持久托管状态；MSI 使用 WiX 3.14.1（`--wix-bin`）。
+
 `api/downloader.py` 负责带 key 的独立服务及可取消子进程队列，
 `application/download_plan.py` 按目录推导配方，`entrypoints/download_worker.py` 准备模型、
 共享 wheel 和 schema-v2 集合。`api/downloader_web/` 静态资源随 wheel 发布。
 导入器兼容 v1/v2 文件格式，HTTP/WS 仍为 v1；两个启动器和打包资源均需原生验证。
+
+`domain/benchmark_results.py` 与设置页共享准确模型 ID 的评测数据，
+`model_presentation.py` 维护语言和分类。使用
+`python scripts/update-download-inventory.py --output src/openlocalasr/domain/model_files.json`
+刷新上游固定文件元数据，接受前审核修订、必要文件及字节总和。
+`/api/preparations` 通过元数据解析返回锁定清单，`/api/jobs` 接收其 `prepared_id`，
+按确认清单下载准确文件并执行禁网依赖完整性检查；
+来源/选择指纹及缓存哈希保护复用。`entrypoints/environment_wheels.py` 将专用前端和原生组件
+制成数据 wheel，不携带归档安装脚本。最小构建上下文和产品 wheel 均须包含三个固定原生 shell 脚本。
+
+`application/downloader_settings.py` 规范化已保存设置及目标目录内的缓存路径。
+`entrypoints/dependency_inventory.py` 使用随包 pip 的 packaging/resolvelib、PEP 658 元数据、
+有界 ZIP Range、最多四个并发索引请求及短期索引/解析缓存。
+二进制完整回退上限为 16 MiB，仅源码归档上限为 64 MiB；源码构建产物经哈希核验后复用。
+回溯结束后以最终依赖清单替换候选进度。
+仅 wheel 顶层 `.dist-info/METADATA` 描述该发行包，忽略包内附带的依赖元数据（如 setuptools）。
+`application/download_target.py` 定义显式目标标签/条件标记及连接方式的环境处理。
+禁网完整性检查使用相同的目标感知解析器，只读取本地 wheels。
+每个任务独占 `tasks/<id>/`，共享缓存复用前校验；模型族分组保留准确适配器 ID 及评测。
+
+通过 `scripts/build_wenet_native.py` 单独构建 WeNet 载荷：Windows 使用
+`--platform windows --prepare-tools`，隔离准备 MSVC 14.44、SDK 10.0.22621 和 CMake 3.28.4；
+Linux 使用 `--platform linux --arch amd64|arm64 --product-wheel <匹配产品wheel>`，
+在固定 Python 3.12.10 / Debian 12 容器中使用 CMake 3.28.6。
+ARM64 从固定哈希的官方 Torch 2.2.0 ARM64 wheel 提取 C++ 头文件和库。
+Linux 构建将归档、解压源码和编译中间产物保留在 `.cache/build/wenet-linux-<arch>/work/`，
+重试时复用；`--inputs <目录>` 可复用已有的 `wenet.tar.gz`、`boost.tar.gz`、
+匹配架构的 CMake 归档与 `dependencies/`，构建配方仍会核验归档哈希。
+跨架构容器需要已注册的模拟器。
+每个下载器要求 `.cache/build/artifacts/<os>/<arch>/wenet-native/` 中有自身平台的数据 wheel，
+或通过 `--native-wheel` 指定。`downloader_assets.py` 校验 RECORD、来源和 PE/ELF 架构，
+在 `.cache/build/native-assets/` 保留可复用副本，再加入 `app/wheels/`。下载核实不编译 WeNet。
+原生构建成功后仍需分别完成目标平台的受管安装和真实推理验收。
 
 可选引擎通过 `scripts/install-engine.py` 安装到产品自己的独立环境，参见 [共享服务](shared-service.zh-CN.md)。控制 API 不导入推理框架，工作进程配置及认证通过 stdin 传递，导入框架前完成设备绑定。文件/实时推理语义独立于 HTTP/WS 传输。
 
@@ -48,7 +91,7 @@ python scripts/test.py setup --suite core
 python scripts/test.py run --suite core
 ```
 
-真实模型及性能比较按 [测试约束](testing.zh-CN.md) 执行，固定音频、权重哈希、线程与硬件。Python 遵循本仓库 Ruff 配置。WeNet 原生方案由 `scripts/fetch-wenet-deps.sh` 及相应构建脚本准备，固定来源见 [第三方说明](../third_party/README.zh-CN.md)，不属于默认 FunASR CPU ZIP。
+真实模型及性能比较按 [测试约束](testing.zh-CN.md) 执行，固定音频、权重哈希、线程与硬件。Python 遵循本仓库 Ruff 配置。WeNet 原生方案由 `scripts/fetch-wenet-deps.sh` 及相应构建脚本准备，固定来源见 [第三方说明](../third_party/README.zh-CN.md)。
 
 ## 构建与发布
 
@@ -59,9 +102,9 @@ python scripts/build.py --deployment docker --arch amd64
 python scripts/build.py --deployment windows --arch amd64
 ```
 
-Linux 使用 Python 3.12.10 / Debian 12 容器，Windows 使用隔离原生 Python 3.12.10。原生 `--engine`、`--torch-index` 选择推理依赖，`--bundle-python` 加入私有 Python 和已安装引擎；省略则仅交付 wheels。模型权重独立准备。详见 [运行环境包](administration.zh-CN.md)。
+Linux 使用 Python 3.12.10 / Debian 12 容器，Windows 使用隔离原生 Python 3.12.10。原生 `--engine`、`--torch-index` 选择推理依赖，始终内置 Python；`--bundle-python` 保留为兼容参数。原生默认仅控制层，Docker 默认 FunASR。模型权重独立准备。详见 [运行环境包](administration.zh-CN.md)。
 
-版本为 0.15.0。候选在 `.cache/build/artifacts/<系统>/<架构>/<变体>/`，最终 `release/0.15.0/` 平铺 ZIP、镜像部署包、文档 ZIP、中英文 README、manifest.json 和 SHA256SUMS；禁止以 dist/ 为产品输出。发布器核验平台、版本、唯一候选与哈希，同源的其他平台产物才可合并。
+版本为 0.15.0。候选在 `.cache/build/artifacts/<系统>/<架构>/<变体>/`，最终 `release/0.15.0/` 平铺 DEB/MSI、下载器 ZIP、镜像部署包、文档 ZIP、中英文 README、manifest.json 和 SHA256SUMS；禁止以 dist/ 为产品输出。发布器核验平台、版本、唯一候选与哈希，同源的其他平台产物才可合并。
 
 离线 wheel 安装、pip check、CPU imports、健康查询、HTTP/WS 真实推理和安装包验收是不同层次；发布时分别记录，不能用构建成功代替。
 

@@ -153,8 +153,8 @@ selects `cpu` or `cu128`. CUDA Compose is [packaging/compose.cuda.yaml](../packa
 set `OPENLOCALASR_CONFIG_DIR` to a writable directory containing `service.json`, plus model path and published
 port. The host also needs NVIDIA Container Toolkit. Engine paths in container configs refer to
 container paths; omit `python` for the image's installed engine. Container recipes do not imply
-GPU acceptance. Release builds continue through `scripts/build.py`; default offline ZIPs contain
-FunASR CPU dependencies, not all optional adapters or GPU libraries.
+GPU acceptance. Release builds continue through `scripts/build.py`; default service DEB/MSI packages
+contain the control layer and private Python. Download/import optional inference environments separately.
 
 For example, `python scripts/build.py --deployment docker --arch amd64 --engine qwen --torch-index cu128`
 builds a separate CUDA image/bundle flavor through the product release pipeline. For a CPU

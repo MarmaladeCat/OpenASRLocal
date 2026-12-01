@@ -17,6 +17,30 @@ ROOT = Path(__file__).resolve().parents[1]
 EXTENSIONS = (".AppImage", ".deb", ".msi", ".exe", ".tar.gz", ".zip")
 
 
+def artifact_filename(name, version, platform, arch, variant, extension):
+    if variant.startswith("downloader-") and extension == ".zip":
+        return f"{name}-Downloader-only_{version}_{platform}_{arch}.zip"
+    if variant == "bundled-none-cpu" and extension in (".deb", ".msi"):
+        return f"{name}_{version}_{platform}_{arch}{extension}"
+    flavor = (variant.replace("container", "docker", 1) if variant.startswith("container")
+              else "local-" + variant if platform == "linux" and variant not in ("local", "docker-full")
+              else variant)
+    return f"{name}_{version}_{platform}_{arch}_{flavor}{extension}"
+
+
+def native_metadata(archive, variant, platform):
+    if not variant.startswith("downloader-") or platform not in {"windows", "linux"}:
+        raise ValueError("Only platform-specific downloaders are distributed as ZIP")
+    launchers = {"downloader.cmd" if platform == "windows" else "downloader.sh"}
+    roots = {Path(name).parts[0] for name in archive.namelist()}
+    if roots != {*launchers, "README.txt", "app"}:
+        raise ValueError("Downloader must expose only its launcher, README.txt and app directory")
+    info = json.loads(archive.read("app/deployment.json"))
+    if info.get("purpose") != "downloader" or info.get("engine") != "none" or not info.get("bundled_python"):
+        raise ValueError("Downloader requires private Python and control-only metadata")
+    return info
+
+
 def digest(path):
     value = hashlib.sha256()
     with path.open("rb") as stream:
@@ -74,6 +98,9 @@ def prepare_candidates(platform, arch):
     if output.exists() and (
         not marker.is_file() or json.loads(marker.read_text())["sourceDigest"] != fingerprint
     ):
+        if list((output / "wenet-native").glob("*.whl")):
+            from downloader_assets import cached_native
+            cached_native(platform, arch)
         shutil.rmtree(output)
     output.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"sourceDigest": fingerprint}))
@@ -109,6 +136,10 @@ def document_archive(target):
             "packaging/deployment/.env.example",
             "packaging/native/install.py",
             "packaging/native/run.py",
+            "packaging/downloader/README.txt",
+            "packaging/downloader/downloader.sh",
+            "packaging/downloader/downloader.cmd",
+            "packaging/downloader/launch.py",
         )
     )
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -165,7 +196,7 @@ def collect(platform, arch):
                         raise ValueError("Container version/architecture mismatch")
                 elif extension == ".zip":
                     with zipfile.ZipFile(path) as archive:
-                        info = json.loads(archive.read("deployment.json"))
+                        info = native_metadata(archive, variant.name, platform)
                     if (
                         info["product"],
                         info["version"],
@@ -178,7 +209,7 @@ def collect(platform, arch):
                 candidates.append(
                     (
                         path,
-                        f"{name}_{version}_{platform}_{arch}_{variant.name.replace('container', 'docker', 1) if variant.name.startswith('container') else 'local-' + variant.name if platform == 'linux' and variant.name not in ('local', 'docker-full') else variant.name}{extension}",
+                        artifact_filename(name, version, platform, arch, variant.name, extension),
                         variant.name,
                     )
                 )
@@ -198,6 +229,8 @@ def collect(platform, arch):
             previous = json.loads(previous_manifest.read_text())
             if previous["version"] == version and previous["sourceDigest"] == fingerprint:
                 for record in previous["artifacts"]:
+                    if record.get("platform") == "multi":
+                        continue
                     if record["kind"] != "installer" or (
                         record["platform"],
                         record["architecture"],
@@ -223,7 +256,7 @@ def collect(platform, arch):
                     "kind": "installer",
                     "platform": platform,
                     "architecture": arch,
-                    "deployment": "docker"
+                    "deployment": "downloader" if variant.startswith("downloader-") else "docker"
                     if variant.startswith("container") or variant == "docker-full"
                     else "windows"
                     if platform == "windows"

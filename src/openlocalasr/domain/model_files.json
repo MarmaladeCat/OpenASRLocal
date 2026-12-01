@@ -1,0 +1,823 @@
+{
+  "parakeet_tdt_v3": {
+    "model": "parakeet_tdt_v3",
+    "repository": "nvidia/parakeet-tdt-0.6b-v3",
+    "revision": "541d1f99c6b0c3cd0b11a95167540bb8edefd82b",
+    "kind": "files",
+    "files": [
+      {
+        "path": "config.json",
+        "bytes": 1153,
+        "digest": "969c65410a736e4a3922f968b3481b2418aba786",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "generation_config.json",
+        "bytes": 289,
+        "digest": "e368b292e2ad5232aae2a3e45f4761097e5fc216",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "model.safetensors",
+        "bytes": 2508311120,
+        "digest": "3a2026366188c8c68598edbbff92f8d11590a08e0ae2e6775544e7b07d6a5e11",
+        "algorithm": "sha256"
+      },
+      {
+        "path": "processor_config.json",
+        "bytes": 392,
+        "digest": "7acffca89b7dd12e0ebcd085c7181c91cae6575c",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "tokenizer.json",
+        "bytes": 1159960,
+        "digest": "a10a554cf61e38108756650018d5781ae9675c1d",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "bytes": 290,
+        "digest": "8a31c60ee8ce7b81b999061d3a233845cf8bd033",
+        "algorithm": "git-sha1"
+      }
+    ],
+    "download_bytes": 2509473204,
+    "weight_bytes": 2508311120
+  },
+  "qwen3_asr_1_7b": {
+    "model": "qwen3_asr_1_7b",
+    "repository": "Qwen/Qwen3-ASR-1.7B-hf",
+    "revision": "bcd2b5b7f32b480ab5790554cfa8347f246a14f3",
+    "kind": "files",
+    "files": [
+      {
+        "path": "chat_template.jinja",
+        "bytes": 1434,
+        "digest": "491fff331513a97316daf53591c7b9b9da53ef8c",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "config.json",
+        "bytes": 2399,
+        "digest": "331292992b1933c69fc83d77f0de560ab122a0d5",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "generation_config.json",
+        "bytes": 165,
+        "digest": "3ed98c80087572bad932a83279c5602e58bbfc5c",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "model.safetensors",
+        "bytes": 4076193080,
+        "digest": "2db53c7d81bd9b8cbc6a074e89be2c968a0d373fb4ee68bb1b1e14f7042dfee1",
+        "algorithm": "sha256"
+      },
+      {
+        "path": "processor_config.json",
+        "bytes": 487,
+        "digest": "a07dff48032bed341260501d6688036c6fd7f3ef",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "tokenizer.json",
+        "bytes": 11429653,
+        "digest": "fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05",
+        "algorithm": "sha256"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "bytes": 998,
+        "digest": "aa62b6c06ab8a704dc0895420fb1d2515954a49c",
+        "algorithm": "git-sha1"
+      }
+    ],
+    "download_bytes": 4087628216,
+    "weight_bytes": 4076193080
+  },
+  "whisper_large_v3_turbo": {
+    "model": "whisper_large_v3_turbo",
+    "repository": "openai/whisper-large-v3-turbo",
+    "revision": "41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+    "kind": "files",
+    "files": [
+      {
+        "path": "added_tokens.json",
+        "bytes": 34648,
+        "digest": "1b33526d33aaa60d79f78ae8651dae50b730185a",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "config.json",
+        "bytes": 1256,
+        "digest": "ad2f44ff1ed66e12765b2392dc041469db91a462",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "generation_config.json",
+        "bytes": 3772,
+        "digest": "cbe752958dc3e4671b0e0220aa1c545423a6d5f5",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "merges.txt",
+        "bytes": 493869,
+        "digest": "6038932a2a1f09a66991b1c2adae0d14066fa29e",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "model.safetensors",
+        "bytes": 1617824864,
+        "digest": "542566a422ae4f3fd23f1ba11add198fca01bbf82e66e6a2857b3f608b1eb9d1",
+        "algorithm": "sha256"
+      },
+      {
+        "path": "normalizer.json",
+        "bytes": 52666,
+        "digest": "dd6ae819ad738ac1a546e9f9282ef325c33b9ea0",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "bytes": 340,
+        "digest": "931c77a740890c46365c7ae0c9d350ba3cca908f",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "special_tokens_map.json",
+        "bytes": 2186,
+        "digest": "312bc106291bb51bf2cc1648df070bef963a0639",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "tokenizer.json",
+        "bytes": 2710337,
+        "digest": "17456db595adc78a973f97d69d8cb50bc87c0b1c",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "bytes": 282843,
+        "digest": "06ffdc8308eae6bb7bd1fdd81e94b0a881a539ab",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "vocab.json",
+        "bytes": 1036558,
+        "digest": "0f3456460629e21d559c6daa23ab6ce3644e8271",
+        "algorithm": "git-sha1"
+      }
+    ],
+    "download_bytes": 1622443339,
+    "weight_bytes": 1617824864
+  },
+  "sensevoice_small": {
+    "model": "sensevoice_small",
+    "repository": "",
+    "revision": "master",
+    "kind": "archive",
+    "files": [
+      {
+        "path": "sensevoice_small.tar.gz",
+        "bytes": 867867663,
+        "modified": 1766056363,
+        "algorithm": "upstream-archive"
+      }
+    ],
+    "download_bytes": 867867663,
+    "weight_bytes": null
+  },
+  "wenetspeech_u2pp_conformer_libtorch": {
+    "model": "wenetspeech_u2pp_conformer_libtorch",
+    "repository": "",
+    "revision": "master",
+    "kind": "archive",
+    "files": [
+      {
+        "path": "wenetspeech_u2pp_conformer_libtorch.tar.gz",
+        "bytes": 652774919,
+        "modified": 1702886498,
+        "algorithm": "upstream-archive"
+      }
+    ],
+    "download_bytes": 652774919,
+    "weight_bytes": null
+  },
+  "sos5537_wenetspeech_u2pp_conformer_libtorch": {
+    "model": "sos5537_wenetspeech_u2pp_conformer_libtorch",
+    "repository": "",
+    "revision": "master",
+    "kind": "archive",
+    "files": [
+      {
+        "path": "sos5537_wenetspeech_u2pp_conformer_libtorch.tar.gz",
+        "bytes": 481976187,
+        "modified": 1702887364,
+        "algorithm": "upstream-archive"
+      }
+    ],
+    "download_bytes": 481976187,
+    "weight_bytes": null
+  },
+  "aishell2_u2pp_conformer_libtorch": {
+    "model": "aishell2_u2pp_conformer_libtorch",
+    "repository": "",
+    "revision": "master",
+    "kind": "archive",
+    "files": [
+      {
+        "path": "aishell2_u2pp_conformer_libtorch.tar.gz",
+        "bytes": 198416724,
+        "modified": 1686548798,
+        "algorithm": "upstream-archive"
+      }
+    ],
+    "download_bytes": 198416724,
+    "weight_bytes": null
+  },
+  "librispeech_u2pp_conformer_libtorch": {
+    "model": "librispeech_u2pp_conformer_libtorch",
+    "repository": "",
+    "revision": "master",
+    "kind": "archive",
+    "files": [
+      {
+        "path": "librispeech_u2pp_conformer_libtorch.tar.gz",
+        "bytes": 265996043,
+        "modified": 1702471646,
+        "algorithm": "upstream-archive"
+      }
+    ],
+    "download_bytes": 265996043,
+    "weight_bytes": null
+  },
+  "funasr_paraformer_zh": {
+    "model": "funasr_paraformer_zh",
+    "repository": "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+    "revision": "master",
+    "kind": "files",
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 20405,
+        "digest": "efd38df06f3f37e337d54bbdb19ba0d1eeaefe7de84e7a0a2acbec213c8ab79c",
+        "algorithm": "sha256",
+        "revision": "6059253cbfda9ea43d6c6f198d38854f09adb298"
+      },
+      {
+        "path": "am.mvn",
+        "bytes": 11203,
+        "digest": "29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5",
+        "algorithm": "sha256",
+        "revision": "b0bf20ac984e61faae6d997e1c9af20c9b1b48d5"
+      },
+      {
+        "path": "config.yaml",
+        "bytes": 2509,
+        "digest": "bfd424b9f61846aac63591e96fe24d66b35f4643bddcb4b9bb759db8f987ab79",
+        "algorithm": "sha256",
+        "revision": "ff922d0e9af830cee4d1ec9b57b193196941efd8"
+      },
+      {
+        "path": "configuration.json",
+        "bytes": 472,
+        "digest": "b7d2917954fc547e43ad61486a5248596738cf5909907eade11e71c56f446f34",
+        "algorithm": "sha256",
+        "revision": "ff922d0e9af830cee4d1ec9b57b193196941efd8"
+      },
+      {
+        "path": "example/asr_example.wav",
+        "bytes": 177572,
+        "digest": "a1bd32dc78493c123f9625a66deee562aed2895f53fbc39f2cca3be7e6f4f20f",
+        "algorithm": "sha256",
+        "revision": "17d593c496945f14a7ac387dc47e20a3333a7f9f"
+      },
+      {
+        "path": "model.pt",
+        "bytes": 880502012,
+        "digest": "5bba782a5e9196166233b9ab12ba04cadff9ef9212b4ff6153ed9290ff679025",
+        "algorithm": "sha256",
+        "revision": "ff922d0e9af830cee4d1ec9b57b193196941efd8"
+      },
+      {
+        "path": "seg_dict",
+        "bytes": 8287834,
+        "digest": "59a2ef803a3f1648ad03a2e1480db1c1ee0c0d7dc4ef4dbd16cea33944329022",
+        "algorithm": "sha256",
+        "revision": "b0bf20ac984e61faae6d997e1c9af20c9b1b48d5"
+      },
+      {
+        "path": "tokens.json",
+        "bytes": 93676,
+        "digest": "2b20c2b12572d682afff84ce1c8d560f67b8b32a4c1f21567411d141ed352127",
+        "algorithm": "sha256",
+        "revision": "ff922d0e9af830cee4d1ec9b57b193196941efd8"
+      }
+    ],
+    "download_bytes": 889095683,
+    "weight_bytes": 880502012
+  },
+  "funasr_paraformer_en": {
+    "model": "funasr_paraformer_en",
+    "repository": "iic/speech_paraformer_asr-en-16k-vocab4199-pytorch",
+    "revision": "master",
+    "kind": "files",
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 19561,
+        "digest": "39e63812ea7fa49f925e16e16d89be4c6cb79e5d257b50f8642361f6803dd5ac",
+        "algorithm": "sha256",
+        "revision": "61fcafb449f1cf3deffafc36f6b8881adb1d3892"
+      },
+      {
+        "path": "am.mvn",
+        "bytes": 11200,
+        "digest": "bc4fefaae1dc585d3ece0fc7f39ab3e4689a7cca96c0d76d5a9bf27f81c44d08",
+        "algorithm": "sha256",
+        "revision": "0f9b90fc2114ca99d8d64861650e4488369b7ef4"
+      },
+      {
+        "path": "config.yaml",
+        "bytes": 2509,
+        "digest": "bfd424b9f61846aac63591e96fe24d66b35f4643bddcb4b9bb759db8f987ab79",
+        "algorithm": "sha256",
+        "revision": "61fcafb449f1cf3deffafc36f6b8881adb1d3892"
+      },
+      {
+        "path": "configuration.json",
+        "bytes": 452,
+        "digest": "ba634e2e4a7afa24e193341529c985b8319729cd967fe0701d39b6aee59ee5df",
+        "algorithm": "sha256",
+        "revision": "61fcafb449f1cf3deffafc36f6b8881adb1d3892"
+      },
+      {
+        "path": "example/asr_example.wav",
+        "bytes": 71244,
+        "digest": "fee8e0460ca707f108782be0d93c555bf34fb6b1cb297e5fceed70192cc65f9b",
+        "algorithm": "sha256",
+        "revision": "3f85f07f00ee971a46f3e14f0419f47667b7d96e"
+      },
+      {
+        "path": "model.pt",
+        "bytes": 863482281,
+        "digest": "97395fee3659d3f370e88e8fdc6235d179ba484714f2f18d1b71189338f7c9bb",
+        "algorithm": "sha256",
+        "revision": "61fcafb449f1cf3deffafc36f6b8881adb1d3892"
+      },
+      {
+        "path": "seg_dict",
+        "bytes": 71543175,
+        "digest": "1267c41be0f30da338eead8cd94d66e4261001b030a141c59d2915791c2a2211",
+        "algorithm": "sha256",
+        "revision": "c3ffd7c13663b43995a6091a278ff1382b3f1328"
+      },
+      {
+        "path": "tokens.json",
+        "bytes": 56302,
+        "digest": "e61b2a71ffc424f7dd74bdd9d610752f890ff6156c18726c07767b965bc8e52e",
+        "algorithm": "sha256",
+        "revision": "61fcafb449f1cf3deffafc36f6b8881adb1d3892"
+      }
+    ],
+    "download_bytes": 935186724,
+    "weight_bytes": 863482281
+  },
+  "funasr_seaco_paraformer": {
+    "model": "funasr_seaco_paraformer",
+    "repository": "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+    "revision": "master",
+    "kind": "files",
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 13677,
+        "digest": "c92fa06ad63cc9962b9515eb23872f8ed8052fecb4f2df90ec7d0cdbaf916b9f",
+        "algorithm": "sha256",
+        "revision": "0141367fdc9b6ba58b0442ef34bceb56a6c1789c"
+      },
+      {
+        "path": "am.mvn",
+        "bytes": 11203,
+        "digest": "29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5",
+        "algorithm": "sha256",
+        "revision": "a4bdbb9209c097578115cb7416be30062da6a002"
+      },
+      {
+        "path": "asr_example_hotword.wav",
+        "bytes": 253642,
+        "digest": "51792bc95be33075c1a8abb9afb76ad9f72943e84cd723cc8825b2678799b004",
+        "algorithm": "sha256",
+        "revision": "d69379207930142276ff3b36d9992b86896a44f7"
+      },
+      {
+        "path": "config.yaml",
+        "bytes": 3477,
+        "digest": "6602efa95e4c7248e1d1030f7ff454a3c9af0f57c335ed87f35260cd7faec35d",
+        "algorithm": "sha256",
+        "revision": "230c2607647b198757f51733f90764158ae2f30f"
+      },
+      {
+        "path": "configuration.json",
+        "bytes": 478,
+        "digest": "1acac324430b5a4680ef5ee2947575443ab2039a92c8a0551665f6bc9a606b41",
+        "algorithm": "sha256",
+        "revision": "685e5c083956cd98ac45986dae5fde4cfc08d42c"
+      },
+      {
+        "path": "example/asr_example.wav",
+        "bytes": 144770,
+        "digest": "2ffa478de2cd570dd54e8762008cd6bbde9871fd79757f1cdbbec7d6b7b49274",
+        "algorithm": "sha256",
+        "revision": "a4bdbb9209c097578115cb7416be30062da6a002"
+      },
+      {
+        "path": "example/hotword.txt",
+        "bytes": 7,
+        "digest": "c16dbde81120bb4be3a3a0838ec692da0ab4f0b6503aea9348bf318186e5a452",
+        "algorithm": "sha256",
+        "revision": "a4bdbb9209c097578115cb7416be30062da6a002"
+      },
+      {
+        "path": "model.pt",
+        "bytes": 989763045,
+        "digest": "3d491689244ec5dfbf9170ef3827c358aa10f1f20e42a7c59e15e688647946d1",
+        "algorithm": "sha256",
+        "revision": "685e5c083956cd98ac45986dae5fde4cfc08d42c"
+      },
+      {
+        "path": "seg_dict",
+        "bytes": 8287834,
+        "digest": "59a2ef803a3f1648ad03a2e1480db1c1ee0c0d7dc4ef4dbd16cea33944329022",
+        "algorithm": "sha256",
+        "revision": "a4bdbb9209c097578115cb7416be30062da6a002"
+      },
+      {
+        "path": "tokens.json",
+        "bytes": 93676,
+        "digest": "2b20c2b12572d682afff84ce1c8d560f67b8b32a4c1f21567411d141ed352127",
+        "algorithm": "sha256",
+        "revision": "685e5c083956cd98ac45986dae5fde4cfc08d42c"
+      }
+    ],
+    "download_bytes": 998571809,
+    "weight_bytes": 989763045
+  },
+  "funasr_sensevoice_small": {
+    "model": "funasr_sensevoice_small",
+    "repository": "iic/SenseVoiceSmall",
+    "revision": "master",
+    "kind": "files",
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 12091,
+        "digest": "1e9a3ad58f907aeb099a650a2f2565c64f9936820c8654016c3980b767a6407b",
+        "algorithm": "sha256",
+        "revision": "7bf452403abd7353a300cd760f7adae7701c92c1"
+      },
+      {
+        "path": "am.mvn",
+        "bytes": 11203,
+        "digest": "29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5",
+        "algorithm": "sha256",
+        "revision": "70514a3da51f1160f51d18449dab6128bbd4928b"
+      },
+      {
+        "path": "chn_jpn_yue_eng_ko_spectok.bpe.model",
+        "bytes": 377341,
+        "digest": "aa87f86064c3730d799ddf7af3c04659151102cba548bce325cf06ba4da4e6a8",
+        "algorithm": "sha256",
+        "revision": "70514a3da51f1160f51d18449dab6128bbd4928b"
+      },
+      {
+        "path": "config.yaml",
+        "bytes": 1855,
+        "digest": "f71e239ba36705564b5bf2d2ffd07eece07b8e3f2bbf6d2c99d8df856339ac19",
+        "algorithm": "sha256",
+        "revision": "70514a3da51f1160f51d18449dab6128bbd4928b"
+      },
+      {
+        "path": "configuration.json",
+        "bytes": 396,
+        "digest": "02810a7f8e9e8aee10370a265f7e799728ce25b4c00cdbf4602b303ee395a38e",
+        "algorithm": "sha256",
+        "revision": "70514a3da51f1160f51d18449dab6128bbd4928b"
+      },
+      {
+        "path": "example/.DS_Store",
+        "bytes": 6148,
+        "digest": "162f733224c8f768c276ac6aa95c13665a972f269d4ae53d44d8b68d740884e3",
+        "algorithm": "sha256",
+        "revision": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+      },
+      {
+        "path": "example/en.mp3",
+        "bytes": 57441,
+        "digest": "f10378336a4e584f3f63799e62f99d5add3c2a401b51d3abe7d3a3a82f255ada",
+        "algorithm": "sha256",
+        "revision": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+      },
+      {
+        "path": "example/ja.mp3",
+        "bytes": 57837,
+        "digest": "496dbc43b289e1d0d0cb916df9737450bca56acd8aaca046a7a2472363b1be53",
+        "algorithm": "sha256",
+        "revision": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+      },
+      {
+        "path": "example/ko.mp3",
+        "bytes": 27909,
+        "digest": "8612f62db8319a6cb4ab4b1d2039bfc32f174f89611889ddafdeb5c0a6070b5f",
+        "algorithm": "sha256",
+        "revision": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+      },
+      {
+        "path": "example/yue.mp3",
+        "bytes": 31246,
+        "digest": "5098eebc13530a66e4eac1f30d3246e65c9cfc4e096665f9d395aca8eff0d181",
+        "algorithm": "sha256",
+        "revision": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+      },
+      {
+        "path": "example/zh.mp3",
+        "bytes": 44973,
+        "digest": "0e64de19e4ff9a02e682955c9112f32d2317cfdbb5bc2f3504664044c993f195",
+        "algorithm": "sha256",
+        "revision": "6709c4c1685db2a3d5cb9a7a27a09872c4c5e7e6"
+      },
+      {
+        "path": "model.pt",
+        "bytes": 936291369,
+        "digest": "833ca2dcfdf8ec91bd4f31cfac36d6124e0c459074d5e909aec9cabe6204a3ea",
+        "algorithm": "sha256",
+        "revision": "70514a3da51f1160f51d18449dab6128bbd4928b"
+      },
+      {
+        "path": "tokens.json",
+        "bytes": 352064,
+        "digest": "a2594fc1474e78973149cba8cd1f603ebed8c39c7decb470631f66e70ce58e97",
+        "algorithm": "sha256",
+        "revision": "43d0ed61231c41f8393fa347b838a1f6e2d264f6"
+      }
+    ],
+    "download_bytes": 937271873,
+    "weight_bytes": 936291369
+  },
+  "funasr_ct_punc": {
+    "model": "funasr_ct_punc",
+    "repository": "iic/punc_ct-transformer_zh-cn-common-vocab272727-pytorch",
+    "revision": "master",
+    "kind": "files",
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 11564,
+        "digest": "ec69d294e9975c70ddd04c883559e656e7032eed57cf578e536db95efe9ecf02",
+        "algorithm": "sha256",
+        "revision": "d488ddd5985989501d57bce7f7a4d4dcfca779d0"
+      },
+      {
+        "path": "config.yaml",
+        "bytes": 810,
+        "digest": "a56ec10925b06fa976ad51af373396be2b13e1eb8dc62a5426b5adebaba7071d",
+        "algorithm": "sha256",
+        "revision": "1ac4a02ea37dc2c8f0606d67447e816ea518efa3"
+      },
+      {
+        "path": "configuration.json",
+        "bytes": 373,
+        "digest": "ebca5ff883e03585b2eec84ce80573f851658bdc61f2887db7d076afe6facd91",
+        "algorithm": "sha256",
+        "revision": "524de490e17649ffa0900a02ab5b1a66656c7c96"
+      },
+      {
+        "path": "example/punc_example.txt",
+        "bytes": 863,
+        "digest": "1905542a6e78e344504a3b56cbc772eb391a20eb7eac71830f837852b558dd0c",
+        "algorithm": "sha256",
+        "revision": "696f5012f767678dd47155dc080ed825198d4c16"
+      },
+      {
+        "path": "model.pt",
+        "bytes": 291979892,
+        "digest": "a5818bb9d933805a916eebe41eb41648f7f9caad30b4bd59d56f3ca135421916",
+        "algorithm": "sha256",
+        "revision": "524de490e17649ffa0900a02ab5b1a66656c7c96"
+      },
+      {
+        "path": "tokens.json",
+        "bytes": 4207480,
+        "digest": "c960ab87bccea4aa15cf49a59f71973c2c330b46668048cd8da253749ec71ee3",
+        "algorithm": "sha256",
+        "revision": "ef1404c5287d1e1fcb43cb1f5346ee80674b8aff"
+      }
+    ],
+    "download_bytes": 296200982,
+    "weight_bytes": 291979892
+  },
+  "whisper_small": {
+    "model": "whisper_small",
+    "repository": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "kind": "files",
+    "files": [
+      {
+        "path": "config.json",
+        "bytes": 2370,
+        "digest": "e5047537059bd8f182d9ca64c470201585015187",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "model.bin",
+        "bytes": 483546902,
+        "digest": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671",
+        "algorithm": "sha256"
+      },
+      {
+        "path": "tokenizer.json",
+        "bytes": 2203239,
+        "digest": "7818adb6de9fa3064d3ff81226fdd675be1f6344",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "vocabulary.txt",
+        "bytes": 459861,
+        "digest": "c9074644d9d1205686f16d411564729461324b75",
+        "algorithm": "git-sha1"
+      }
+    ],
+    "download_bytes": 486212372,
+    "weight_bytes": 483546902
+  },
+  "whisper_large_v3": {
+    "model": "whisper_large_v3",
+    "repository": "Systran/faster-whisper-large-v3",
+    "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
+    "kind": "files",
+    "files": [
+      {
+        "path": "config.json",
+        "bytes": 2394,
+        "digest": "75336feae814999bae6ccccdecf177639ffc6f9d",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "model.bin",
+        "bytes": 3087284237,
+        "digest": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+        "algorithm": "sha256"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "bytes": 340,
+        "digest": "931c77a740890c46365c7ae0c9d350ba3cca908f",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "tokenizer.json",
+        "bytes": 2480617,
+        "digest": "3a5e2ba63acdcac9a19ba56cf9bd27f185bfff61",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "vocabulary.json",
+        "bytes": 1068114,
+        "digest": "0adcd01e7c237205d593b707e66dd5d7bc785d2d",
+        "algorithm": "git-sha1"
+      }
+    ],
+    "download_bytes": 3090835702,
+    "weight_bytes": 3087284237
+  },
+  "qwen3_asr_06b": {
+    "model": "qwen3_asr_06b",
+    "repository": "Qwen/Qwen3-ASR-0.6B",
+    "revision": "5eb144179a02acc5e5ba31e748d22b0cf3e303b0",
+    "kind": "files",
+    "files": [
+      {
+        "path": "chat_template.json",
+        "bytes": 1161,
+        "digest": "c44736493efd71ec96218cc626904698cdb13235",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "config.json",
+        "bytes": 6193,
+        "digest": "8113d596dec2d1a2ef4552edfe005ee84d16d9ec",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "generation_config.json",
+        "bytes": 142,
+        "digest": "7382a4d347c0a865b76bb1b8277f66a5ac312854",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "merges.txt",
+        "bytes": 1671853,
+        "digest": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "model.safetensors",
+        "bytes": 1876091704,
+        "digest": "79d6cbd4c98c7bbffe9db2edac07f56cd6637d0d5944b27f6c2b8353840323ea",
+        "algorithm": "sha256"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "bytes": 330,
+        "digest": "8f7f07346466d5d494ec0d4969d1c3d0190eed72",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "bytes": 12487,
+        "digest": "b93109843922a40c6654c5449d3bf95372267c66",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "vocab.json",
+        "bytes": 2776833,
+        "digest": "4783fe10ac3adce15ac8f358ef5462739852c569",
+        "algorithm": "git-sha1"
+      }
+    ],
+    "download_bytes": 1880560703,
+    "weight_bytes": 1876091704
+  },
+  "qwen3_asr_17b": {
+    "model": "qwen3_asr_17b",
+    "repository": "Qwen/Qwen3-ASR-1.7B",
+    "revision": "7278e1e70fe206f11671096ffdd38061171dd6e5",
+    "kind": "files",
+    "files": [
+      {
+        "path": "chat_template.json",
+        "bytes": 1161,
+        "digest": "c44736493efd71ec96218cc626904698cdb13235",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "config.json",
+        "bytes": 6194,
+        "digest": "2bc16c9d4ca08963715cfb94d879799b9adbd0e9",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "generation_config.json",
+        "bytes": 142,
+        "digest": "7382a4d347c0a865b76bb1b8277f66a5ac312854",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "merges.txt",
+        "bytes": 1671853,
+        "digest": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "model-00001-of-00002.safetensors",
+        "bytes": 4220320824,
+        "digest": "a4cd1f1a04d90b757dc7f7dd26254e69a013b19e80efe590a83c6a3bde8608d6",
+        "algorithm": "sha256"
+      },
+      {
+        "path": "model-00002-of-00002.safetensors",
+        "bytes": 478200688,
+        "digest": "6e0b9d9e09e2e0238e7ef3cc8a484ab387e91b90f1900bedf88bc92d7929ccfc",
+        "algorithm": "sha256"
+      },
+      {
+        "path": "model.safetensors.index.json",
+        "bytes": 64821,
+        "digest": "1048a4eb4f21fef9aea06d8568a784b2b5595689",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "bytes": 330,
+        "digest": "8f7f07346466d5d494ec0d4969d1c3d0190eed72",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "bytes": 12487,
+        "digest": "b93109843922a40c6654c5449d3bf95372267c66",
+        "algorithm": "git-sha1"
+      },
+      {
+        "path": "vocab.json",
+        "bytes": 2776833,
+        "digest": "4783fe10ac3adce15ac8f358ef5462739852c569",
+        "algorithm": "git-sha1"
+      }
+    ],
+    "download_bytes": 4703055333,
+    "weight_bytes": 4698521512
+  }
+}

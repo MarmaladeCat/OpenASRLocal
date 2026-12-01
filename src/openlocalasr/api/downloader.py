@@ -2,6 +2,8 @@
 
 import argparse
 import asyncio
+import copy
+import hashlib
 import ipaddress
 import json
 import os
@@ -18,6 +20,8 @@ from aiohttp import web
 
 from .. import __version__
 from ..application.download_plan import catalog_rows, make_plan
+from ..application.downloader_settings import cache_environment, preferences
+from ..domain.benchmark_results import reference_results
 from ..entrypoints.offline_cli import endpoint
 from ..storage.offline_bundle import canonical
 
@@ -25,12 +29,19 @@ DEFAULT_PORT = 10096
 
 
 def network_settings(body):
-    if not isinstance(body, dict) or set(body) - {"hf_endpoint", "index_url", "torch_index", "proxy"}:
+    if not isinstance(body, dict) or set(body) - {"hf_endpoint", "index_url", "torch_index", "proxy", "connection"}:
         raise ValueError("invalid network settings")
     result = {"hf_endpoint": endpoint(body.get("hf_endpoint", "https://huggingface.co")),
               "index_url": endpoint(body.get("index_url", "https://pypi.org/simple")),
               "torch_index": endpoint(body["torch_index"]) if body.get("torch_index") else "",
-              "proxy": body.get("proxy", "")}
+               "proxy": body.get("proxy", ""),
+               "connection": body.get("connection", "proxy" if body.get("proxy") else "direct")}
+    if result["connection"] not in {"direct", "proxy", "environment"}:
+        raise ValueError("invalid connection mode")
+    if result["connection"] != "proxy":
+        result["proxy"] = ""
+    elif not result["proxy"]:
+        raise ValueError("provide an HTTP(S) proxy or select direct connection")
     proxy = result["proxy"]
     if not isinstance(proxy, str) or len(proxy) > 2048:
         raise ValueError("invalid proxy")
@@ -42,7 +53,7 @@ def network_settings(body):
 
 
 class DownloadQueue:
-    def __init__(self, root, product_wheel=None):
+    def __init__(self, root, product_wheel=None, *, locator=None, own_lock=False):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.product_wheel = str(Path(product_wheel).resolve()) if product_wheel else ""
@@ -50,6 +61,20 @@ class DownloadQueue:
         self.tasks = {}
         self.children = {}
         self.closed = False
+        self.locator = Path(locator) if locator else None
+        self.lock = work_lock(self.root) if own_lock else None
+        if self.lock:
+            self.lock.__enter__()
+        self.settings = preferences({}, self.root, network_settings)
+        settings_path = self.root / "settings.json"
+        try:
+            if settings_path.is_file():
+                self.settings = preferences({**json.loads(settings_path.read_text()),
+                                             "work_directory": str(self.root)}, self.root, network_settings)
+        except (OSError, ValueError, TypeError):
+            if self.lock:
+                self.lock.__exit__(None, None, None)
+            raise ValueError("saved downloader settings are invalid") from None
         # Results are credentials-free and survive a downloader restart.
         for path in sorted((self.root / "jobs").glob("*.json"))[-100:]:
             try:
@@ -63,6 +88,50 @@ class DownloadQueue:
                 continue
         self.semaphore = asyncio.Semaphore(1)
 
+    def save_settings(self, body):
+        settings = preferences(body, self.root, network_settings)
+        target = Path(settings["work_directory"])
+        changed_directory = target != self.root
+        if changed_directory and any(not task.done() for task in self.tasks.values()):
+            raise RuntimeError("wait for active jobs before changing the download target directory")
+        candidate = None
+        previous = None
+        path = target / "settings.json"
+        written = False
+        try:
+            if changed_directory:
+                candidate = DownloadQueue(target, self.product_wheel, own_lock=True)
+            persisted = copy.deepcopy(settings)
+            # A Save action applies credentials for this session only.
+            persisted["network"]["proxy"] = ""
+            if persisted["network"]["connection"] == "proxy":
+                persisted["network"]["connection"] = "direct"
+            previous = path.read_bytes() if path.is_file() else None
+            temporary = path.with_suffix(".tmp")
+            temporary.write_bytes(canonical(persisted))
+            temporary.replace(path)
+            written = True
+            if changed_directory and self.locator:
+                pointer = self.locator.with_suffix(".tmp")
+                pointer.write_bytes(canonical({"work_directory": str(target)}))
+                pointer.replace(self.locator)
+        except (OSError, ValueError):
+            if written:
+                if previous is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(previous)
+            if candidate and candidate.lock:
+                candidate.lock.__exit__(None, None, None)
+            raise ValueError("could not save settings in the selected download directory") from None
+        if candidate:
+            if self.lock:
+                self.lock.__exit__(None, None, None)
+            self.root, self.lock, self.jobs = candidate.root, candidate.lock, candidate.jobs
+            self.tasks = {}
+        self.settings = settings
+        return copy.deepcopy(settings)
+
     def save(self, job):
         directory = self.root / "jobs"
         directory.mkdir(exist_ok=True)
@@ -71,16 +140,33 @@ class DownloadQueue:
         temporary.write_bytes(canonical(job))
         temporary.replace(path)
 
-    def submit(self, selection, settings):
+    def submit(self, selection, settings, *, preparation=False, prepared_id=None):
         if self.closed:
             raise RuntimeError("downloader is closing")
         if sum(not task.done() for task in self.tasks.values()) >= 8:
             raise RuntimeError("download queue is full")
-        plan = make_plan(selection, self.root / "models")
+        plan = make_plan(selection, self.root / "models", settings["torch_index"])
+        settings = {**settings, "target": plan["target"]}
+        settings_id = hashlib.sha256(canonical(settings)).hexdigest()
+        selection_id = hashlib.sha256(canonical(selection)).hexdigest()
+        if prepared_id is not None and (not isinstance(prepared_id, str) or not prepared_id):
+            raise ValueError("invalid prepared inventory ID")
+        if prepared_id:
+            previous = self.jobs.get(prepared_id)
+            if (not previous or previous.get("kind") != "preparation" or previous["status"] != "ready"
+                    or previous.get("selection_id") != selection_id
+                    or previous.get("settings_id") != settings_id):
+                raise ValueError("selection or network settings changed; prepare the download inventory again")
+            plan = copy.deepcopy(previous["result"]["plan"])
         if plan["environments"] and (not self.product_wheel or not Path(self.product_wheel).is_file()):
             raise ValueError("Start with --product-wheel or a native release containing wheels/")
         identifier = uuid.uuid4().hex
+        directory = self.root / "tasks" / identifier
+        directory.mkdir(parents=True)
         job = {"id": identifier, "status": "queued", "phase": "queued", "plan": plan,
+               "directory": str(directory),
+               "kind": "preparation" if preparation else "download",
+               "selection_id": selection_id, "settings_id": settings_id,
                "received": 0, "total": 0, "completed": 0,
                "steps": len(plan["models"]) + len(plan["environments"]) + 1,
                "error": "", "item": ""}
@@ -97,10 +183,12 @@ class DownloadQueue:
                 job.update(status="running", phase="starting")
                 self.save(job)
                 spawning = asyncio.create_task(asyncio.create_subprocess_exec(
-                    sys.executable, "-u", "-m", "openlocalasr.entrypoints.download_worker",
+                    sys.executable, "-B", "-u", "-m", "openlocalasr.entrypoints.download_worker",
                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL, start_new_session=os.name != "nt",
-                    env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2])}))
+                    limit=16 * 1024**2,
+                    env={**cache_environment(self.root),
+                         "PYTHONPATH": str(Path(__file__).resolve().parents[2])}))
                 child = await asyncio.shield(spawning)
                 self.children[job["id"]] = child
                 data = {"job": job, "settings": settings, "root": str(self.root),
@@ -112,6 +200,22 @@ class DownloadQueue:
                     update = json.loads(line)
                     if not isinstance(update, dict):
                         raise ValueError("invalid worker progress")
+                    if "verification_item" in update:
+                        item = update["verification_item"]
+                        job.setdefault("verification", {})[item["key"]] = item
+                    if "verification_group" in update:
+                        group = update["verification_group"]
+                        verified = job.setdefault("verification", {})
+                        for name in list(verified):
+                            if verified[name]["group"] == group["group"]:
+                                del verified[name]
+                        verified.update({item["key"]: item for item in group["items"]})
+                    if update.get("phase") == "models" and update.get("item"):
+                        name = update["item"]
+                        component = job.setdefault("components", {}).setdefault(
+                            "models:" + name, {"name": name, "group": "models"})
+                        component.update({k: v for k, v in update.items()
+                                          if k in {"state", "received", "total", "error"}})
                     job.update({k: v for k, v in update.items() if k in {
                         "status", "phase", "item", "completed", "steps", "received", "total",
                         "state", "files", "error", "result"}})
@@ -147,6 +251,13 @@ class DownloadQueue:
                         os.killpg(child.pid, signal.SIGKILL)
                     await child.wait()
             self.children.pop(job["id"], None)
+            if job["status"] in {"error", "cancelled"}:
+                for item in job.get("verification", {}).values():
+                    if item["state"] not in {"ready", "error"}:
+                        item["state"] = job["status"]
+                for item in job.get("components", {}).values():
+                    if item.get("state") not in {"ready", "cached", "error"}:
+                        item["state"] = job["status"]
             self.save(job)
 
     async def cancel(self, identifier):
@@ -163,6 +274,9 @@ class DownloadQueue:
     async def close(self):
         self.closed = True
         await asyncio.gather(*(self.cancel(name) for name in self.tasks), return_exceptions=True)
+        if self.lock:
+            self.lock.__exit__(None, None, None)
+            self.lock = None
 
 
 @contextmanager
@@ -173,11 +287,11 @@ def work_lock(root):
         stream.seek(0)
         if os.name == "nt":
             import msvcrt
-            if not stream.read(1):
-                stream.write(b"0")
-                stream.flush()
-            stream.seek(0)
             try:
+                if os.fstat(stream.fileno()).st_size == 0:
+                    stream.write(b"0")
+                    stream.flush()
+                stream.seek(0)
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
             except OSError as error:
                 raise ValueError("another downloader owns this work directory") from error
@@ -242,20 +356,54 @@ def create_downloader_app(queue, key, shutdown):
         return web.FileResponse(assets / filename)
 
     async def catalog(request):
-        return web.json_response({"version": __version__, "models": catalog_rows(queue.root / "models"),
+        return web.json_response({"version": __version__,
+                                  "models": catalog_rows(queue.root / "models", queue.settings["network"]["torch_index"],
+                                                         queue.settings["target"]),
+                                  "benchmark_reference": reference_results(),
                                   "product_wheel_available": bool(queue.product_wheel),
                                   "work_directory": str(queue.root)})
 
     async def plan(request):
-        return web.json_response(make_plan(await request.json(), queue.root / "models"))
+        selection = await request.json()
+        if queue.settings["target"] and "target" not in selection:
+            selection["target"] = queue.settings["target"]
+        return web.json_response(make_plan(selection, queue.root / "models",
+                                            queue.settings["network"]["torch_index"]))
+
+    async def settings(request):
+        if request.method == "GET":
+            return web.json_response(queue.settings)
+        return web.json_response(queue.save_settings(await request.json()))
+
+    def task_settings(body):
+        selection = copy.deepcopy(body["selection"])
+        # Legacy API callers can still supply explicit per-task settings. The UI
+        # omits them and always consumes the last successful Save.
+        if "network" in body:
+            return selection, network_settings(body["network"])
+        selection["recipes"] = copy.deepcopy(queue.settings["recipes"])
+        if not queue.settings["target"]:
+            raise ValueError("save the target OpenLocalASR OS/architecture before verification")
+        selection["target"] = copy.deepcopy(queue.settings["target"])
+        return selection, copy.deepcopy(queue.settings["network"])
+
+    async def preparation(request):
+        body = await request.json()
+        if not isinstance(body, dict) or set(body) - {"selection", "network"} or "selection" not in body:
+            raise ValueError("expected selection and network settings")
+        selection, network = task_settings(body)
+        return web.json_response(queue.submit(selection, network,
+                                             preparation=True), status=202)
 
     async def jobs(request):
         if request.method == "GET":
             return web.json_response({"jobs": list(queue.jobs.values())})
         body = await request.json()
-        if not isinstance(body, dict) or set(body) != {"selection", "network"}:
+        if not isinstance(body, dict) or set(body) - {"selection", "network", "prepared_id"} or "selection" not in body:
             raise ValueError("expected selection and network settings")
-        return web.json_response(queue.submit(body["selection"], network_settings(body["network"])), status=202)
+        selection, network = task_settings(body)
+        return web.json_response(queue.submit(selection, network,
+                                             prepared_id=body.get("prepared_id")), status=202)
 
     async def cancel(request):
         return web.json_response(await queue.cancel(request.match_info["id"]))
@@ -263,9 +411,10 @@ def create_downloader_app(queue, key, shutdown):
     async def export(request):
         identifier = request.match_info["id"]
         job = queue.jobs.get(identifier)
-        if not job or job["status"] != "ready":
+        if not job or job["status"] != "ready" or job.get("kind") == "preparation":
             raise ValueError("package is not ready")
-        path = queue.root / "exports" / (identifier + ".zip")
+        path = (queue.root / "tasks" / identifier / (identifier + ".zip") if job.get("directory")
+                else queue.root / "exports" / (identifier + ".zip"))
         if not path.is_file():
             raise ValueError("export was removed locally")
         return web.FileResponse(path, headers={"Content-Disposition":
@@ -283,7 +432,10 @@ def create_downloader_app(queue, key, shutdown):
     for path in ("/", "/app.js", "/style.css"):
         app.router.add_get(path, page)
     app.router.add_get("/api/catalog", catalog)
+    app.router.add_get("/api/settings", settings)
+    app.router.add_post("/api/settings", settings)
     app.router.add_post("/api/plan", plan)
+    app.router.add_post("/api/preparations", preparation)
     app.router.add_get("/api/jobs", jobs)
     app.router.add_post("/api/jobs", jobs)
     app.router.add_post("/api/jobs/{id}/cancel", cancel)
@@ -296,7 +448,7 @@ def create_downloader_app(queue, key, shutdown):
 def add_arguments(parser):
     parser.add_argument("--host", default="127.0.0.1", help="interface IP/hostname to bind")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--work-dir", type=Path, default=Path.cwd() / "runtime/downloader")
+    parser.add_argument("--work-dir", type=Path, default=Path.cwd() / ("LocalASREnv-" + __version__))
     parser.add_argument("--product-wheel", type=Path, help="matching release product wheel")
     parser.add_argument("--open-browser", action="store_true")
 
@@ -312,7 +464,14 @@ async def serve(args):
     if wheel and not wheel.is_file():
         raise ValueError("product wheel does not exist")
     key, shutdown = secrets.token_urlsafe(32), asyncio.Event()
-    queue = DownloadQueue(args.work_dir, wheel)
+    args.work_dir.mkdir(parents=True, exist_ok=True)
+    locator = args.work_dir / "location.json"
+    directory = args.work_dir
+    if locator.is_file():
+        directory = Path(json.loads(locator.read_text())["work_directory"])
+        if not directory.is_absolute():
+            raise ValueError("saved download target must be absolute")
+    queue = DownloadQueue(directory, wheel, locator=locator, own_lock=True)
     runner = web.AppRunner(create_downloader_app(queue, key, shutdown), access_log=None)
     await runner.setup()
     try:
@@ -346,8 +505,7 @@ def main(argv=None):
     add_arguments(parser)
     args = parser.parse_args(argv)
     try:
-        with work_lock(args.work_dir):
-            asyncio.run(serve(args))
+        asyncio.run(serve(args))
     except KeyboardInterrupt:
         pass
     except (OSError, ValueError) as error:

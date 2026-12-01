@@ -265,9 +265,16 @@ class ServiceManager:
             probe.bind(("127.0.0.1", 0))
             replica.port = probe.getsockname()[1]
         replica.native_binary = True
+        binary = self.binary
+        if config.runtime and config.runtime != "auto":
+            binary = self.environments.binary(config.runtime)
+        elif config.runtime == "auto" and self.environments and any(
+            item["name"] == "wenet-native-cpu" for item in self.environments.describe()["runtimes"]
+        ):
+            binary = self.environments.binary("wenet-native-cpu")
         library_path = "PATH" if os.name == "nt" else "LD_LIBRARY_PATH"
-        env[library_path] = str(self.binary.parent / "lib") + os.pathsep + env.get(library_path, "")
-        command = LibTorchRuntime().command(str(directory), weight, replica.port, str(self.binary))
+        env[library_path] = str(binary.parent / "lib") + os.pathsep + env.get(library_path, "")
+        command = LibTorchRuntime().command(str(directory), weight, replica.port, str(binary))
         command[command.index("--core_number") + 1] = str(config.threads)
         await self._spawn(replica, command, env, stdout=asyncio.subprocess.DEVNULL)
         async def listen():

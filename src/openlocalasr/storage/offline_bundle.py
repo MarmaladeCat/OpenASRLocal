@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from .. import __version__
+from ..domain.environment_profiles import PROFILES
 from .model_catalog import valid_weights
 
 FORMAT = "openlocalasr-offline"
@@ -22,7 +23,7 @@ MAX_UPLOAD = 32 * 1024**3
 MAX_EXPANDED = 64 * 1024**3
 MAX_FILES = 100000
 MAX_MANIFEST = 16 * 1024**2
-ENGINES = {"funasr", "whisper", "sherpa", "qwen"}
+ENGINES = set(PROFILES)
 
 
 def canonical(value):
@@ -87,8 +88,8 @@ def validate_recipe(recipe):
         raise ValueError("invalid environment recipe")
     if recipe.get("engine") not in ENGINES or recipe.get("device") not in {"cpu", "cuda"}:
         raise ValueError("unknown environment engine/device")
-    if recipe["engine"] == "sherpa" and recipe["device"] != "cpu":
-        raise ValueError("sherpa is CPU-only")
+    if PROFILES[recipe["engine"]].get("cpu_only") and recipe["device"] != "cpu":
+        raise ValueError(recipe["engine"] + " is CPU-only")
     # Registry requirements only: no shell commands, pip switches, URLs or local paths.
     version = r"(?:==|!=|~=|>=|<=|>|<)[A-Za-z0-9.*+_-]+"
     requirement = r"[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9_,.-]+\])?" + rf"(?:{version}(?:,{version})*)?"

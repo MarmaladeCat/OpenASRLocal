@@ -27,11 +27,50 @@ completion Web Audio oscillator, real fixture export/import, reload and explicit
 The audio check verifies browser scheduling, not a physical speaker. Native acceptance must
 exercise the packaged WebUI using private Python. Fixture models/wheels are not real inference.
 
+`test_download_inventory` checks exact byte sums, adapter-specific score equality, native platform
+rejection, approved transfer hashes, stale model/dependency caches and supplementary-wheel resolution.
+The downloader browser also checks realtime/language filters, file inventories and preparation
+invalidation. Real dependency acceptance must prepare the current product wheel online, import into
+  a fresh network-disabled service, run pip/import probes, then load actual weights separately.
+Use `tests/check_prepared_environment.py --wheelhouse <directory> --engine <recipe>
+--output <new-test-results-directory>` inside that network-disabled target for import/install probes.
+
+`test_dependency_inventory` exercises HTTP metadata, dependency backtracking/extras/markers,
+bounded Range reads, source-build reuse, changed-content rejection and Torch source/device rules.
+The settings tests cover draft/save separation, restart persistence, target locks and failed-save
+rollback; the browser checks GB-only cards, dedicated realtime labels, card-based selections and
+the full-width item-status page. Check these again with packaged pip 25.0.1.
+
+Run `tests/check_dependency_metadata.py --product-wheel <wheel> --engine <recipe> --output
+<test-results-directory>` for online metadata-only cold/hot request and transfer measurements.
+Use `--device cuda --torch-source https://download.pytorch.org/whl/cu124` (or cu128) to check that
+channel. These results establish resolution, not installation or GPU inference.
+`tests/check_native_environment.py --product-wheel <wheel> --native-wheel <wheel> --output
+<test-results-directory>` performs real native model export/import, no-index installation,
+binary probes and HTTP/WS recognition. Its default is the full WenetSpeech catalog ID.
+It does not disable the OS network; repeat on a network-disabled target for that claim.
+Nonempty recognition/partial results alone do not establish accuracy.
+
+Run `python tests/check_downloader_package.py --package <ZIP>` on the target OS.
+It checks the single-platform launcher/runtime/native assets, CLI subcommands, relocated paths containing spaces,
+authenticated packaged assets, product-wheel discovery, cart grouping and clean shutdown.
+Linux runs on the package architecture in a network-disabled container with system Python hidden.
+Windows runs the actual CMD launcher with its bundled interpreter; neither check proves real model inference.
+Run each of the three ZIPs on its own target; `--arch` can assert the expected Linux architecture.
+Check shared-code lookup in child jobs, stale PYTHONHOME/PYTHONPATH isolation, wheel discovery,
+unsupported architectures and missing runtimes. Native asset validation rejects mismatched PE/ELF
+architectures and invalid wheel RECORDs. Package tests are separate from model accuracy.
+For `tests/check_native.py` under ARM64 QEMU, pass `--startup-timeout 120`; the default is
+10 seconds. Record this emulation allowance with the result rather than treating it as native latency.
+For real HTTP/WS smoke tests under slow emulation, `tests/check_engines.py --inference-timeout 600`
+sets a test-only inference budget and records it in the report. Product defaults remain unchanged;
+emulated timings do not establish native ARM64 latency.
+
 Offline bundles: `core` includes `offline-bundles`, covering manifest/checksum failures, unsafe
 paths/links, platform mismatch, repeated import, model conflicts, rollback, authenticated HTTP
 upload/refresh/commands and actual venv/pip installation with tiny test-only wheels. These wheels
 are fixtures, not real engines. The browser suite covers upload/reuse/error, offline installation,
-command display/shell choice and bilingual custom-environment selection. Native ZIP acceptance
+command display/shell choice and bilingual custom-environment selection. Native package acceptance
 must additionally exercise the packaged downloader and imports with networking disabled. Real
 dependency downloads through mirrors/proxies, genuine model inference, CUDA and Windows need
 their own target acceptance; fixture checks do not substitute for those.
@@ -52,7 +91,7 @@ Windows SCM: run `python scripts/test.py setup --suite windows-native`, then
 `python scripts/test.py run --suite windows-native` on the isolated Windows desktop and approve test
 elevation. The test installs current source in the product-owned environment and checks Session 0,
 automatic-start registration, management/auth/assets, restart persistence, cleanup and uninstall retaining
-data. For a bundled ZIP use `python tests/check_windows_service.py --package <ZIP>`; add `--model
+data. For an MSI payload use `python tests/check_windows_service.py --package <MSI>`; add `--model
 <catalog-id> --models-dir <directory> --audio <16k-mono-PCM16-WAV>` for real CPU HTTP/WS before and after
 restart. `--runtime-install funasr|whisper|sherpa|qwen` checks offline managed installation from package
 wheels. See [hosting](service-hosting.md). Automatic-start configuration is not OS-reboot acceptance.
@@ -96,21 +135,36 @@ accuracy, hotword recall/false insertion and live latency require separate targe
 
 After matching builds:
 
-For a Linux bundled Qwen ZIP, run `python tests/check_native.py --package <ZIP>` for relocated,
+For a Linux Qwen DEB, run `python tests/check_native.py --package <DEB>` for relocated,
 read-only startup, packaged web assets, authentication and configuration restart. The container
 disables networking and hides `/usr/local`, so the image's system Python cannot satisfy imports.
 After preparing Qwen weights/public audio with `tests/check_engines.py`, add
 `--model qwen3_asr_06b --runtime-install` to verify offline managed-environment installation and real
 CPU HTTP/WS smoke recognition. Reports remain in `test-results/native-*`; these are not accuracy,
 CUDA, Windows or live-latency acceptance.
-The same command accepts a control-only bundled ZIP for console/key lifecycle and restart checks;
+The same command accepts a control-only DEB for console/key lifecycle and restart checks;
 it does not establish engine installation or recognition acceptance.
+
+Installer lifecycle is separate: `python tests/check_deb.py --package <DEB>` uses an offline,
+disposable container to check dpkg install, enabled systemd unit, HTTP under the service account,
+same-version upgrade, conffile/data retention, remove/reinstall and purge. It does not run systemd
+as PID 1; systemd start/stop/reboot acceptance requires a systemd test host.
+On the isolated Windows VM run `python tests/check_windows_msi.py --package <MSI> --results <test-results/path>`.
+It checks actual MSI install, SCM automatic start, HTTP setup, repair, same-version MajorUpgrade to a new program directory,
+uninstall and reinstall retaining configuration, authentication and models. It elevates when needed;
+it refuses an existing same-name service and uses test-owned state. No models are downloaded.
 
 ```bash
 python tests/check_container.py --image openlocalasr:test
 ```
 
 ## Result rules
+
+Downloader regressions use local HTTP fixtures for target-specific tags/markers and offline
+locked closure, nested vendored wheel metadata, direct/proxy environment isolation and bounded
+transfers. The browser journey covers explicit target saving, adapter-family selection, four-step
+navigation, repeat tasks, distinct task directories and component details. Reuse cached wheels and
+models for native/package checks; these fixtures do not establish cross-platform model inference.
 
 - Failures nonzero; missing environments/dependencies/devices blocked, never passed.
 - unittest skips mean incomplete/normally nonzero. Daily --allow-skips permits exit success, not full release acceptance.

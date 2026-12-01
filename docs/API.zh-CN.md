@@ -84,12 +84,33 @@
 POST 使用 JSON，并检查同源。
 
 - `GET /api/catalog`：模型目录、产品 wheel 可用性、工作目录。
+  每个模型包含用于单卡适配器分组的 `family`、分类、语言、能力、运行环境、固定文件清单及准确模型 ID 对应的评测值；
+  `benchmark_reference` 与设置页使用同一份人工维护的记录。
+- `GET /api/settings`：已生效的 `network`、`mirror`、`hf_source`、`torch_source`、
+  `recipes`、`work_directory`、`target`。目标接受 `windows-amd64`、`linux-amd64`、`linux-arm64`
+  或返回的平台对象（CPython 3.12、Linux glibc 2.36）；null 表示尚未选择。
+  `network.connection` 为 `direct`、`proxy` 或 `environment`；直连移除继承的全部代理变量。
+  `POST /api/settings` 校验并保存同一对象，后续任务才使用新值。
+  非敏感字段持久保存，代理仅在当前会话生效。任务运行时切换目录返回 409；
+  无效、不可写或被占用的目录返回 400。
 - `POST /api/plan`：`{models:[...],device:"cpu"|"cuda",include_environments:true,recipes:{...}}`，
-  返回模型资源/参数、去重配方及本机目标平台。
-- `POST /api/jobs`：`{selection:<计划输入>,network:{hf_endpoint,index_url,torch_index,proxy}}`，
+  可传 `target`，否则使用已保存目标（旧接口回退到本机）；返回模型资源/参数、去重配方及所选目标平台。
+- `POST /api/preparations`：`{selection:<计划输入>}` 使用已保存的设置和配方；
+  使用已保存设置的请求必须先选择目标平台，任务将其绑定到核实清单。
+  旧客户端仍可显式传入单任务 `network:{hf_endpoint,index_url,torch_index,proxy}`。
+  返回 202、`kind:"preparation"`；轮询任务至 ready 后，`result.plan` 包含准确模型/依赖
+  文件和去重字节总量；`locked:true` 环境表示元数据已解析、待确认下载的 wheels，
+  仅在已知时提供展开占用估计。
+- `POST /api/jobs`：`{selection:<计划输入>,prepared_id:<id>}` 使用已保存设置，
+  也兼容旧客户端显式单任务 `network` 对象；
   返回 202 排队任务；最多八个排队/执行任务，依次执行。
+  `prepared_id` 绑定已核实的选择和来源，不一致时拒绝。旧客户端可省略该字段，在单个任务内
+  完成准备和下载。准备任务没有可下载的 ZIP。
 - `GET /api/jobs`：进度及保留结果，状态 `queued`、`running`、`ready`、`error`、`cancelled`，
-  已知时提供阶段、接收/总字节数。
+  已知时提供阶段、接收/总字节数。`verification` 以条目键映射到
+  group/name/version/bytes/state，传输时另含 received 字节；查询索引时版本和大小可能尚未知。
+  `components` 保留各模型传输进度，`directory` 指向此任务唯一的 `tasks/<id>/` 目录；
+  导出文件与其他任务及共享缓存分开存放。
 - `POST /api/jobs/{id}/cancel`：取消自有工作进程树。
 - `GET /api/jobs/{id}/export`：鉴权下载已完成 ZIP。
 - `POST /api/quit`：关闭监听并取消未完成任务。

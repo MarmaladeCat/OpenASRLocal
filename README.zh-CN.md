@@ -19,7 +19,7 @@
 - **模型对比**：[本地模型 FLEURS 评分与历史在线参考](docs/fleurs-200/README.zh-CN.md)。
 - **版本变化**：[0.15.0 版本说明](docs/release.zh-CN.md)。
 
-推理环境使用 Python 3.12；原生 ZIP 可选内置 Python 与 CPU/CUDA 引擎，也提供仅 wheels 和容器变体。模型单独准备。`/admin` 网页管理无需服务器桌面、Electron 或 Node.js。
+推理环境使用 Python 3.12；Linux DEB、Windows MSI 服务安装器自带 Python，独立下载器分别提供 Windows amd64、Linux amd64 和 Linux arm64 ZIP，也提供容器变体。模型与可选 CPU/CUDA 推理环境单独准备。`/admin` 网页管理无需服务器桌面、Electron 或 Node.js。
 
 `/admin` 与 `/settings` 共用双语侧边栏，提供状态、模型选择/设置、接入 Key 及主题。
 推理环境跟随模型，使用可独立撤销的识别 Key 接入 Portal。

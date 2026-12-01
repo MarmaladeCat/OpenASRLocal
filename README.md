@@ -19,7 +19,7 @@
 - **Compare models:** [FLEURS local-model scores and historical online references](docs/fleurs-200/README.md).
 - **Changes:** [0.15.0 release notes](docs/release.md).
 
-Inference environments use Python 3.12. Native ZIPs optionally include private Python and selected CPU/CUDA engines; wheels-only and container variants are also available. Models remain separate. The `/admin` browser console needs no desktop, Electron or Node on the server.
+Inference environments use Python 3.12. Linux DEB and Windows MSI service installers include private Python; the standalone downloader uses separate Windows amd64, Linux amd64 and Linux arm64 ZIPs. Container variants are also available. Models and optional CPU/CUDA inference environments remain separate. The `/admin` console needs no desktop, Electron or Node on the server.
 
 `/admin` and `/settings` share a bilingual sidebar for status, model selection/settings, access keys
 and themes. Environments follow the selected model; independently revocable recognition keys connect Portal.

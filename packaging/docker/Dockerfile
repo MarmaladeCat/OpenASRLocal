@@ -5,6 +5,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends libsndfile1 ffmpeg libgomp1 && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml LICENSE ./
 COPY src ./src
+COPY scripts/build-wenet.sh scripts/fetch-wenet-deps.sh scripts/local-env.sh ./scripts/
 RUN --mount=type=cache,target=/root/.cache/pip if [ "$ENGINE" != none ]; then pip install torch==2.9.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/${TORCH_INDEX}; fi
 RUN --mount=type=cache,target=/root/.cache/pip if [ "$ENGINE" = none ]; then pip install .; else pip install ".[${ENGINE}]"; fi \
     && pip check && pip wheel --no-deps --wheel-dir /opt/openlocalasr/wheels .

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Native Linux x86_64 build; downloads, sources and outputs stay in this project.
+# Native Linux x86_64/aarch64 build; downloads, sources and outputs stay in this project.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/local-env.sh"
 ROOT="$OPENLOCALASR_ROOT"
@@ -8,7 +8,16 @@ DEPS="$ROOT/.cache/wenet-deps"
 COMMIT=d17059667d6afe0680d19b3a4948ab825ef25105
 SOURCES="$ROOT/third_party/sources"
 SOURCE="$SOURCES/wenet-$COMMIT"
-CMAKE="$CACHE/cmake-3.28.6-linux-x86_64/bin/cmake"
+ARCH="$(uname -m)"
+case "$ARCH" in
+  x86_64) CMAKE_HASH=931e3c0d546ee03ca72bb147ccd9b49e3b6252f765f66bf21b9d165519940458 ;;
+  aarch64)
+    CACHE="$ROOT/build/wenet-aarch64"
+    DEPS="$ROOT/.cache/wenet-deps/aarch64"
+    CMAKE_HASH=7909cc2128ce9442c63ce674a0bfb0e4f4ce04cef667d887e15ad5670d594ba7 ;;
+  *) echo "Unsupported native build architecture: $ARCH" >&2; exit 1 ;;
+esac
+CMAKE="$CACHE/cmake-3.28.6-linux-$ARCH/bin/cmake"
 mkdir -p "$CACHE" "$SOURCES" "$ROOT/runtime/lib"
 
 fetch() {
@@ -27,8 +36,8 @@ if [ ! -d "$SOURCE" ]; then
   tar -xzf "$CACHE/wenet.tar.gz" -C "$SOURCES"
 fi
 if [ ! -x "$CMAKE" ]; then
-  fetch "https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-x86_64.tar.gz" "$CACHE/cmake.tar.gz"
-  echo "931e3c0d546ee03ca72bb147ccd9b49e3b6252f765f66bf21b9d165519940458  $CACHE/cmake.tar.gz" | sha256sum -c -
+  fetch "https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-$ARCH.tar.gz" "$CACHE/cmake.tar.gz"
+  echo "$CMAKE_HASH  $CACHE/cmake.tar.gz" | sha256sum -c -
   tar -xzf "$CACHE/cmake.tar.gz" -C "$CACHE"
 fi
 if [ ! -d "$CACHE/boost_1_75_0" ]; then
@@ -49,12 +58,15 @@ fi
 "$OPENLOCALASR_PYTHON" - "$SOURCE/runtime/core/decoder/params.h" "$CACHE/openfst" <<'PY'
 import pathlib
 import sys
+def update(path, text):
+    if path.read_text() != text:
+        path.write_text(text)
 p = pathlib.Path(sys.argv[1])
 text = p.read_text()
-p.write_text(text.replace('const int kNumGemmThreads = 1;',
-                          'const int kNumGemmThreads = FLAGS_core_number;'))
+update(p, text.replace('const int kNumGemmThreads = 1;',
+                       'const int kNumGemmThreads = FLAGS_core_number;'))
 p = p.parents[1] / 'websocket/websocket_server.cc'
-p.write_text(p.read_text().replace('make_address("0.0.0.0")', 'make_address("127.0.0.1")'))
+update(p, p.read_text().replace('make_address("0.0.0.0")', 'make_address("127.0.0.1")'))
 # GCC 15 diagnoses these old OpenFST template errors even before instantiation.
 headers = pathlib.Path(sys.argv[2]) / 'src/include/fst'
 p = headers / 'fst.h'
@@ -62,13 +74,14 @@ text = p.read_text()
 for name in ('isymbols_', 'osymbols_'):
     text = text.replace(f'{name} = impl.{name} ? impl.{name}->Copy() : nullptr;',
                         f'{name}.reset(impl.{name} ? impl.{name}->Copy() : nullptr);')
-p.write_text(text)
+update(p, text)
 p = headers / 'bi-table.h'
-p.write_text(p.read_text().replace('new S(table.s_)', 'new S(*table.selector_)'))
+update(p, p.read_text().replace('new S(table.s_)', 'new S(*table.selector_)'))
 PY
 "$CMAKE" -S "$SOURCE/runtime/libtorch" -B "$CACHE/build" \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
   -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN/lib' \
+  "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-rpath-link,$DEPS/libtorch/lib" \
   -DFETCHCONTENT_SOURCE_DIR_LIBTORCH="$DEPS/libtorch" \
   -DFETCHCONTENT_SOURCE_DIR_BOOST="$CACHE/boost_1_75_0" \
   -DFETCHCONTENT_SOURCE_DIR_GFLAGS="$DEPS/gflags" \

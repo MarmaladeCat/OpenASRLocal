@@ -6,6 +6,17 @@
 
 ## 能力
 
+- 下载器四步导航显式选择目标系统/架构，支持直连、指定代理及启动环境代理，
+  相同模型的适配器变体合并到单卡选择。独立任务目录与组件详情页支持反复安排下载任务。
+  wheel 元数据解析兼容包内嵌套的依赖元数据，并校验顶层发行包身份。
+
+- 下载页区分原生 realtime、分段识别和标点辅助，提供语言筛选、明确环境名称、
+  与设置页一致的 FLEURS 结果及精确模型文件清单。模型/下载清单卡片只显示全部模型 GB 大小，
+  并提供专门 realtime 标识。独立全宽核实页通过元数据逐项显示模型/依赖版本、大小及状态，
+  确认后按锁定清单下载并导出。FireRed/WeNet 前端和平台专用 WeNet 数据 wheel 支持离线受管安装。
+  下载设置显式保存后才生效，可选择镜像、HF/PyTorch 来源和统一缓存目标目录；
+  未保存草稿不影响任务，非敏感设置跨重启保留，代理仅在当前会话生效。
+
 - Windows/Linux 独立下载器 WebUI：启动随机 key 链接、可配监听地址/端口、模型购物车、
   自动匹配并合并兼容环境、共享 wheel、多阶段进度、浏览器完成提示音及显式退出。
   LocalASR 支持 schema-v2 多环境导入并兼容 schema-v1，公开 HTTP/WS 仍为 v1。
@@ -42,14 +53,21 @@
 
 ## 发布包
 
-原生 ZIP 可选择引擎组合、CPU/cu128，并通过 `--bundle-python` 内置 Python。
-内置变体使用 `run.sh`/`run.cmd`，仅 wheels 变体需要 Python 3.12 与 install.py。
+原生安装包可选择引擎组合、CPU/cu128，始终内置 Python。
 Linux 基于 Python 3.12.10 / Debian 12，glibc 2.36 为基线；Windows 需要匹配的 VC++ 运行库。
 CUDA 需要兼容宿主驱动，GPU 容器还需设备接入。模型权重单独准备，详见 [网页管理](administration.zh-CN.md)。
 
-基础交付覆盖 Windows amd64 与 Linux amd64/arm64：每个平台提供自带 Python 的轻量服务 ZIP
-和独立下载器 ZIP；Linux 另提供 FunASR CPU Docker 部署包。模型权重与模型专用环境通过下载器
-准备，轻量服务 ZIP 不内置推理引擎和权重。
+服务端使用 `OpenLocalASR_0.15.0_linux_<架构>.deb`（amd64 或 arm64）及
+`OpenLocalASR_0.15.0_windows_amd64.msi`，自带 Python 并注册系统服务。
+升级负责停止和启动服务；卸载保留模型、受管环境、凭据与日志。
+Linux purge 删除包提供的托管环境文件，但保留服务数据。目录及操作见[服务托管](service-hosting.zh-CN.md)。
+
+下载器分别发行 `OpenLocalASR-Downloader-only_0.15.0_<系统>_<架构>.zip`：
+Windows amd64、Linux amd64、Linux arm64。每包仅含对应启动器、双语 `README.txt`，
+以及 `app/` 下本平台运行时和原生组件。核心代码和页面共用源码。
+保留显式跨平台准备；跨平台 WeNet 需提供目标数据 wheel，见[离线准备](offline-packages.zh-CN.md)。
+轻量服务不预装推理引擎或权重；CPU/CUDA 在准备模型环境时选择。
+Linux 另提供 FunASR CPU Docker 部署包。
 
 发行目录 `release/0.15.0/` 平铺软件包、中英文原始文档、清单与 SHA256SUMS。
 升级保留数据/配置，依赖改变时重建受管环境，不跨机器/系统复制 venv。

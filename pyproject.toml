@@ -12,10 +12,15 @@ requires-python = ">=3.10"
 dependencies = ["aiohttp>=3.12,<4", "websockets==13.1", "pywin32==311; sys_platform == 'win32'"]
 
 [project.optional-dependencies]
-funasr = ["funasr==1.4.16", "modelscope==1.40.1", "torch==2.9.1", "torchaudio==2.9.1", "numpy", "pyyaml"]
+funasr = ["funasr==1.4.16", "modelscope==1.40.1", "torch>=2.6,<=2.9.1", "torchaudio>=2.6,<=2.9.1", "numpy", "pyyaml"]
 whisper = ["faster-whisper==1.2.1", "ctranslate2==4.6.2", "numpy==2.2.6"]
 sherpa = ["sherpa-onnx==2.0.3", "numpy==2.2.6"]
-qwen = ["qwen-asr==0.0.6", "torch==2.9.1", "torchaudio==2.9.1", "numpy", "gradio==6.17.3"]
+qwen = ["qwen-asr==0.0.6", "torch>=2.6,<=2.9.1", "torchaudio>=2.6,<=2.9.1", "numpy", "gradio==6.17.3"]
+transformers = ["torch>=2.6,<=2.9.1", "torchaudio>=2.6,<=2.9.1", "transformers==5.24.0", "numpy", "soxr", "soundfile", "mistral-common[audio]==1.13.1"]
+funasr-nano = ["funasr==1.4.16", "modelscope==1.40.1", "torch>=2.6,<=2.9.1", "torchaudio>=2.6,<=2.9.1", "transformers==5.24.0", "numpy", "pyyaml", "peft"]
+firered = ["torch>=2.6,<=2.9.1", "torchaudio>=2.6,<=2.9.1", "transformers==5.24.0", "numpy", "kaldi-native-fbank", "kaldiio", "sentencepiece", "textgrid", "cn2an", "soundfile"]
+wenet-python = ["torch>=2.6,<=2.9.1", "torchaudio>=2.6,<=2.9.1", "numpy", "pyyaml", "sentencepiece", "soundfile", "librosa", "kaldiio", "protobuf", "omegaconf"]
+wenet-native = []
 catalog = ["funasr==1.4.16", "modelscope==1.40.1", "torch==2.9.1", "torchaudio==2.9.1", "numpy", "pyyaml", "transformers==5.24.0", "huggingface-hub>=1.31,<3", "mistral-common[audio]==1.13.1", "sherpa-onnx==2.0.3", "soxr", "kaldi-native-fbank", "textgrid", "cn2an", "peft"]
 
 [project.scripts]
@@ -29,7 +34,10 @@ include = ["openlocalasr*"]
 
 [tool.setuptools.package-data]
 "openlocalasr.api" = ["web/*.html", "web/*.css", "web/*.js", "downloader_web/*.html", "downloader_web/*.css", "downloader_web/*.js"]
-"openlocalasr.domain" = ["asr_assets.json", "benchmark_reference.json"]
+"openlocalasr.domain" = ["asr_assets.json", "benchmark_reference.json", "model_files.json"]
+
+[tool.setuptools.data-files]
+"share/openlocalasr/native" = ["scripts/build-wenet.sh", "scripts/fetch-wenet-deps.sh", "scripts/local-env.sh"]
 
 [tool.ruff]
 target-version = "py310"

@@ -137,8 +137,8 @@ python3.12 scripts/install-engine.py --engine qwen --device cuda --directory .ca
 CUDA 配方为 [packaging/compose.cuda.yaml](../packaging/compose.cuda.yaml)：
 设置包含 `service.json` 的可写目录 `OPENLOCALASR_CONFIG_DIR`、模型目录和发布端口；宿主还需 NVIDIA Container Toolkit。
 配置里的解释器路径针对容器，使用镜像自带引擎时省略 `python`。
-配方存在不代表 GPU 验收通过。发行构建继续走 `scripts/build.py`；默认离线 ZIP
-只包含 FunASR CPU 依赖，不包含全部可选适配器和 GPU 库。
+配方存在不代表 GPU 验收通过。发行构建继续走 `scripts/build.py`；默认服务 DEB/MSI
+包含控制层和私有 Python，可选推理环境单独下载/导入。
 
 例如 `python scripts/build.py --deployment docker --arch amd64 --engine qwen --torch-index cu128`
 通过产品构建流水线生成独立 CUDA 镜像/包变体。CPU Whisper/Zipformer 镜像使用

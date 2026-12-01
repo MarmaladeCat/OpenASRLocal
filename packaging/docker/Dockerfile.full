@@ -16,6 +16,7 @@ RUN --mount=type=bind,source=wheels,target=/wheels --mount=type=cache,target=/ro
 WORKDIR /app
 COPY pyproject.toml LICENSE ./
 COPY src ./src
+COPY scripts/build-wenet.sh scripts/fetch-wenet-deps.sh scripts/local-env.sh ./scripts/
 RUN --mount=type=cache,target=/root/.cache/pip python -m pip install '.[catalog]' && python -m openlocalasr.entrypoints.install_firered && python -m pip check
 COPY --from=native /build/runtime /opt/openlocalasr
 ENV OPENLOCALASR_BINARY=/opt/openlocalasr/websocket_server_main WENET_PYTHON_DIR=/opt/openlocalasr/wenet OPENLOCALASR_MODELS_DIR=/models OPENLOCALASR_HOST=0.0.0.0 PYTHONDONTWRITEBYTECODE=1

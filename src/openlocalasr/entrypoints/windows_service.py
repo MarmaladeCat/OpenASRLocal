@@ -66,6 +66,9 @@ def host(name, config):
             try:
                 self.ReportServiceStatus(win32service.SERVICE_START_PENDING, waitHint=30000)
                 os.environ.update(configuration(config))
+                wheelhouse = Path(sys.executable).resolve().parent.parent / "wheels"
+                if wheelhouse.is_dir():
+                    os.environ.setdefault("OPENLOCALASR_WHEELHOUSE", str(wheelhouse))
                 root = Path(os.environ["OPENLOCALASR_DATA"])
                 root.mkdir(parents=True, exist_ok=True)
                 os.chdir(root)

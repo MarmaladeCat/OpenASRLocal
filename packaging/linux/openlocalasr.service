@@ -1,0 +1,21 @@
+[Unit]
+Description=OpenLocalASR HTTP/WS service
+After=network.target
+
+[Service]
+Type=simple
+User=openlocalasr
+Group=openlocalasr
+StateDirectory=OpenASR/localasr
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/OpenASR/localasr
+EnvironmentFile=/etc/openlocalasr/service.env
+ExecStart=/bin/sh /opt/openlocalasr/run.sh
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=120
+KillMode=control-group
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

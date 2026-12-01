@@ -13,12 +13,15 @@ from urllib.parse import urlparse
 from urllib.request import ProxyHandler, build_opener
 
 from .. import __version__
+from ..domain.environment_profiles import PROFILES, supported, torch_requirements
 from ..domain.model_registry import load_catalog
 from ..storage.model_catalog import ModelDownloads
 from ..storage.offline_bundle import create_bundle, target_platform, validate_recipe
 
 
 def endpoint(value):
+    if not isinstance(value, str) or not value or len(value) > 2048:
+        raise ValueError("download endpoint must be a nonempty HTTP(S) URL")
     parsed = urlparse(value)
     if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username
             or parsed.password or parsed.query or parsed.fragment):
@@ -46,6 +49,8 @@ def run(command, env):
 def prepare_wheels(destination, recipe, product_wheel, index_url, torch_index, proxy=None,
                    runner=run, shared_cache=None):
     recipe = validate_recipe(recipe)
+    if not supported(recipe["engine"], target_platform()):
+        raise ValueError("complete environment is unavailable on this OS/architecture")
     if sys.version_info[:2] != (3, 12):
         raise ValueError("prepare dependencies with Python 3.12 on the target OS/architecture")
     wheel = Path(product_wheel)
@@ -71,21 +76,44 @@ def prepare_wheels(destination, recipe, product_wheel, index_url, torch_index, p
     # Proxy environment variables still apply in pip isolated mode.
     with tempfile.TemporaryDirectory(prefix=".resolve-", dir=destination.parent) as temporary:
         temp = Path(temporary)
+        if shared_cache:
+            # A flat, disposable link view keeps pip arguments bounded on Windows,
+            # while the persistent cache can retain multiple hashes of one filename.
+            cached = temp / "cached"
+            cached.mkdir()
+            for source in sorted(shared_cache.rglob("*.whl")):
+                target = cached / source.name
+                if not target.exists():
+                    try:
+                        os.link(source, target)
+                    except OSError:
+                        shutil.copyfile(source, target)
+            links = ["--find-links", str(cached)]
         constraints = temp / "constraints.txt"
         constraints.write_text("\n".join(recipe["constraints"]), encoding="utf-8")
         selected = []
-        if recipe["engine"] in {"funasr", "qwen"} or recipe["device"] == "cuda":
+        if PROFILES[recipe["engine"]]["torch"] or recipe["device"] == "cuda":
             runner([*pip, "download", "--only-binary=:all:", "--no-deps", "--dest", temp, *links,
                  "--index-url", torch_index, "-c", constraints,
-                 "torch==2.9.1", "torchaudio==2.9.1"], env)
+                 *torch_requirements(recipe, torch_index)], env)
             selected = sorted(temp.glob("*.whl"))
         # Build source-only dependencies online; the offline service receives only wheels.
         runner([*pip, "wheel", "--prefer-binary", "--wheel-dir", destination, *links,
              "--index-url", index_url, "-c", constraints, *selected,
-             str(wheel.resolve()) + "[" + recipe["engine"] + "]", *recipe["requirements"]], env)
+              str(wheel.resolve()) + "[" + recipe["engine"] + "]", *recipe["requirements"]], env)
+        supplement = PROFILES[recipe["engine"]].get("supplement")
+        if supplement:
+            from .environment_wheels import prebuilt_native, source_wheel
+            if supplement == "wenet-native":
+                cache = (shared_cache.parent if shared_cache else destination.parent) / "frontend-cache"
+                native = prebuilt_native(wheel, cache)
+                shutil.copyfile(native, destination / native.name)
+            else:
+                source_wheel(destination, supplement, proxy)
         # Ensure the wheelhouse resolves with networking disabled before publishing it.
         runner([*pip, "install", "--dry-run", "--ignore-installed", "--no-index",
-             "--find-links", destination, *sorted(destination.glob("*.whl"))], env)
+             "--find-links", destination, *sorted(destination.glob("*.whl")),
+             "openlocalasr[" + recipe["engine"] + "]==" + __version__], env)
     return {"recipe": recipe, "target": target_platform()}
 
 

@@ -34,7 +34,7 @@ python scripts/build.py --deployment local --arch amd64 --engine none --bundle-p
 python scripts/build.py --deployment local --arch amd64 --engine qwen --bundle-python
 # CUDA user-space inference dependencies; host driver remains external.
 python scripts/build.py --deployment local --arch amd64 --engine qwen --torch-index cu128 --bundle-python
-# Wheels-only, using an operator-provided Python 3.12.
+# Private Python + Whisper inference dependencies.
 python scripts/build.py --deployment local --arch amd64 --engine whisper
 ```
 
@@ -46,11 +46,10 @@ belong to the host. Windows builds require the isolated Windows Python 3.12.10 e
 the host still needs the matching Microsoft Visual C++ runtime. Each OS/architecture is separate.
 Weights are separate from executable/runtime packages: use downloads or complete local copies.
 
-In a bundled Linux ZIP extraction, use `sh run.sh`; Windows uses `run.cmd`. No system Python or
-`install.py` step is needed for bundled variants. Set the data directory to a writable location
-before launch. Wheels-only variants use `python3.12 install.py` (Windows: `py -3.12 install.py`),
-then the same launchers. Release manifests identify the selected engines, CUDA/CPU flavor and
-whether Python is bundled. Retain data/configuration when extracting a new release.
+Linux service delivery is DEB, Windows is MSI; both always include Python and register an
+automatic service. No system Python or `install.py` step is needed. Installers manage upgrades
+and retain service data on uninstall. The download-only utility remains a separate per-platform
+ZIP. Release manifests identify engines and CPU/CUDA flavor. See [hosting](service-hosting.md).
 
 NVIDIA deployment requires a compatible host driver, not a full CUDA development Toolkit when
 using these prebuilt packages. PyTorch/torchaudio CUDA flavors use 2.9.1/cu128. Containers also
@@ -70,7 +69,7 @@ Installing CUDA packages on a machine without a GPU is preparation only, not CUD
 - **Paired environment:** install from the selected model's settings. Online installation downloads
   dependencies; the offline checkbox restricts pip to the release wheelhouse. Only engines whose
   complete dependencies are present can install offline. The installed product must have
-  `OPENLOCALASR_WHEELHOUSE` pointing to its release wheels; ZIP launchers set it automatically.
+  `OPENLOCALASR_WHEELHOUSE` pointing to its release wheels; installed service hosts set it automatically.
   Source checkouts can install from their own project metadata. Installation requires Python 3.12.
 - **Check environment:** verifies library imports and device availability, not model inference.
   CUDA environments may be installed with `device_available: false` and checked again on a GPU host.

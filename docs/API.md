@@ -92,12 +92,34 @@ startup key via the keyed entry URL/browser cookie or `Authorization: Bearer <st
 LocalASR management and recognition keys cannot authorize it. POST bodies use JSON and same-origin checks.
 
 - `GET /api/catalog`: catalog, wheel availability, work directory.
+  Each model includes `family` for one-card adapter grouping, category, languages, capabilities, runtime profile, fixed file inventory and
+  exact model-ID benchmark. `benchmark_reference` is the same authored record as Settings.
+- `GET /api/settings`: applied preferences: `network`, `mirror`, `hf_source`, `torch_source`,
+  `recipes`, `work_directory`, `target`. Target accepts `windows-amd64`, `linux-amd64`, `linux-arm64`
+  or their returned platform objects (CPython 3.12, Linux glibc 2.36). Null means not yet selected.
+  `network.connection` is `direct`, `proxy` or `environment`; direct removes all inherited proxy variables.
+  `POST /api/settings` validates/saves the same object atomically for
+  subsequent jobs. Non-sensitive fields persist; the proxy is session-only. Changing directory
+  while jobs are active returns 409; invalid/unwritable/locked targets return 400.
 - `POST /api/plan`: `{models:[...],device:"cpu"|"cuda",include_environments:true,recipes:{...}}`;
-  returns model assets/parameters, deduplicated recipes and the host target.
-- `POST /api/jobs`: `{selection:<plan-input>,network:{hf_endpoint,index_url,torch_index,proxy}}`;
+  accepts optional `target`, otherwise uses the saved target (legacy fallback: host).
+  Returns model assets/parameters, deduplicated recipes and the selected target.
+- `POST /api/preparations`: `{selection:<plan-input>}` uses saved settings and recipes.
+  Saved-settings requests require a selected target; jobs bind it to the verified inventory.
+  Legacy clients may supply an explicit per-task `network:{hf_endpoint,index_url,torch_index,proxy}`.
+  returns 202 with `kind:"preparation"`. Poll jobs until ready; `result.plan` then contains exact
+  model/dependency files and deduplicated byte totals. `locked:true` environment groups contain
+  metadata-resolved wheels to download after confirmation; expanded estimates exist only when known.
+- `POST /api/jobs`: `{selection:<plan-input>,prepared_id:<id>}` uses saved settings,
+  or an explicit legacy per-task `network` object;
   returns 202 with a queued job. At most eight queued/running jobs, processed sequentially.
+  `prepared_id` binds the verified selection and sources; mismatches fail. Legacy clients may omit
+  it to prepare and download in one job. Preparation jobs have no downloadable ZIP.
 - `GET /api/jobs`: progress and retained results. Status is `queued`, `running`, `ready`, `error`
-  or `cancelled`; phases and received/total bytes are available where known.
+  or `cancelled`; phases and received/total bytes are available where known. `verification` maps
+  item keys to group/name/version/bytes/state and received bytes during transfer; index discovery may precede a known version or size.
+  `components` retains per-model transfer progress. `directory` identifies this task's unique
+  `tasks/<id>/` directory; its export is separate from other jobs and the shared cache.
 - `POST /api/jobs/{id}/cancel`: cancels the owned worker tree.
 - `GET /api/jobs/{id}/export`: authenticated completed ZIP.
 - `POST /api/quit`: stops the listener and unfinished jobs.

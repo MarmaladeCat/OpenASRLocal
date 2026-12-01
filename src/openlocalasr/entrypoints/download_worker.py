@@ -7,10 +7,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+import zipfile
+from email.parser import BytesParser
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
-from ..storage.model_catalog import ModelDownloads
+from ..storage.model_catalog import ModelDownloads, valid_weights
+from ..storage.model_inventory import resolve_inventory
 from ..storage.offline_bundle import (
     canonical,
     create_collection,
@@ -20,9 +25,12 @@ from ..storage.offline_bundle import (
 )
 from .offline_cli import prepare_wheels
 
+EVENT_LOCK = threading.Lock()
+
 
 def event(**value):
-    print(json.dumps(value), flush=True)
+    with EVENT_LOCK:
+        print(json.dumps(value), flush=True)
 
 
 class ProgressDownloads(ModelDownloads):
@@ -38,50 +46,177 @@ def link_or_copy(source, destination):
         shutil.copyfile(source, destination)
 
 
+def model_files(directory):
+    return {name: record for name, record in inventory(directory).items()
+            if not {".git", ".cache", "__pycache__"}.intersection(Path(name).parts)}
+
+
+def cached_wheel(shared, name, metadata):
+    content_addressed = shared / metadata["sha256"] / name
+    return content_addressed if content_addressed.is_file() else shared / name
+
+
+def supplemental_file(root, engine, product_wheel, proxy, target=None):
+    from ..domain.environment_profiles import PROFILES
+    from .dependency_inventory import wheel_metadata
+    from .environment_wheels import prebuilt_native, source_wheel
+    supplement = PROFILES[engine].get("supplement")
+    if not supplement:
+        return None
+    distribution = {"firered": "openlocalasr_fireredasr2s", "wenet-python": "openlocalasr_wenet",
+                    "wenet-native": "openlocalasr_wenet_native"}[supplement]
+    directory = Path(root) / "frontend-cache"
+    directory.mkdir(exist_ok=True)
+    candidates = ([prebuilt_native(product_wheel, directory, target)] if supplement == "wenet-native" else
+                  sorted(directory.glob(distribution + "-*-any.whl")))
+    if not candidates:
+        candidates = sorted(Path(product_wheel).parent.glob(distribution + "-*-any.whl"))
+    if not candidates and supplement != "wenet-native":
+        candidates = [source_wheel(directory, supplement, proxy)]
+    if len(candidates) != 1:
+        raise ValueError("matching prebuilt " + supplement + " wheel is required in the release wheelhouse")
+    path = candidates[0].resolve()
+    with zipfile.ZipFile(path) as archive:
+        metadata = BytesParser().parsebytes(wheel_metadata(archive))
+    return {"path": path.name, "name": metadata["Name"], "version": metadata["Version"],
+            "bytes": path.stat().st_size, "sha256": digest_file(path), "url": path.as_uri()}
+
+
 def prepare(job, settings, root, product_wheel):
+    from ..application.download_target import network_environment
     root = Path(root)
+    task_root = root / "tasks" / job["id"]
+    task_root.mkdir(parents=True, exist_ok=True)
+    environment = network_environment(os.environ, settings)
+    for key in list(os.environ):
+        if key.lower() in {"http_proxy", "https_proxy", "all_proxy", "no_proxy"}:
+            del os.environ[key]
+    os.environ.update(environment)
     models_dir, shared = root / "models", root / "wheel-cache"
     shared.mkdir(parents=True, exist_ok=True)
     if settings["proxy"]:
         os.environ.update(NO_PROXY="", no_proxy="")
-    opener = build_opener(ProxyHandler({"http": settings["proxy"], "https": settings["proxy"]})
-                          if settings["proxy"] else ProxyHandler())
-    downloads = ProgressDownloads(models_dir, opener.open, settings["hf_endpoint"])
+    mode = settings.get("connection", "proxy" if settings["proxy"] else "environment")
+    proxies = ({"http": settings["proxy"], "https": settings["proxy"]} if mode == "proxy"
+               else {} if mode == "direct" else None)
+    opener = build_opener(ProxyHandler(proxies))
     plan = job["plan"]
+    target = plan.get("target") or target_platform()
+    settings = {**settings, "target": target}
+    downloads = ProgressDownloads(models_dir, opener.open, settings["hf_endpoint"],
+                                  {m["id"]: m["inventory"] for m in plan["models"] if m.get("inventory")})
+    preparing = job.get("kind") == "preparation"
     group_total = len(plan["models"]) + len(plan["environments"]) + 1
     finished = 0
+    def verification(group, **item):
+        event(verification_item={"key": group + ":" + item["name"], "group": group, **item})
+
     for model in plan["models"]:
         name = model["id"]
+        if preparing:
+            verification("models", name=name, version=model["revision"], state="checking", bytes=None)
+            event(phase="inventory", item=name, completed=finished, steps=group_total,
+                  received=0, total=0, state="checking")
+            if valid_weights(models_dir / name, downloads.catalog[name].runtime):
+                local = model_files(models_dir / name)
+                files = [{"path": path, "bytes": record["size"], "digest": record["sha256"],
+                          "algorithm": "sha256"} for path, record in local.items()]
+                model["inventory"] = {"kind": "cached", "files": files,
+                                      "download_bytes": sum(file["bytes"] for file in files),
+                                      "weight_bytes": sum(file["bytes"] for file in files
+                                                          if file["path"].endswith((".bin", ".pt", ".onnx", ".safetensors")))}
+            else:
+                model["inventory"] = resolve_inventory(
+                    downloads.catalog[name], settings["hf_endpoint"], opener.open,
+                    refresh=(model.get("inventory") or {}).get("kind") == "archive")
+            finished += 1
+            verification("models", name=name, version=model["revision"], state="ready",
+                         bytes=model["inventory"]["download_bytes"])
+            continue
         event(phase="models", item=name, completed=finished, steps=group_total,
               received=0, total=0, files=0, state="preparing")
         # Synchronous inside the owned process: quitting the WebUI can terminate
         # all transfers and pip children without leaving a daemon thread behind.
+        approved = model.get("inventory")
+        if plan.get("prepared") and approved["kind"] == "cached" and not valid_weights(
+            models_dir / name, downloads.catalog[name].runtime
+        ):
+            raise ValueError("cached model changed; prepare the download inventory again")
         if not next(row for row in downloads.entries([]) if row["name"] == name)["installed"]:
             downloads.jobs[name] = {"state": "queued", "received": 0, "total": 0, "error": ""}
             downloads._download(name)
             if downloads.jobs[name]["state"] != "ready":
                 raise ValueError(downloads.jobs[name]["error"])
         else:
+            if plan.get("prepared") and approved["kind"] != "cached":
+                raise ValueError("model cache changed; prepare the download inventory again")
+            if approved and approved["kind"] == "cached":
+                actual = model_files(models_dir / name)
+                expected = {f["path"]: {"size": f["bytes"], "sha256": f["digest"]} for f in approved["files"]}
+                if actual != expected:
+                    raise ValueError("cached model changed; prepare the download inventory again")
             event(phase="models", item=name, state="cached", received=0, total=0)
+        event(phase="models", item=name, state="ready")
         finished += 1
 
-    environment_sets = []
+    environment_sets, wheel_sources = [], {}
     for group in plan["environments"]:
         recipe = group["recipe"]
         event(phase="dependencies", item=recipe["engine"] + "-" + recipe["device"],
               completed=finished, steps=group_total, received=0, total=0, files=0)
-        identity = hashlib.sha256(canonical({"recipe": recipe, "target": target_platform(),
-                                             "product": digest_file(product_wheel)})).hexdigest()
+        supplement = supplemental_file(root, recipe["engine"], product_wheel, settings["proxy"], target)
+        identity = hashlib.sha256(canonical({"recipe": recipe, "target": target,
+                                              "product": digest_file(product_wheel),
+                                              "supplement": supplement["sha256"] if supplement else None,
+                                             "network": hashlib.sha256(canonical(settings)).hexdigest()})).hexdigest()
         receipt = root / "environment-cache" / (identity + ".json")
         cached = None
         if receipt.is_file():
             record = json.loads(receipt.read_text())
-            if all((shared / name).is_file() and digest_file(shared / name) == metadata["sha256"]
+            if all(cached_wheel(shared, name, metadata).is_file()
+                   and digest_file(cached_wheel(shared, name, metadata)) == metadata["sha256"]
                    for name, metadata in record["files"].items()):
                 cached = record
+        approved = group.get("fingerprint")
+        if approved and (cached is None or hashlib.sha256(canonical(cached)).hexdigest() != approved):
+            raise ValueError("prepared environment cache changed; prepare the download inventory again")
         reused = cached is not None
+        if cached and group.get("locked"):
+            expected = {item["path"]: {"size": item["bytes"], "sha256": item["sha256"]}
+                        for item in group["files"]}
+            if cached["files"] != expected:
+                cached = None
+                reused = False
+        if cached is None and preparing:
+            from .dependency_inventory import local_path, resolve_wheels
+            def progress(**item):
+                verification(group["id"], **item)
+            resolution = root / "resolution-cache" / (identity + ".json")
+            files = None
+            if resolution.exists() and time.time() - resolution.stat().st_mtime < 900:
+                records = json.loads(resolution.read_text())
+                if all(not record["url"].startswith("file:") or (
+                    local_path(record["url"]).is_file() and
+                    digest_file(local_path(record["url"])) == record["sha256"]) for record in records):
+                    files = records
+            if files is None:
+                files = resolve_wheels(root, recipe, product_wheel, settings, opener.open, progress)
+                if supplement:
+                    files.append(supplement)
+                resolution.parent.mkdir(exist_ok=True)
+                resolution.write_bytes(canonical(files))
+            group["files"] = files
+            event(verification_group={"group": group["id"], "items": [
+                {"key": group["id"] + ":" + item["name"], "group": group["id"],
+                 "name": item["name"], "version": item["version"], "bytes": item["bytes"], "state": "ready"}
+                for item in files]})
+            group["download_bytes"] = sum(item["bytes"] for item in group["files"])
+            group["locked"] = True
+            group["product_sha256"] = digest_file(product_wheel)
+            finished += 1
+            continue
         if cached is None:
-            with tempfile.TemporaryDirectory(prefix=".wheels-", dir=root) as temporary:
+            with tempfile.TemporaryDirectory(prefix=".wheels-", dir=task_root) as temporary:
                 destination = Path(temporary) / "wheels"
                 count = 0
 
@@ -101,13 +236,28 @@ def prepare(job, settings, root, product_wheel):
                         if child.wait():
                             raise ValueError("dependency resolution/download failed; check recipe, index and proxy")
 
-                environment = prepare_wheels(destination, recipe, product_wheel, settings["index_url"],
-                    settings["torch_index"] or "https://download.pytorch.org/whl/" +
-                    ("cpu" if recipe["device"] == "cpu" else "cu128"), settings["proxy"],
-                    runner=runner, shared_cache=shared)
+                if group.get("locked"):
+                    from .dependency_inventory import download_locked, resolve_wheels
+                    if digest_file(product_wheel) != group["product_sha256"]:
+                        raise ValueError("product wheel changed; verify the inventory again")
+                    download_locked(group["files"], destination, root, opener.open,
+                                    lambda **item: verification(group["id"], **item))
+                    # Resolve installed metadata with target markers, without networking
+                    # or executing a foreign wheel on the downloader host.
+                    resolve_wheels(root, recipe, destination / Path(product_wheel).name,
+                                   settings, opener.open, lambda **item: None, wheelhouse=destination)
+                    environment = {"recipe": recipe, "target": target}
+                else:
+                    if any(target[k] != target_platform()[k] for k in ("os", "arch")):
+                        raise ValueError("cross-platform download requires a verified inventory")
+                    environment = prepare_wheels(destination, recipe, product_wheel, settings["index_url"],
+                        settings["torch_index"] or "https://download.pytorch.org/whl/" +
+                        ("cpu" if recipe["device"] == "cpu" else "cu128"), settings["proxy"],
+                        runner=runner, shared_cache=shared)
                 files = inventory(destination)
                 for filename, metadata in files.items():
-                    target = shared / filename
+                    target = shared / metadata["sha256"] / filename
+                    target.parent.mkdir(exist_ok=True)
                     if target.exists():
                         if digest_file(target) != metadata["sha256"]:
                             raise ValueError("shared wheel filename has different content: " + filename)
@@ -117,14 +267,45 @@ def prepare(job, settings, root, product_wheel):
                 receipt.parent.mkdir(exist_ok=True)
                 receipt.write_bytes(canonical(cached))
         event(phase="dependencies", state="cached" if reused else "ready",
-              files=len(cached["files"]))
+               files=len(cached["files"]))
+        group["fingerprint"] = hashlib.sha256(canonical(cached)).hexdigest()
+        group["files"] = [{"path": name, "name": name.split("-")[0], "version": name.split("-")[1],
+                           "bytes": item["size"], "sha256": item["sha256"]}
+                          for name, item in sorted(cached["files"].items())]
+        for item in group["files"]:
+            verification(group["id"], name=item["name"], version=item["version"], state="ready",
+                         bytes=item["bytes"])
+        group["download_bytes"] = sum(item["bytes"] for item in group["files"])
+        group["installed_bytes_estimate"] = 0
+        for name, metadata in cached["files"].items():
+            source = cached_wheel(shared, name, metadata)
+            previous = wheel_sources.setdefault(name, source)
+            if previous != source and digest_file(previous) != metadata["sha256"]:
+                raise ValueError("selected environments require conflicting wheel content: " + name)
+            with zipfile.ZipFile(source) as archive:
+                group["installed_bytes_estimate"] += sum(item.file_size for item in archive.infolist())
         environment_sets.append({**cached["environment"],
                                  "wheels": ["wheels/" + name for name in cached["files"]]})
         finished += 1
 
+    if preparing:
+        shared_files = {}
+        for group in plan["environments"]:
+            for file in group["files"]:
+                previous = shared_files.setdefault(file["path"], file)
+                if (previous["bytes"], previous.get("sha256")) != (file["bytes"], file.get("sha256")):
+                    raise ValueError("environment wheel filename conflicts across selected environments")
+        plan["model_download_bytes"] = sum(m["inventory"]["download_bytes"] for m in plan["models"])
+        plan["environment_download_bytes"] = sum(file["bytes"] for file in shared_files.values())
+        plan["download_bytes"] = plan["model_download_bytes"] + plan["environment_download_bytes"]
+        plan["prepared"] = True
+        event(status="ready", phase="prepared", completed=group_total, steps=group_total,
+              received=0, total=0, result={"plan": plan})
+        return
+
     event(phase="packaging", item="", completed=finished, steps=group_total,
           received=0, total=0, files=0, state="verifying")
-    with tempfile.TemporaryDirectory(prefix=".package-", dir=root) as temporary:
+    with tempfile.TemporaryDirectory(prefix=".package-", dir=task_root) as temporary:
         payload = Path(temporary)
         models = []
         for item in plan["models"]:
@@ -137,7 +318,7 @@ def prepare(job, settings, root, product_wheel):
         if wheel_names:
             (payload / "wheels").mkdir()
             for name in wheel_names:
-                link_or_copy(shared / Path(name).name, payload / name)
+                link_or_copy(wheel_sources[Path(name).name], payload / name)
         received = 0
         event(phase="packaging", total=sum(p.stat().st_size for p in payload.rglob("*") if p.is_file()))
 
@@ -146,7 +327,7 @@ def prepare(job, settings, root, product_wheel):
             received += size
             event(phase="packaging", item=name, received=received)
 
-        output = root / "exports" / (job["id"] + ".zip")
+        output = task_root / (job["id"] + ".zip")
         manifest = create_collection(payload, output, models, downloads.catalog, environment_sets, progress)
     event(status="ready", phase="complete", completed=group_total, steps=group_total,
           received=output.stat().st_size, total=output.stat().st_size,
@@ -159,6 +340,9 @@ def prepare(job, settings, root, product_wheel):
 def main():
     data = json.loads(sys.stdin.readline())
     try:
+        from ..application.downloader_settings import cache_environment
+        os.environ.update(cache_environment(Path(data["root"]) / "tasks" / data["job"]["id"]))
+        tempfile.tempdir = os.environ["TMPDIR"]
         prepare(data["job"], data["settings"], data["root"], data["product_wheel"])
     except Exception as error:
         event(status="error", error=str(error) if isinstance(error, ValueError)

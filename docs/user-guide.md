@@ -9,37 +9,37 @@ and [API v1](API.md).
 
 ## Install and start
 
-Choose the matching OS/CPU and engine flavor. Native ZIPs with `bundled` in their variant contain
-private Python plus the selected engines; `wheels` variants require Python 3.12. Models are separate.
-Check release `SHA256SUMS` before extracting. Linux baseline is Debian 12/glibc 2.36; Windows requires
+Choose the matching service installer: Linux amd64/arm64 DEB or Windows amd64 MSI.
+Both include private Python; models and optional inference environments are separate.
+Check release `SHA256SUMS` before installation. Linux baseline is Debian 12/glibc 2.36; Windows requires
 the matching Visual C++ runtime. NVIDIA CUDA additionally requires a compatible host driver.
 
 ### Linux
 
-For a bundled Linux package, set a writable data directory, then start:
+Install the matching architecture (use `arm64` instead of `amd64` on ARM64):
 
 ```bash
-export OPENLOCALASR_DATA="$HOME/.local/share/OpenASR/localasr"
-sh run.sh
+sudo apt install ./OpenLocalASR_0.15.0_linux_amd64.deb
+systemctl status openlocalasr
 ```
 
 ### Windows
 
-For bundled Windows, use PowerShell in the extraction directory:
+Open `OpenLocalASR_0.15.0_windows_amd64.msi`, or install from an elevated terminal:
 
 ```powershell
-$env:OPENLOCALASR_DATA = "$env:LOCALAPPDATA\OpenASR\localasr"
-.\run.cmd
+msiexec /i OpenLocalASR_0.15.0_windows_amd64.msi
 ```
 
-Initialize your management password in the browser; create a separate recognition key for Portal there. An ordinary foreground launch stops
-with Ctrl+C; use systemd or a service supervisor for unattended operation. A wheels-only package
-first needs `python3.12 install.py` / `py -3.12 install.py`. Its installer verifies wheel hashes and
-prepares a product-owned `.venv`. Source installation uses `scripts/setup.sh` and its own interpreter.
+Both installers register an automatic system service. Initialize your management password in
+the browser; create a separate recognition key for Portal there. Install the new package to upgrade.
+Uninstall through APT/Windows Apps; models, environments, credentials and logs remain.
+See [service hosting](service-hosting.md) for configuration, restart and removal details.
+The separate [downloader ZIP](offline-packages.md) is selected by preparation-machine OS/architecture.
 
 Without a data override, state is under `/var/lib/OpenASR/localasr` on Linux or
-`%ProgramData%/OpenASR/localasr` on Windows. Prepare that directory's ownership before running as
-an ordinary service user. State contains `service.json`, `service.auth.sqlite3`, `models/`, `cache/`, and `runtimes/`.
+`%ProgramData%/OpenASR/localasr` on Windows. Installers prepare directory ownership.
+State contains `service.json`, `service.auth.sqlite3`, `models/`, `cache/`, and `runtimes/`.
 `OPENLOCALASR_MODELS_DIR` relocates weights independently. No other product's database or runtime
 is read. Do not share a writable configuration between multiple service instances.
 

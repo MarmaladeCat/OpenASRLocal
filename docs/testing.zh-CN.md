@@ -15,10 +15,43 @@
 声音检查验证浏览器调度，不代表物理扬声器验收。原生包需用内置 Python 验证 WebUI。
 夹具模型/wheel 不代表真实推理。
 
+`test_download_inventory` 验证准确字节总和、按适配器一致的评测值、原生平台拒绝、
+确认清单的传输哈希、模型/依赖缓存失效及附加 wheel 解析。
+下载器浏览器还验证 realtime/语言筛选、逐文件清单及准备结果失效。
+真实依赖验收须联网准备当前产品 wheel，在禁网目标中运行
+`tests/check_prepared_environment.py --wheelhouse <目录> --engine <配方> --output <新的test-results目录>`，
+验证导入、全新环境安装及真实模块加载；实际权重加载/推理另行验证。
+
+`test_dependency_inventory` 覆盖 HTTP 元数据、依赖回溯/extras/标记、有界 Range、
+源码构建复用、内容变化拒绝和 Torch 来源/设备规则。设置测试覆盖草稿/保存分离、
+跨重启持久化、目标锁与失败回滚；浏览器检查 GB 模型卡、专门 realtime 标识、
+卡片清单及全宽逐项状态页。还须使用包内 pip 25.0.1 复核。
+
+`tests/check_dependency_metadata.py --product-wheel <wheel> --engine <配方> --output
+<test-results目录>` 测量在线元数据核实的冷/热缓存请求数及传输量。
+使用 `--device cuda --torch-source https://download.pytorch.org/whl/cu124`（或 cu128）
+检查对应来源；这些结果只证明解析，不代表安装或 GPU 推理。
+`tests/check_native_environment.py --product-wheel <wheel> --native-wheel <wheel> --output
+<test-results目录>` 验证真实原生模型导出/导入、no-index 安装、二进制探针及 HTTP/WS 识别，
+默认使用完整版 WenetSpeech 的准确目录 ID。该脚本不禁用系统网络；
+宣称禁网验收需在禁网目标重跑。非空识别/预览结果本身不能证明准确率。
+
+在目标系统执行 `python tests/check_downloader_package.py --package <ZIP>`，
+检查单平台启动器/运行时/原生组件、CLI 子命令、含空格的搬迁路径、包内资源鉴权、产品 wheel 发现、
+清单分组及干净退出。Linux 按包架构在禁网且隐藏系统 Python 的容器内运行；
+Windows 使用真实 CMD 启动器及内置解释器。两者均不代表真实模型推理验收。
+三个 ZIP 分别在各自目标检查；Linux 可用 `--arch` 断言预期架构。
+覆盖子任务共用代码定位、旧 PYTHONHOME/PYTHONPATH 隔离、wheel 发现、不支持架构及缺失运行环境。
+原生组件校验拒绝 PE/ELF 架构不匹配和无效 wheel RECORD。包级检查不等于模型准确率验收。
+ARM64 QEMU 下运行 `tests/check_native.py` 时使用 `--startup-timeout 120`，默认值为 10 秒。
+模拟环境的真实 HTTP/WS 烟雾测试可使用 `tests/check_engines.py --inference-timeout 600`，
+显式放宽测试推理时限并写入报告；产品默认值不变，模拟耗时不能当作实体 ARM64 延迟。
+报告需记录模拟环境的等待放宽，不能据此声称原生启动延迟。
+
 `core` 的 `offline-bundles` 覆盖导入包清单/哈希错误、不安全路径/链接、平台不匹配、
 重复导入、模型冲突、回滚、鉴权 HTTP 上传/刷新/命令，以及使用微型测试 wheel 的真实
 venv/pip 安装。这些 wheel 只是夹具，不是真实引擎。浏览器覆盖上传/复用/错误、
-离线安装、下载命令与终端选择、双语定制环境选择。原生 ZIP 还需在禁网环境验证包内下载器和导入。
+离线安装、下载命令与终端选择、双语定制环境选择。原生包还需在禁网环境验证下载器和导入。
 真实镜像/代理下载、模型推理、CUDA、Windows 需各自目标验收，不能由夹具检查代替。
 
 协议单元测试 Python 3.10+，真实推理使用 Python 3.12。无桌面服务不依赖 Node；浏览器测试安装产品自己的 Playwright/Chromium。执行 `python scripts/test.py setup --suite ui` 和 `python scripts/test.py run --suite ui`，覆盖登录、侧边栏/键盘导航、双语草稿、模型配套设置、Qwen 部署持久化、Key 创建/重命名/停用/启用/撤销、主题持久化、错误、退出及桌面/移动布局。使用缺失的离线权重，不模拟识别成功。
@@ -48,7 +81,7 @@ python scripts/test.py run --suite core
 Windows SCM：隔离桌面执行 `python scripts/test.py setup --suite windows-native`，再执行
 `python scripts/test.py run --suite windows-native` 并批准提权。测试将当前源码安装到产品独立环境，
 检查 Session 0、自动启动注册、管理/鉴权/页面、重启持久化、清理和卸载保留数据。
-实际 ZIP 用 `python tests/check_windows_service.py --package <ZIP>`，追加 `--model <模型ID>
+MSI 载荷用 `python tests/check_windows_service.py --package <MSI>`，追加 `--model <模型ID>
 --models-dir <目录> --audio <16k单声道PCM16-WAV>` 验证重启前后真实 CPU HTTP/WS。
 `--runtime-install funasr|whisper|sherpa|qwen` 验证包内 wheels 离线安装受管环境。
 见[服务托管](service-hosting.zh-CN.md)。自动启动配置不代表系统重启验收。
@@ -78,18 +111,30 @@ Windows 单元测试使用真实 venv 重定向器；符号链接解压检查仍
 
 包级检查入口示例（须先构建匹配平台的候选包）：
 
-Linux 内置 Qwen ZIP 可执行 `python tests/check_native.py --package <ZIP>`，验证移动路径后的只读启动、
+Linux Qwen DEB 可执行 `python tests/check_native.py --package <DEB>`，验证移动路径后的只读启动、
 包内网页、鉴权与配置重启恢复。容器禁网并隐藏 `/usr/local`，不能借用镜像系统 Python。
 通过 `tests/check_engines.py` 准备 Qwen 权重/公开音频后，追加 `--model qwen3_asr_06b --runtime-install`
 检查离线受管环境安装和真实 CPU HTTP/WS 识别。结果在 `test-results/native-*`，不代表准确率、
 CUDA、Windows 或真实实时延迟验收。
-同一命令也支持仅控制服务的内置 Python ZIP，检查管理资源、Key 生命周期及重启；不代表引擎安装或识别验收。
+同一命令也支持仅控制服务的 DEB，检查管理资源、Key 生命周期及重启；不代表引擎安装或识别验收。
+
+安装生命周期独立验证：`python tests/check_deb.py --package <DEB>` 在禁网临时容器检查 dpkg 安装、
+systemd 单元启用、服务账户 HTTP、同版本升级、配置/数据保留、卸载/重装及 purge。
+该容器不以 systemd 作为 PID 1；systemd 启停/系统重启需独立测试主机验收。
+隔离 Windows VM 执行 `python tests/check_windows_msi.py --package <MSI> --results <test-results路径>`，
+检查真实 MSI 安装、SCM 自动启动、HTTP 初始化、修复、改用新程序目录的同版本 MajorUpgrade、卸载与重装，
+以及配置、认证和模型保留。需要时提权，拒绝已有同名服务并使用测试专属状态，不下载模型。
 
 ```bash
 python tests/check_container.py --image openlocalasr:test
 ```
 
 ## 结果规则
+
+下载器回归用本地 HTTP 夹具验证目标标签/条件标记、锁定清单禁网完整性、嵌套依赖元数据、
+直连/代理环境隔离及有界传输。浏览器流程覆盖显式保存目标、模型族适配器选择、四步导航、
+重复任务、不同任务目录及组件详情。原生/包级检查复用已有模型和 wheels；
+这些夹具不代表跨平台模型推理验收。
 
 - 测试失败返回非零；环境、依赖或真实设备不足记录为阻塞，不能改为 passed。
 - unittest 的 skipped 计入报告，状态为 incomplete；默认返回非零。日常 `--allow-skips` 可允许退出成功，但报告仍不完整，不能作为平台发布验收。

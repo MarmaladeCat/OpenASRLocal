@@ -24,7 +24,6 @@ from ..application.download_instructions import instructions
 from ..application.environments import Environments
 from ..application.offline_imports import OfflineImports
 from ..application.service import ServiceManager
-from ..domain import model_registry
 from ..domain.deployments import ENGINES, Deployment
 from ..domain.model_registry import load_catalog
 from ..domain.model_settings import execution
@@ -411,8 +410,8 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
                                    "file_max_seconds": 60, "finals_immutable": True})
 
     async def benchmarks(request):
-        data = json.loads(Path(model_registry.__file__).with_name("benchmark_reference.json").read_text(encoding="utf-8"))
-        return web.json_response(data)
+        from ..domain.benchmark_results import reference_results
+        return web.json_response(reference_results())
 
     async def service(request):
         return web.json_response(service_description(), headers={"Cache-Control": "no-store"})

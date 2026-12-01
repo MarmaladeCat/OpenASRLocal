@@ -3,15 +3,31 @@
 **English** | [简体中文](offline-packages.zh-CN.md)
 
 OpenLocalASR 0.15.0 separates the private Python service runtime, model files and independently
-installed inference environments. Use a native release built with `--bundle-python` when the
-target machine has no Python or Internet access. The release includes `downloader.sh` /
-`downloader.cmd`; it can also be copied to an online preparation machine of the same platform.
+installed inference environments. The Linux DEB and Windows MSI include private Python.
+Use the separate downloader ZIP matching the online preparation machine.
 The installed CLI is `openlocalasr-downloader`; source users run `python scripts/downloader.py`.
 
 ## Downloader WebUI (Windows / Linux)
 
-Extract the matching private-Python downloader ZIP on an online machine. No system Python or
-running LocalASR service is needed. Start from a terminal:
+Extract `OpenLocalASR-Downloader-only_0.15.0_<os>_<arch>.zip` on an online machine.
+Choose `windows_amd64`, `linux_amd64` or `linux_arm64`. Each ZIP has one runtime and one launcher:
+`downloader.cmd` (Windows) or `downloader.sh` (Linux), one bilingual
+`README.txt`, and `app/` with private Python, dependencies and licenses. Keep the whole directory.
+No system Python or running LocalASR service is needed. Double-click the Windows launcher or
+run `sh downloader.sh` on Linux to open the browser. Jobs/cache default to `LocalASREnv-0.15.0/`
+beside the launchers. Download settings can save a different absolute target directory.
+`app/python/` contains only the selected platform's Python and dependencies.
+The three builds share application source and pages. Extract the whole ZIP.
+The launcher's architecture selects only its own Python. In **Connection & settings**, explicitly
+select and save the destination OpenLocalASR platform: Windows amd64, Linux amd64 or Linux arm64.
+Linux targets require glibc 2.36 or newer; all targets use CPython 3.12. Dependency tags, markers,
+native components and export manifests follow this target, even on a different downloader host.
+Source-only native dependencies still require a matching prebuilt target wheel; host binaries
+are never relabelled for another platform.
+For cross-platform WeNet preparation, copy the target downloader's
+`app/wheels/openlocalasr_wenet_native-*.whl` into the current downloader's `app/wheels/`
+before verification. Only the package's own native target is bundled by default.
+To select a different directory or port, start from a terminal:
 
 ```bash
 # Linux
@@ -36,22 +52,61 @@ plain or incorrect-key URLs do not authorize a new browser. An already authentic
 can reopen the clean URL until the downloader stops. The key is not persisted and becomes invalid
 on restart. API clients can use `Authorization: Bearer <startup-key>`.
 
-Add model cards to the **Download cart**, select CPU/CUDA, and click **Calculate download contents**.
-The summary includes model revisions, supported precision parameters, target OS/architecture/Python
-and derived environment recipes. Compatible engine/backend/recipe selections share one environment;
-CPU-only models remain CPU. Specialized native adapters are marked explicitly and require weights-only
-selection plus their separately prepared native runtime.
+Filter models by **Native realtime**, **Non-realtime · segmented**, punctuation or supported language.
+WebSocket preview alone does not make a model realtime. Cards show the runtime name/version, complete
+language list, device/precision and hotword capabilities. FLEURS details reuse Settings' exact model-ID
+records, including date, hardware, corpus identity and missing observations.
+Qwen 0.6B/1.7B and SenseVoice adapter variants share one model card. Select the runtime adapter
+on the card; its exact model ID, measurements, inventory and dependencies remain distinct.
+Changing adapters clears that family's cart selection; add the chosen adapter explicitly.
+
+The sidebar follows four linked steps: **Connection & settings**, **Model selection**,
+**Pre-download resolution**, **Download & export**. Completed steps turn green; incomplete
+steps stay grey. A download completes the final step only when its export is ready.
+
+Add cards to the **Download cart**, select CPU/CUDA, and click **Verify files and environment sizes**.
+The full-width verification page resolves versions and file sizes using package-index/core metadata
+and bounded wheel ZIP ranges. It does not download complete large binary dependencies. Small source-only
+dependencies may need an individual online build; the row reports that stage. An index lacking metadata
+and range support is reported explicitly rather than silently downloading a large wheel.
+Model and dependency rows show names, revisions/versions, GB sizes and verification states.
+Cards show only the complete model size, with a dedicated Realtime/segmented badge; the cart also uses cards.
+All displayed sizes use decimal GB (1 GB = 1,000,000,000 bytes). Shared dependencies count once.
+Expanded environment estimates, when available from a complete local cache, exclude base Python,
+bytecode and temporary space. WeNet archive sizes describe
+the compressed upstream archive; cached models describe their actual local files.
 
 In **Download settings**, select official PyPI, Tsinghua or a custom index, configure the Hugging Face
-endpoint, optional PyTorch index and HTTP(S) proxy. Optional JSON customizes recipes by engine, for
-example `{"whisper":{"constraints":["numpy==2.2.6"]}}`. These settings apply on submission.
+endpoint and PyTorch source. Choose **Direct** to disable all inherited HTTP/HTTPS/ALL proxy
+variables, **Explicit HTTP(S) proxy**, or **Use process proxy environment**.
+PyPI/HF URLs are editable only for Custom.
+PyTorch offers automatic, CPU, cu124, cu128 and custom sources. cu124 selects the Torch/Torchaudio
+2.6.0 pair; automatic CPU/cu128 use 2.9.1. Each model's transitive constraints and platform wheels
+must still resolve; selecting a source does not guarantee model or GPU compatibility.
+Optional JSON customizes recipes by engine, for example `{"whisper":{"constraints":["numpy==2.2.6"]}}`.
+Edits are drafts until **Save settings** succeeds; restoring saved values discards the draft.
+Non-sensitive settings survive restart. Proxy values apply only to the current downloader session;
+an explicit proxy resets to Direct after restart and must be entered again.
+Running jobs retain their original settings. A directory change waits for active jobs to finish,
+locks the new directory, and retains old data without automatically moving it.
 
-**Submit download** runs the queue and shows model byte progress, dependency resolution/download/build
-updates and packaging progress. Exact dependency sizes are not known before resolution; indeterminate
-stages are not fabricated percentages. Matching environment results and complete model directories
-are reusable across jobs. A shared wheel cache and pip download/build cache avoid repeated transfers
-of identical available artifacts; dependency versions that differ remain distinct. A collection
-stores each shared wheel once. Metadata resolution can still contact the configured index.
+The target contains models, shared wheels, metadata/resolution caches, frontend wheels, pip/Hub/Torch
+caches, temporary files, job records and exports. The original startup directory retains only a
+locator when the target changes. Browser refresh never saves a draft.
+
+**Confirm download & export** transfers the approved wheel files, verifies hashes, checks resolution
+without network access and exports the collection. Metadata and complete caches are reused.
+Selection or saved recipe/source changes require verification again. A changed prepared model/dependency
+cache is rejected rather than silently exporting different content. Compatible engine/backend/recipe
+selections share one environment; CPU-only models remain CPU. Preparation progress describes real
+inventory/dependency stages; no percentage is invented during dependency resolution. Shared wheel and
+pip caches avoid repeated transfers. Metadata resolution can still contact the configured index.
+
+Submission opens the task list. Each task has a separate `<work-dir>/tasks/<task-id>/` directory
+for temporary work and its ZIP. Click its heading to see model and dependency progress, target,
+directory, errors and checksum. **Arrange another task** restarts the four-step flow while
+existing tasks continue in the queue. Verified shared caches remain under the work root; cancelling
+one task does not cancel another or replace its export.
 
 When packaging finishes, the browser plays a short beep and displays **Save import package** with
 the ZIP's SHA-256. Click **Test notification sound** to enable/check browser sound; tab muting or
@@ -59,12 +114,12 @@ browser audio policy can suppress it. Keep the tab open for the completion sound
 
 **Quit downloader** shuts down the server and cancels unfinished jobs and their child processes.
 Ctrl+C does the same. Closing a browser tab alone leaves transfers running; reopen the keyed URL.
-Completed exports and job records remain in `<work-dir>/exports` and `<work-dir>/jobs`; interrupted
+Completed exports and job records remain in `<work-dir>/tasks/<task-id>` and `<work-dir>/jobs`; interrupted
 jobs become cancelled after restart. Only one downloader can own a work directory. Network/proxy
 credentials are not stored in job records or transfer packages.
 
-Windows dependencies must be prepared with the Windows downloader, Linux dependencies with Linux,
-on the destination architecture and compatible glibc baseline. Model-only collections are portable.
+Dependencies are prepared for the saved destination platform, independently of the downloader host.
+Model-only collections are portable.
 The generated schema-v2 collection imports into the accompanying LocalASR 0.15.0; the importer
 also accepts the earlier schema-v1 CLI packages. Update the service from the same release before
 using v2 collections.
@@ -127,12 +182,22 @@ Example recipe (also in [examples](../examples/offline-whisper-cpu.json)):
 }
 ```
 
-Supported managed engines are `funasr`, `whisper`, `sherpa` and `qwen`; devices are `cpu` and
-`cuda` (`sherpa` is CPU-only). `requirements` adds registry packages, optionally with extras/version
+Supported recipes are `funasr`, `whisper`, `sherpa`, `qwen`, `transformers`, `funasr-nano`,
+`firered`, `wenet-python` and `wenet-native`; devices are `cpu` and `cuda`
+(`sherpa` and `wenet-native` are CPU-only). `requirements` adds registry packages, optionally with extras/version
 specifiers; `constraints` restricts dependency versions. These fields accept package specifiers,
 not shell commands, URLs, local paths or pip switches. Built-in engine pins still apply; incompatible
-custom constraints fail resolution rather than silently replacing the engine. Native WeNet and
-specialized catalog adapters continue to require their documented packaged/native preparation.
+custom constraints fail resolution rather than silently replacing the engine.
+
+FireRed and WeNet Python include fixed-revision frontend wheels. Prepare these with the downloader,
+then import and install in Settings; direct engine installation directs you to this complete path.
+WeNet native uses a platform-tagged prebuilt wheel containing the executable, shared libraries,
+license notices and source provenance. Windows uses the native MSVC/LibTorch executable;
+Linux uses the matching ELF runtime. The downloader finds the fixed-revision payload in its
+release wheelhouse or target `frontend-cache/`. Neither verification nor offline import needs
+Docker or a compiler. A missing matching payload is an incomplete release, not a reason to
+silently substitute another model or segmented recognition. The catalog reports which targets
+are enabled; enable a new target only after its installation and inference checks pass.
 
 Use the matching **OpenLocalASR wheel from the release's `wheels/` directory**:
 

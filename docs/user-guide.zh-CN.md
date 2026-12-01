@@ -8,35 +8,35 @@ OpenLocalASR **0.15.0** 通过 HTTP/WS 提供本地 ASR，在 `/admin` 提供网
 
 ## 安装与启动
 
-选择匹配系统、CPU 架构和引擎的发布包。变体名含 `bundled` 的原生 ZIP 自带 Python 与所选引擎；
-`wheels` 变体需要 Python 3.12。权重单独准备。解压前核对 `SHA256SUMS`。
+选择匹配系统和 CPU 架构的服务安装包：Linux amd64/arm64 DEB 或 Windows amd64 MSI。
+均自带 Python，模型与可选推理环境单独准备。安装前核对 `SHA256SUMS`。
 Linux 基线为 Debian 12/glibc 2.36；Windows 需要匹配的 Visual C++ 运行库。
 NVIDIA CUDA 还需兼容宿主驱动。
 
 ### Linux
 
-内置 Python 的 Linux 包设置可写目录后启动：
+安装对应架构的包（ARM64 将 `amd64` 换成 `arm64`）：
 
 ```bash
-export OPENLOCALASR_DATA="$HOME/.local/share/OpenASR/localasr"
-sh run.sh
+sudo apt install ./OpenLocalASR_0.15.0_linux_amd64.deb
+systemctl status openlocalasr
 ```
 
 ### Windows
 
-Windows 内置 Python 包在解压目录的 PowerShell 执行：
+双击 `OpenLocalASR_0.15.0_windows_amd64.msi`，或在管理员终端执行：
 
 ```powershell
-$env:OPENLOCALASR_DATA = "$env:LOCALAPPDATA\OpenASR\localasr"
-.\run.cmd
+msiexec /i OpenLocalASR_0.15.0_windows_amd64.msi
 ```
 
-在网页初始化管理密码，并为 Portal 单独创建识别 Key。前台命令按 Ctrl+C 停止，长期运行交给 systemd 等服务管理器。
-仅 wheels 的包先执行 `python3.12 install.py` / `py -3.12 install.py`，安装器校验依赖哈希并建立
-产品自己的 `.venv`。源码安装使用 `scripts/setup.sh` 和本产品解释器。
+两种安装器均注册自动启动的系统服务。在网页初始化管理密码，并为 Portal 单独创建识别 Key。
+安装新包即可升级；通过 APT/Windows 应用列表卸载，保留模型、环境、凭据和日志。
+配置、重启和卸载详见[服务托管](service-hosting.zh-CN.md)。
+独立[下载器 ZIP](offline-packages.zh-CN.md) 按联网准备机器的系统/架构选择。
 
 未覆盖目录时，Linux 状态在 `/var/lib/OpenASR/localasr`，Windows 在
-`%ProgramData%/OpenASR/localasr`。先准备目录权限，再以普通服务用户运行。
+`%ProgramData%/OpenASR/localasr`，安装器准备目录权限。
 目录包含 `service.json`、`service.auth.sqlite3`、`models/`、`cache/`、`runtimes/`；`OPENLOCALASR_MODELS_DIR` 可单独覆盖模型位置。
 不读取其他产品数据库或运行时。多个服务实例不要共用一份可写配置。
 

@@ -6,6 +6,20 @@ Independent shared ASR service **0.15.0**, public protocol v1. Product versions 
 
 ## Capabilities
 
+- Downloader four-step navigation selects the destination OS/architecture explicitly, offers direct,
+  explicit-proxy and process-proxy modes, and groups model adapter variants on one card.
+  Independent task directories and component detail pages support repeated download workflows.
+  Wheel metadata parsing accepts vendored nested metadata while validating the top-level distribution.
+
+- Downloader cards distinguish native realtime, segmented inference and punctuation, with language
+  filters, named runtimes, Settings-identical FLEURS results and exact model file inventories.
+  Model/cart cards show total model size in decimal GB and dedicated realtime badges.
+  The full-width verification page resolves metadata and reports each model/dependency version,
+  size and state before confirmed transfer. Export is bound to that locked inventory.
+  FireRed/WeNet frontends and platform-specific WeNet data wheels support managed offline installation.
+  Saved download settings select mirrors, HF/PyTorch sources and one target directory for all caches;
+  unsaved drafts never change tasks. Non-sensitive preferences persist; proxies are session-only.
+
 - Windows/Linux standalone downloader WebUI with a keyed startup URL, configurable bind address/port,
   model cart, automatic compatible-environment grouping, shared-wheel collections, progress,
   browser completion beep and explicit shutdown. LocalASR imports multi-environment schema-v2
@@ -51,13 +65,21 @@ Independent shared ASR service **0.15.0**, public protocol v1. Product versions 
 
 ## Packages
 
-The base delivery targets Windows amd64 and Linux amd64/arm64. Each target has a private-Python
-control-service ZIP and a standalone downloader ZIP. Linux additionally has FunASR CPU Docker
-deployment archives. Prepare model weights and model-specific environments with the downloader;
-the lightweight service ZIP does not include inference engines or weights.
+The service ships as `OpenLocalASR_0.15.0_linux_<arch>.deb` (amd64 or arm64) and
+`OpenLocalASR_0.15.0_windows_amd64.msi`, with private Python and automatic system service registration.
+Installers stop/start the service during upgrades; uninstall retains models, managed environments,
+credentials and logs. Linux purge removes the packaged host environment file but retains service data.
+See [service hosting](service-hosting.md) for paths and lifecycle commands.
 
-Native ZIP flavors select engine(s), CPU/cu128 and optionally private Python through `--bundle-python`.
-Bundled variants launch with `run.sh`/`run.cmd`; wheels-only variants require Python 3.12/install.py.
+The standalone downloader ships as three independent
+`OpenLocalASR-Downloader-only_0.15.0_<os>_<arch>.zip` files: Windows amd64, Linux amd64, Linux arm64.
+Each has one launcher, bilingual `README.txt`, and one platform's runtime/native components in `app/`.
+Application code/pages share source. Cross-target preparation remains explicit; cross-target WeNet
+needs the target data wheel as described in [offline packages](offline-packages.md).
+The lightweight service has no inference engine or weights. CPU/CUDA is selected when preparing
+model environments. Linux also offers FunASR CPU Docker deployment archives.
+
+Native installer flavors can select engines and CPU/cu128; Python is always bundled.
 Linux builds use Python 3.12.10 / Debian 12; glibc 2.36 is the baseline. Windows needs the matching
 VC++ runtime. CUDA requires a compatible host driver; container GPU deployments additionally need
 device integration. Weights remain separate. See [administration](administration.md).

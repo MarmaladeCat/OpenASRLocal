@@ -21,11 +21,59 @@ in the pinned Linux container, or `--deployment downloader-windows --arch amd64`
 Windows Python 3.12.10 environment. Both force private Python and the control-only wheel set;
 inference dependencies are selected later in the cart. They remain OpenLocalASR 0.15.0 artifacts.
 
+Each build directly releases `OpenLocalASR-Downloader-only_<version>_<os>_<arch>.zip`.
+`packaging/downloader/` supplies separate Windows/Linux launchers, bilingual `README.txt` and shared
+`app/launch.py`. Each archive includes only its own Python/dependencies in `app/python/`,
+licenses in `app/licenses/`, and product/native wheels in `app/wheels/`.
+Core application/pages share source; there is no cross-platform or cross-architecture merger.
+The bootstrap defaults WebUI data to `LocalASREnv-0.15.0/` beside the launchers while preserving
+`model`, `bundle` and `web` options. Explicitly saved settings can select another absolute directory.
+The lightweight service uses `.deb` on Linux and `.msi` on Windows, with private Python.
+`scripts/build_installers.py` packages the payload; `packaging/linux/` owns systemd/dpkg lifecycle,
+and `packaging/windows/` initializes persistent hosting state. MSI uses WiX 3.14.1 (`--wix-bin`).
+
 `api/downloader.py` owns the keyed standalone server and cancellable child queue;
 `application/download_plan.py` derives recipes from the catalog, and
 `entrypoints/download_worker.py` prepares models, shared wheels and schema-v2 collections.
 The downloader's `api/downloader_web/` assets ship as package data. The importer accepts v1/v2
 file schemas; HTTP/WS remain v1. Keep both launchers and packaged assets covered by native checks.
+
+`domain/benchmark_results.py` shares exact model-ID scores with Settings; `model_presentation.py`
+owns language/category metadata. Refresh fixed upstream file metadata with
+`python scripts/update-download-inventory.py --output src/openlocalasr/domain/model_files.json`.
+Review revision, required files and byte sums before accepting the result. `/api/preparations`
+resolves package metadata and returns a locked inventory; `/api/jobs` accepts its `prepared_id`
+and transfers those exact wheels before a no-index completeness check.
+Source/selection fingerprints and cache hashes guard reuse. Dedicated frontends/native assets are
+data wheels built by `entrypoints/environment_wheels.py`, with no archive installation scripts.
+Keep the three pinned native shell scripts in minimal build contexts and product wheel data.
+
+`application/downloader_settings.py` normalizes saved settings and target-local caches.
+`entrypoints/dependency_inventory.py` uses the bundled pip packaging/resolvelib pair, PEP 658
+metadata, bounded ZIP ranges, four concurrent index requests and short-lived index/resolution caches.
+Binary fallback is bounded to 16 MiB; source-only archives to 64 MiB. Source-built wheels are
+hash-checked and reused. Progress replaces backtracked candidates with the final resolved inventory.
+Only the wheel's top-level `.dist-info/METADATA` describes its distribution; vendored metadata
+inside packages (for example setuptools) is ignored. `application/download_target.py` defines
+explicit target tags/markers and connection-mode environment handling. Offline closure checks use
+the same target-aware resolver with local wheels only. Each job owns `tasks/<id>/`; shared caches
+are verified before reuse. Model-family grouping preserves exact adapter IDs and measurements.
+
+Build native WeNet assets separately with `scripts/build_wenet_native.py`: Windows uses
+`--platform windows --prepare-tools` (isolated MSVC 14.44, SDK 10.0.22621, CMake 3.28.4);
+Linux uses `--platform linux --arch amd64|arm64 --product-wheel <matching-wheel>`.
+The Linux path runs pinned Python 3.12.10 / Debian 12 containers and CMake 3.28.6.
+ARM64 takes the C++ payload from the hash-pinned official Torch 2.2.0 ARM64 wheel.
+Linux builds retain archives, extracted sources and compiler outputs under
+`.cache/build/wenet-linux-<arch>/work/` for retries. `--inputs <directory>` reuses existing
+`wenet.tar.gz`, `boost.tar.gz`, architecture-matched CMake archives and `dependencies/`;
+the build recipes verify archive hashes. Cross-architecture containers need a registered emulator.
+Each downloader requires its own target's native data wheel under
+`.cache/build/artifacts/<os>/<arch>/wenet-native/`, or supplied through `--native-wheel`.
+`downloader_assets.py` verifies RECORD, provenance and PE/ELF architecture, preserves a reusable
+copy in `.cache/build/native-assets/`, and packages that wheel in `app/wheels/`.
+Download verification never compiles WeNet.
+Native build success must be followed by managed installation and real inference on each target.
 
 Offline transfer is implemented in `storage/offline_bundle.py` (schema, hashes, staging/conflicts),
 `application/offline_imports.py` (bounded upload/background work), `application/environments.py`
@@ -51,7 +99,7 @@ python scripts/test.py setup --suite core
 python scripts/test.py run --suite core
 ```
 
-For real-model/performance comparisons follow [testing](testing.md), fixing audio/weight hashes/threads/hardware. Use product Ruff. WeNet uses scripts/fetch-wenet-deps.sh/native build scripts, with [pinned sources](../third_party/README.md); it is outside default FunASR CPU ZIP.
+For real-model/performance comparisons follow [testing](testing.md), fixing audio/weight hashes/threads/hardware. Use product Ruff. WeNet uses scripts/fetch-wenet-deps.sh/native build scripts, with [pinned sources](../third_party/README.md).
 
 ## Builds and releases
 
@@ -62,9 +110,9 @@ python scripts/build.py --deployment docker --arch amd64
 python scripts/build.py --deployment windows --arch amd64
 ```
 
-Linux uses Python 3.12.10 / Debian 12 containers; Windows isolated native Python 3.12.10. Native `--engine` and `--torch-index` select runtime dependencies; `--bundle-python` adds private Python and installed engines. Omit it for wheels-only delivery. Weights remain separate. See [runtime package design](administration.md).
+Linux uses Python 3.12.10 / Debian 12 containers; Windows isolated native Python 3.12.10. Native `--engine` and `--torch-index` select runtime dependencies. Private Python is mandatory; `--bundle-python` remains a compatibility flag. Native defaults to control-only; Docker defaults to FunASR. Weights remain separate. See [runtime package design](administration.md).
 
-Version 0.15.0. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/0.15.0/ flat output: ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
+Version 0.15.0. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/0.15.0/ flat output: DEB/MSI installers, downloader ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
 
 Offline installation, pip check, CPU imports, health, real HTTP/WS inference, and package acceptance are distinct. Record each; building is not acceptance.
 

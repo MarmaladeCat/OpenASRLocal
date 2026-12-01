@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+unset PYTHONHOME PYTHONPATH
+export PYTHONDONTWRITEBYTECODE=1
 if [ -f "$ROOT/python/bin/python3.12" ]; then
     if [ ! -x "$ROOT/python/bin/python3.12" ]; then
         chmod u+x "$ROOT/python/bin/python3.12"

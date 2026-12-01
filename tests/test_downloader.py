@@ -13,8 +13,10 @@ from aiohttp import ClientSession, CookieJar
 from aiohttp.test_utils import TestServer
 from test_offline_bundles import fixture_model, fixture_wheel
 
+from openlocalasr import __version__
 from openlocalasr.api.downloader import DownloadQueue, create_downloader_app, work_lock
 from openlocalasr.application.download_plan import make_plan
+from openlocalasr.application.downloader_settings import cache_environment
 from openlocalasr.storage.model_catalog import ModelDownloads
 from openlocalasr.storage.offline_bundle import (
     BundleStore,
@@ -45,8 +47,8 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(len(funasr["models"]), 2)
         sherpa = next(g for g in plan["environments"] if g["recipe"]["engine"] == "sherpa")
         self.assertEqual(sherpa["recipe"]["device"], "cpu")
-        with self.assertRaisesRegex(ValueError, "specialized"):
-            make_plan({"models": ["sensevoice_small"]}, self.root)
+        sensevoice = make_plan({"models": ["sensevoice_small"]}, self.root)
+        self.assertEqual(sensevoice["environments"][0]["recipe"]["engine"], "wenet-python")
         self.assertFalse(make_plan({"models": ["sensevoice_small"], "include_environments": False},
                                    self.root)["environments"])
 
@@ -54,7 +56,7 @@ class CollectionTests(unittest.TestCase):
         payload = self.root / "payload"
         wheels = payload / "wheels"
         wheels.mkdir(parents=True)
-        product = fixture_wheel(wheels, "openlocalasr", "0.14.0", "openlocalasr")
+        product = fixture_wheel(wheels, "openlocalasr", __version__, "openlocalasr")
         whisper = fixture_wheel(wheels, "faster_whisper", "1.2.1", "faster_whisper")
         sherpa = fixture_wheel(wheels, "sherpa_onnx", "2.0.3", "sherpa_onnx")
         envs = [{"recipe": {"engine": engine, "device": "cpu", "requirements": [], "constraints": []},
@@ -180,3 +182,111 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
             await self.queue.cancel(running["id"])
         self.assertEqual(running["status"], "cancelled")
         self.assertIsNotNone(children[0].returncode)
+
+    async def test_target_confirmation_snapshots_and_independent_tasks(self):
+        fixture_model(self.queue.root / "models")
+        selection = {"models": ["whisper_small"], "include_environments": False}
+        async with self.client.post(self.server.make_url("/api/preparations"),
+                                    json={"selection": selection}) as response:
+            self.assertEqual(response.status, 400)
+        self.queue.save_settings({**self.queue.settings, "target": "windows-amd64"})
+        async with self.client.post(self.server.make_url("/api/preparations"),
+                                    json={"selection": selection}) as response:
+            prepared = await response.json()
+            self.assertEqual(response.status, 202)
+        await self.queue.tasks[prepared["id"]]
+        async with self.client.post(self.server.make_url("/api/jobs"), json={
+            "selection": selection, "prepared_id": prepared["id"]
+        }) as response:
+            first = await response.json()
+            self.assertEqual(response.status, 202)
+        self.queue.save_settings({**self.queue.settings, "target": "linux-arm64"})
+        async with self.client.post(self.server.make_url("/api/jobs"), json={
+            "selection": selection, "prepared_id": prepared["id"]
+        }) as response:
+            self.assertEqual(response.status, 400)
+        second = self.queue.submit({**selection, "target": "linux-arm64"}, NETWORK)
+        await asyncio.gather(self.queue.tasks[first["id"]], self.queue.tasks[second["id"]])
+        self.assertEqual(self.queue.jobs[first["id"]]["plan"]["target"]["os"], "win32")
+        self.assertEqual(second["plan"]["target"]["arch"], "aarch64")
+        self.assertNotEqual(first["directory"], second["directory"])
+        for job in (self.queue.jobs[first["id"]], second):
+            self.assertEqual(job["status"], "ready", job.get("error"))
+            self.assertTrue((Path(job["directory"]) / (job["id"] + ".zip")).is_file())
+            self.assertEqual(job["components"]["models:whisper_small"]["state"], "ready")
+
+    async def test_saved_settings_relocation_lock_and_credentials(self):
+        async with self.client.get(self.server.make_url("/api/settings")) as response:
+            initial = await response.json()
+        target = self.root / "LocalASREnv with spaces"
+        draft = {**initial, "mirror": "custom", "hf_source": "custom", "torch_source": "cu124",
+                 "work_directory": str(target),
+                 "network": {**NETWORK, "index_url": "https://example.com/simple",
+                             "proxy": "http://fixture:secret-value@127.0.0.1:1"}}
+        self.assertEqual(self.queue.root, self.root / "downloader")
+        with work_lock(target):
+            async with self.client.post(self.server.make_url("/api/settings"), json=draft) as response:
+                self.assertEqual(response.status, 400)
+        self.assertEqual(self.queue.settings, initial)
+        async with self.client.post(self.server.make_url("/api/settings"), json=draft) as response:
+            self.assertEqual(response.status, 200, await response.text())
+            saved = await response.json()
+        self.assertEqual(self.queue.root, target)
+        self.assertTrue(saved["network"]["torch_index"].endswith("/cu124"))
+        self.assertNotIn("secret-value", (target / "settings.json").read_text())
+        with self.assertRaises(ValueError):
+            with work_lock(target):
+                self.fail("saved target is not locked")
+        restored = DownloadQueue(target)
+        self.assertEqual(restored.settings["network"]["proxy"], "")
+        self.assertEqual(restored.settings["network"]["index_url"], "https://example.com/simple")
+        await restored.close()
+        env = cache_environment(target)
+        for key in ("TMP", "TEMP", "TMPDIR", "PIP_CACHE_DIR", "HF_HOME", "TORCH_HOME", "XDG_CACHE_HOME"):
+            self.assertTrue(Path(env[key]).is_relative_to(target), key)
+        self.assertEqual(env["PYTHONDONTWRITEBYTECODE"], "1")
+
+    async def test_directory_change_waits_for_active_job_and_save_failure_is_atomic(self):
+        started = asyncio.Event()
+
+        async def pending(*args):
+            started.set()
+            await asyncio.Event().wait()
+
+        with patch.object(self.queue, "_run", side_effect=pending):
+            job = self.queue.submit({"models": ["whisper_small"], "include_environments": False}, NETWORK)
+            await started.wait()
+            draft = {**self.queue.settings, "work_directory": str(self.root / "new")}
+            with self.assertRaisesRegex(RuntimeError, "active jobs"):
+                self.queue.save_settings(draft)
+            await self.queue.cancel(job["id"])
+        before = self.queue.settings
+        with patch("pathlib.Path.replace", side_effect=OSError("fixture write failure")):
+            with self.assertRaisesRegex(ValueError, "could not save"):
+                self.queue.save_settings({**before, "mirror": "tsinghua"})
+        self.assertEqual(self.queue.settings, before)
+
+    async def test_preparation_long_inventory_and_stale_selection(self):
+        folder = fixture_model(self.queue.root / "models")
+        # The preparation result exceeds asyncio's default 64 KiB line limit.
+        for index in range(500):
+            (folder / f"token-{index:04}.txt").write_bytes(b"fixture")
+        selection = {"models": ["whisper_small"], "include_environments": False}
+        async with self.client.post(self.server.make_url("/api/preparations"),
+                                    json={"selection": selection, "network": NETWORK}) as response:
+            self.assertEqual(response.status, 202)
+            job = await response.json()
+        await asyncio.wait_for(self.queue.tasks[job["id"]], 30)
+        ready = self.queue.jobs[job["id"]]
+        self.assertEqual(ready["status"], "ready", ready.get("error"))
+        self.assertEqual(len(ready["result"]["plan"]["models"][0]["inventory"]["files"]), 503)
+        async with self.client.get(self.server.make_url(f'/api/jobs/{job["id"]}/export')) as response:
+            self.assertEqual(response.status, 400)
+        for selected, network in (
+            ({**selection, "device": "cuda"}, NETWORK),
+            (selection, {**NETWORK, "index_url": "https://example.com/simple"}),
+        ):
+            async with self.client.post(self.server.make_url("/api/jobs"), json={
+                "selection": selected, "network": network, "prepared_id": job["id"],
+            }) as response:
+                self.assertEqual(response.status, 400, await response.text())

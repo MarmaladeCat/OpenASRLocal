@@ -19,6 +19,7 @@ Thumbs.db
 /third_party/sources/
 /models/
 /runtime/
+/LocalASREnv*/
 /test-results/
 /release/
 /releases/

@@ -11,7 +11,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-from release import identity, source_digest
+from release import artifact_filename, identity, source_digest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,6 +30,9 @@ def wheels(work, engine="funasr", torch_index="cpu"):
     shutil.copy2(ROOT / "pyproject.toml", project)
     shutil.copy2(ROOT / "LICENSE", project)
     shutil.copytree(ROOT / "src", project / "src")
+    (project / "scripts").mkdir()
+    for name in ("build-wenet.sh", "fetch-wenet-deps.sh", "local-env.sh"):
+        shutil.copy2(ROOT / "scripts" / name, project / "scripts" / name)
     pip = [sys.executable, "-m", "pip"]
     run([*pip, "wheel", "--no-deps", "--wheel-dir", output, project])
     engines = set(engine.split(",")) if engine != "none" else set()
@@ -123,12 +126,29 @@ def bundle_python(work, engine):
     run([sys.executable, "-m", "pip", "install", "--no-compile", "--target", packages, "pip==25.0.1"])
 
 
+def downloader_layout(payload, platform):
+    """Expose one platform launcher; keep all implementation files under app/."""
+    app = payload / "app"
+    entries = list(payload.iterdir())
+    app.mkdir()
+    for entry in entries:
+        shutil.move(str(entry), app / entry.name)
+    shutil.copy2(ROOT / "packaging/downloader/launch.py", app / "launch.py")
+    launcher = "downloader.cmd" if platform == "windows" else "downloader.sh"
+    for filename in (launcher, "README.txt"):
+        shutil.copy2(ROOT / "packaging/downloader" / filename, payload / filename)
+    if platform == "linux":
+        (payload / launcher).chmod(0o755)
+
+
 def build(args):
     name, version = identity()
     if args.platform == "windows" and (
         os.name != "nt" or args.arch != "amd64" or sys.version_info[:3] != (3, 12, 10)
     ):
         raise RuntimeError("Build Windows amd64 in the isolated Windows Python 3.12.10 environment")
+    if not args.bundle_python:
+        raise ValueError("Native installers and downloader ZIPs require private Python")
     fingerprint = source_digest()
     variant = ("downloader-" if args.downloader else "") + ("bundled-" if args.bundle_python else "wheels-") + args.engine.replace(",", "-") + "-" + args.torch_index
     work = ROOT / ".cache/build/native" / (args.platform + "-" + args.arch + "-" + variant)
@@ -189,8 +209,17 @@ def build(args):
         if args.bundle_python:
             bundle_python(work, args.engine)
         environment = {"python": platform.python_version(), "os": "windows"}
-    for filename in ("install.py", "run.py", "run.sh", "run.cmd", "downloader.sh", "downloader.cmd", "README.md", "README.zh-CN.md"):
-        shutil.copy2(ROOT / "packaging/native" / filename, payload)
+    if not args.downloader:
+        for filename in ("run.py", "run.cmd" if args.platform == "windows" else "run.sh"):
+            shutil.copy2(ROOT / "packaging/native" / filename, payload)
+        for filename in ("README.md", "README.zh-CN.md"):
+            shutil.copy2(ROOT / "packaging/native" / filename, payload / filename)
+    native_assets = []
+    if args.downloader:
+        from downloader_assets import native_asset
+        asset = Path(args.native_wheel)
+        native_assets.append(native_asset(asset, args.platform, args.arch))
+        shutil.copy2(asset, payload / "wheels" / asset.name)
     shutil.copy2(ROOT / "LICENSE", payload / "LICENSE")
     rows = [
         {"file": file.name, "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
@@ -209,22 +238,38 @@ def build(args):
                 "bundled_python": args.bundle_python,
                 "purpose": "downloader" if args.downloader else "service",
                 "wheels": rows,
+                "native_environments": native_assets,
             },
             indent=2,
         )
         + "\n"
     )
+    if args.downloader:
+        downloader_layout(payload, args.platform)
     if source_digest() != fingerprint:
         raise RuntimeError("Sources changed while building the native bundle")
     output = ROOT / ".cache/build/artifacts" / args.platform / args.arch / variant
     output.mkdir(parents=True, exist_ok=True)
-    for old in output.glob("*.zip"):
-        old.unlink()
-    destination = output / f"{name}_{version}_{args.platform}_{args.arch}_{variant}.zip"
-    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
-        for file in sorted(payload.rglob("*")):
-            if file.is_file():
-                archive.write(file, file.relative_to(payload).as_posix())
+    if args.downloader:
+        native_output = output.parent / "wenet-native"
+        native_output.mkdir(exist_ok=True)
+        shutil.copy2(args.native_wheel, native_output / Path(args.native_wheel).name)
+    extension = ".zip" if args.downloader else ".msi" if args.platform == "windows" else ".deb"
+    for suffix in (".zip", ".msi", ".deb"):
+        for old in output.glob("*" + suffix):
+            old.unlink()
+    destination = output / artifact_filename(name, version, args.platform, args.arch, variant, extension)
+    if args.downloader:
+        with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+            for file in sorted(payload.rglob("*")):
+                if file.is_file():
+                    archive.write(file, file.relative_to(payload).as_posix())
+    else:
+        from build_installers import deb, msi
+        if args.platform == "linux":
+            deb(payload, destination, version, args.arch, image)
+        else:
+            msi(payload, destination, version, args.wix_bin)
     print(destination)
 
 
@@ -237,6 +282,8 @@ if __name__ == "__main__":
     parser.add_argument("--torch-index", choices=("cpu", "cu128"), default="cpu")
     parser.add_argument("--bundle-python", action="store_true")
     parser.add_argument("--downloader", action="store_true", help="Label the private-Python package as the standalone downloader")
+    parser.add_argument("--native-wheel", type=Path)
+    parser.add_argument("--wix-bin", type=Path)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--work", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()

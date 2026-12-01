@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+    if ! getent passwd openlocalasr >/dev/null; then
+        adduser --system --group --home /var/lib/OpenASR/localasr --no-create-home openlocalasr
+    fi
+    install -d -m 0700 -o openlocalasr -g openlocalasr /var/lib/OpenASR/localasr
+    deb-systemd-helper unmask openlocalasr.service >/dev/null || true
+    deb-systemd-helper enable openlocalasr.service >/dev/null
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        deb-systemd-invoke restart openlocalasr.service
+    fi
+fi

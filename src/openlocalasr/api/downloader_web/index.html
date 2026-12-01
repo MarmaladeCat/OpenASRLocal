@@ -6,35 +6,50 @@
 <header><div><span class="eyebrow">OpenLocalASR</span><h1 data-i="title">离线资源下载器</h1></div>
 <div class="actions"><select id="locale" aria-label="Language"><option value="zh">简体中文</option><option value="en">English</option></select><button id="sound" data-i="sound">试听提示音</button><button id="quit" data-i="quit">退出下载器</button></div></header>
 <p id="notice" role="status" aria-live="polite"></p>
-<nav><button data-tab="catalog" aria-pressed="true" data-i="catalog">模型商店</button><button data-tab="orders" aria-pressed="false"><span data-i="orders">下载任务</span> <span id="orderCount">0</span></button><button data-tab="network" aria-pressed="false" data-i="network">下载设置</button></nav>
+<div class="workspace">
+<nav aria-label="Download steps"><button data-tab="network" aria-pressed="true"><span class="step-number">1</span><span data-i="stepSettings">连接与设置</span></button><button data-tab="catalog" aria-pressed="false"><span class="step-number">2</span><span data-i="stepModels">模型选择</span></button><button data-tab="verification" aria-pressed="false"><span class="step-number">3</span><span data-i="stepVerify">预下载解析</span></button><button data-tab="orders" aria-pressed="false"><span class="step-number">4</span><span data-i="stepDownload">下载导出</span> <span id="orderCount">0</span></button></nav>
 <main>
-<section id="catalog">
+<section id="catalog" hidden>
 <div class="shopping">
 <div class="products">
-<div class="heading"><div><h2 data-i="choose">挑选需要的模型</h2><p data-i="chooseHelp">先加入清单，再统一计算配套环境。兼容环境合并，共享依赖只存一份。</p></div></div>
-<label class="search"><span data-i="search">搜索模型</span><input id="search" type="search" placeholder="SenseVoice / Whisper / Qwen"></label>
+<div class="heading"><div><h2 data-i="choose">选择模型与完整运行环境</h2><p data-i="chooseHelp">按实际推理能力分类；评测数据与设置页使用同一份记录。环境在联网端准备完整，导入后离线安装。</p></div></div>
+<div class="filters">
+<label class="search"><span data-i="search">搜索模型 / 环境</span><input id="search" type="search" placeholder="SenseVoice / Whisper / Qwen"></label>
+<label><span data-i="inferenceType">推理方式</span><select id="category"><option value="all" data-i="allModels">全部模型</option><option value="realtime" data-i="realtime">原生 realtime</option><option value="segmented" data-i="segmented">非 realtime · 分段识别</option><option value="auxiliary" data-i="auxiliary">标点辅助</option></select></label>
+<label><span data-i="languageFilter">支持语言</span><select id="languageFilter"><option value="" data-i="allLanguages">全部语言</option></select></label>
+</div>
+<p class="small" data-i="realtimeHelp">非 realtime 模型可通过 WebSocket 分段预览，但不是原生流式推理。页面展示的是当前适配器的能力。</p>
 <div id="products" class="grid"></div>
 </div>
 <aside><h2><span data-i="cart">下载清单</span> <span id="cartCount" class="count">0</span></h2><div id="cart"></div>
-<label><span data-i="backend">目标设备</span><select id="backend"><option value="cpu">CPU</option><option value="cuda">CUDA · cu128</option></select></label>
-<label class="check"><input id="includeEnvironments" type="checkbox" checked><span data-i="includeEnvironments">自动准备配套环境</span></label>
-<p class="small" data-i="targetHelp">依赖为当前下载器的系统 / 架构准备；纯 CPU 模型保持 CPU 环境。权重可跨平台使用。</p>
-<button id="review" class="primary" data-i="review">计算下载内容</button>
-<div id="plan" hidden><h3 data-i="summary">下载内容汇总</h3><div id="planBody"></div><button id="submit" class="primary" data-i="submit">提交下载</button></div>
+<label><span data-i="backend">目标设备</span><select id="backend"><option value="cpu">CPU</option><option value="cuda">CUDA</option></select></label>
+<label class="check"><input id="includeEnvironments" type="checkbox" checked><span data-i="includeEnvironments">包含完整运行环境</span></label>
+<p class="small" data-i="targetHelp">依赖按已保存的目标 OpenLocalASR 系统 / 架构准备；纯 CPU 模型保持 CPU 环境。权重可跨平台使用。</p><p id="selectedTarget" class="small"></p>
+<button id="review" class="primary" data-i="review">核实文件与环境大小</button>
 </aside>
 </div>
 </section>
-<section id="orders" hidden><div class="heading"><h2 data-i="orders">下载任务</h2><p data-i="ordersHelp">可关闭此标签页后重新打开带 key 的链接。点击“退出下载器”会停止服务，并取消尚未完成的任务。</p></div><div id="jobs"></div></section>
-<section id="network" hidden><h2 data-i="network">下载设置</h2><div class="settings">
+<section id="verification" hidden><div class="heading"><h2 data-i="verification">清单核实</h2><p data-i="verifyHelp">先核实版本与文件大小，确认后下载完整环境。缺少元数据的小型源码依赖会单独显示构建进度。</p></div><p id="verifyEmpty" data-i="verifyEmpty">请先在模型商店选择模型并开始核实。</p><div id="plan" hidden><h3 data-i="summary">下载清单与核实结果</h3><div id="planBody"></div><button id="submit" class="primary" data-i="submit">确认下载并导出</button></div></section>
+<section id="orders" hidden><div class="heading"><h2 data-i="orders">下载任务</h2><p data-i="ordersHelp">每个任务使用独立目录。点击任务查看组件进度；可继续安排新任务。退出下载器会取消未完成任务。</p><button id="newTask" data-i="newTask">安排新任务</button></div><div id="jobs"></div></section>
+<section id="jobDetail" hidden><button id="backJobs" data-i="backJobs">返回任务列表</button><div id="jobBody"></div></section>
+<section id="network"><h2 data-i="network">下载设置</h2><div class="settings">
+<label class="wide"><span data-i="targetPlatform">目标 OpenLocalASR 系统 / 架构（不是下载器主机）</span><select id="targetPlatform"><option value="" data-i="selectTarget">请选择目标平台</option><option value="windows-amd64">Windows · amd64 (x86_64)</option><option value="linux-amd64">Linux · amd64 (x86_64) · glibc ≥ 2.36</option><option value="linux-arm64">Linux · arm64 (aarch64) · glibc ≥ 2.36</option></select></label>
 <label><span data-i="pypi">Python 包镜像</span><select id="mirror"><option value="official" data-i="official">官方 PyPI</option><option value="tsinghua" data-i="tsinghua">清华镜像</option><option value="custom" data-i="custom">自定义</option></select></label>
-<label><span>PyPI index URL</span><input id="indexUrl" type="url" value="https://pypi.org/simple"></label>
-<label><span>Hugging Face endpoint</span><input id="hfEndpoint" type="url" value="https://huggingface.co"></label>
-<label><span data-i="torchIndex">PyTorch 源（留空自动选择 CPU/cu128）</span><input id="torchIndex" type="url" placeholder="https://download.pytorch.org/whl/cu128"></label>
-<label class="wide"><span data-i="proxy">HTTP(S) 代理（留空使用启动时的环境变量）</span><input id="proxy" type="password" autocomplete="off" placeholder="http://127.0.0.1:7890"></label>
+<label><span>PyPI index URL</span><input id="indexUrl" type="url" value="https://pypi.org/simple" disabled></label>
+<label><span data-i="hfSource">Hugging Face 来源</span><select id="hfSource"><option value="official" data-i="hfOfficial">官方 Hugging Face</option><option value="custom" data-i="custom">自定义</option></select></label>
+<label><span>Hugging Face endpoint</span><input id="hfEndpoint" type="url" value="https://huggingface.co" disabled></label>
+<label><span data-i="torchIndex">PyTorch 来源</span><select id="torchSource"><option value="auto" data-i="automatic">自动匹配 CPU / cu128</option><option value="cpu">CPU</option><option value="cu124">CUDA 12.4 · cu124</option><option value="cu128">CUDA 12.8 · cu128</option><option value="custom" data-i="custom">自定义</option></select></label>
+<label><span>PyTorch index URL</span><input id="torchIndex" type="url" disabled></label>
+<label><span data-i="connectionMode">连接方式</span><select id="connectionMode"><option value="direct" data-i="direct">直连（不使用任何代理）</option><option value="proxy" data-i="explicitProxy">指定 HTTP(S) 代理</option><option value="environment" data-i="environmentProxy">使用启动环境的代理</option></select></label>
+<label><span data-i="proxy">HTTP(S) 代理</span><input id="proxy" type="password" autocomplete="off" placeholder="http://127.0.0.1:7890"></label>
 <label class="wide"><span data-i="recipes">可选依赖定制 JSON，按引擎填写 requirements / constraints</span><textarea id="recipes" rows="7" spellcheck="false" placeholder='{"whisper":{"constraints":["numpy==2.2.6"]}}'>{}</textarea></label>
-<p class="wide" data-i="networkHelp">设置在提交任务时生效；代理地址不会写入导入包或任务历史。相似环境仅在配方兼容时合并，避免依赖冲突。</p>
-<div class="wide"><span data-i="directory">下载器工作目录</span><code id="directory"></code></div>
+<label class="wide"><span data-i="targetDirectory">下载目标目录（绝对路径）</span><input id="targetDirectory" type="text" spellcheck="false"></label>
+<p class="wide" data-i="networkHelp">点击保存后才生效。模型、依赖、元数据和临时缓存统一放在目标目录。非敏感设置跨重启保留；代理仅在本次运行中生效。正在执行的任务保持启动时的设置，切换目录需等待任务结束。</p>
+<p class="wide small" data-i="torchHelp">cu124 选用配套的 PyTorch/Torchaudio 2.6.0；CPU/cu128 选用 2.9.1。核实会检查各模型依赖兼容性，不会静默改用 CPU。</p>
+<div class="wide actions"><button id="saveSettings" class="primary" data-i="saveSettings">保存设置</button><button id="resetSettings" data-i="resetSettings">恢复已保存值</button><button id="nextModels" data-i="nextModels">下一步：模型选择</button><span id="settingsState" role="status" aria-live="polite"></span></div>
+<div class="wide"><span data-i="directory">当前生效目录</span><code id="directory"></code></div>
 </div></section>
 </main>
+</div>
 <footer><span data-i="footer">模型权重、配置与依赖一并准备 · 完成后导入 LocalASR 设置页</span><span id="version"></span></footer>
 </body></html>

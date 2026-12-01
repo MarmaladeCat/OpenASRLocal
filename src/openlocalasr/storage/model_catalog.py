@@ -172,7 +172,7 @@ def safe_extract(archive, destination):
 
 
 class ModelDownloads:
-    def __init__(self, models_dir, opener=urlopen, hf_endpoint=None):
+    def __init__(self, models_dir, opener=urlopen, hf_endpoint=None, inventories=None):
         self.root = Path(models_dir).resolve()
         self.opener = opener
         self.hf_endpoint = (hf_endpoint or os.getenv("HF_ENDPOINT", "https://huggingface.co")).rstrip("/")
@@ -183,6 +183,7 @@ class ModelDownloads:
         self.lock = threading.Lock()
         self.jobs = {}
         self.active = None
+        self.inventories = inventories or {}
 
     @property
     def catalog(self):
@@ -264,6 +265,11 @@ class ModelDownloads:
         )
         if not entry or not isinstance(entry.get("Url"), str):
             raise ValueError("官方目录暂未提供此模型，请稍后重试")
+        approved = self.inventories.get(name)
+        if approved and approved["kind"] == "archive":
+            record = approved["files"][0]
+            if entry.get("Size") != record["bytes"] or entry.get("LastModified") != record.get("modified"):
+                raise ValueError("model archive changed; prepare a new download inventory")
         url = entry["Url"]
         parsed = urlparse(url)
         host = parsed.hostname or ""
@@ -284,6 +290,18 @@ class ModelDownloads:
             if destination.exists():
                 raise ValueError("模型目录已存在但不完整，请移走该目录后重试")
             temporary = Path(tempfile.mkdtemp(prefix=".opennotes-download-", dir=self.root))
+            approved = self.inventories.get(name)
+            if approved and approved["kind"] == "files":
+                from .model_inventory import transfer_files
+                self._update(name, state="downloading", total=approved["download_bytes"])
+                transfer_files(spec, approved, temporary, self.opener, self.hf_endpoint,
+                               lambda received, total: self._update(name, received=received, total=total))
+                if not valid_weights(temporary, spec.runtime):
+                    raise ValueError("approved file inventory does not contain a complete model")
+                (temporary / "opennotes-model.json").write_text(json.dumps(approved), encoding="utf-8")
+                os.rename(temporary, destination)
+                self._update(name, state="ready")
+                return
             if spec.runtime == "sherpa-onnx" and spec.name == "zipformer_zh_en":
                 self._install_locked(spec, temporary, destination)
                 return
@@ -306,6 +324,11 @@ class ModelDownloads:
             received = 0
             with self.opener(url, timeout=30) as response, archive.open("wb") as output:
                 total = int(response.headers.get("Content-Length", "0"))
+                if approved:
+                    expected = approved["download_bytes"]
+                    if total and total != expected:
+                        raise ValueError("model archive size differs from the approved inventory")
+                    total = expected
                 if total < 0 or total > MAX_ARCHIVE:
                     raise ValueError("模型下载大小超出限制")
                 self._update(name, state="downloading", total=total)

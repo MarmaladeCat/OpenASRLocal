@@ -1,4 +1,4 @@
-"""Linux bundled ZIP acceptance with hidden system Python and optional real Qwen inference."""
+"""Linux DEB payload acceptance with hidden system Python and optional real Qwen inference."""
 
 import argparse
 import asyncio
@@ -22,7 +22,9 @@ async def inside(args):
 
     base, password = "http://127.0.0.1:10095", "native-fixture-password"
     environment = {**os.environ, "OPENLOCALASR_DATA": "/state/data",
-                   "OPENLOCALASR_MODELS_DIR": "/models", "OPENLOCALASR_MODEL": ""}
+                   "OPENLOCALASR_MODELS_DIR": "/models", "OPENLOCALASR_MODEL": "",
+                   "OPENLOCALASR_WHEELHOUSE": "/bundle/wheels"}
+    downloader_command = ["/bundle/python/bin/python3.12", "-B", "-m", "openlocalasr.entrypoints.offline_cli"]
     process = None
     log = open("/state/service.log", "ab")
     report = {"system_python_hidden": not Path("/usr/local/bin/python").exists(), "checks": []}
@@ -36,7 +38,8 @@ async def inside(args):
         async def start():
             child = subprocess.Popen(["sh", "/bundle/run.sh", "--punctuation", "off"],
                                      env=environment, stdout=log, stderr=log)
-            for _ in range(100):
+            deadline = time.monotonic() + args.startup_timeout
+            while time.monotonic() < deadline:
                 assert child.poll() is None, "service exited"
                 try:
                     await request("/health")
@@ -93,15 +96,15 @@ async def inside(args):
                 assert response.status == 401
             await request("/v1/deployments/saved", "DELETE")
             report["checks"] += ["relocated-readonly-bundle", "assets", "browser-setup-login", "config-restart", "key-lifecycle-restart", "reference-results", "graceful-stop"]
-            subprocess.run(["sh", "/bundle/downloader.sh", "--help"], env=environment, check=True,
+            subprocess.run([*downloader_command, "--help"], env=environment, check=True,
                            stdout=log, stderr=log)
             report["checks"].append("packaged-downloader-private-python")
             downloader = await asyncio.create_subprocess_exec(
-                "sh", "/bundle/downloader.sh", "--port", "0", "--work-dir", "/state/web-downloader",
+                *downloader_command, "--port", "0", "--work-dir", "/state/web-downloader",
                 env=environment, stdout=asyncio.subprocess.PIPE, stderr=log)
             try:
-                await asyncio.wait_for(downloader.stdout.readline(), 10)
-                keyed_url = (await asyncio.wait_for(downloader.stdout.readline(), 10)).decode().strip()
+                await asyncio.wait_for(downloader.stdout.readline(), args.startup_timeout)
+                keyed_url = (await asyncio.wait_for(downloader.stdout.readline(), args.startup_timeout)).decode().strip()
                 from urllib.parse import parse_qs, urlsplit
                 parsed = urlsplit(keyed_url)
                 download_base = f"{parsed.scheme}://{parsed.netloc}"
@@ -135,7 +138,7 @@ async def inside(args):
                 for name in ("config.json", "tokenizer.json", "model.bin"):
                     (source / name).write_text("native transfer fixture, not a real model")
                 archive = Path("/state/model-fixture.zip")
-                subprocess.run(["sh", "/bundle/downloader.sh", "bundle", "--model", "whisper_small",
+                subprocess.run([*downloader_command, "bundle", "--model", "whisper_small",
                                 "--models-dir", str(source.parent), "--local-only", "--work-dir",
                                 "/state/download-work", "--output", str(archive)],
                                env=environment, check=True, stdout=log, stderr=log)
@@ -259,6 +262,8 @@ def main():
     parser.add_argument("--model", default="")
     parser.add_argument("--runtime-install", action="store_true")
     parser.add_argument("--inside", action="store_true")
+    parser.add_argument("--startup-timeout", type=float, default=10,
+                        help="Startup allowance in seconds; use 120 under ARM64 emulation")
     args = parser.parse_args()
     if args.inside:
         asyncio.run(inside(args))
@@ -270,15 +275,8 @@ def main():
     results = ROOT / "test-results" / ("native-" + time.strftime("%Y%m%dT%H%M%S"))
     results.mkdir(parents=True)
     with tempfile.TemporaryDirectory(dir=cache) as temporary:
-        bundle = Path(temporary)
-        with zipfile.ZipFile(args.package) as archive:
-            for entry in archive.infolist():
-                target = bundle / entry.filename
-                if not target.resolve().is_relative_to(bundle.resolve()):
-                    raise ValueError("unsafe package path")
-                archive.extract(entry, bundle)
-                if target.is_file():
-                    target.chmod((entry.external_attr >> 16) & 0o777 or 0o644)
+        subprocess.run(["dpkg-deb", "-x", str(args.package.resolve()), temporary], check=True)
+        bundle = Path(temporary) / "opt/openlocalasr"
         manifest = json.loads((bundle / "deployment.json").read_text())
         if manifest["platform"] != "linux" or not manifest["bundled_python"]:
             raise ValueError("acceptance requires a Linux bundled-Python package")
@@ -291,7 +289,9 @@ def main():
                         "-v", f"{ROOT / 'test-results/engines/0.wav'}:/audio.wav:ro"]
         else:
             command += ["--tmpfs", "/models:mode=1777"]
-        command += ["python:3.12.10-slim-bookworm", "/bundle/python/bin/python3.12", "/check.py", "--inside",
+        command += ["openlocalasr-native:py3.12.10-" + manifest["architecture"],
+                    "/bundle/python/bin/python3.12", "/check.py", "--inside",
+                    "--startup-timeout", str(args.startup_timeout),
                     *(["--model", args.model] if args.model else []),
                     *(["--runtime-install"] if args.runtime_install else [])]
         subprocess.run(command, check=True)

@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+fi
+if [ "$1" = remove ]; then
+    deb-systemd-helper mask openlocalasr.service >/dev/null
+elif [ "$1" = purge ]; then
+    deb-systemd-helper purge openlocalasr.service >/dev/null
+    deb-systemd-helper unmask openlocalasr.service >/dev/null
+fi
+# Keep the service account and all models, runtimes, credentials and logs.

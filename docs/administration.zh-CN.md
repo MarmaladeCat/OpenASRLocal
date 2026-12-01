@@ -30,7 +30,7 @@ python scripts/build.py --deployment local --arch amd64 --engine none --bundle-p
 python scripts/build.py --deployment local --arch amd64 --engine qwen --bundle-python
 # 内置 CUDA 用户态推理依赖，宿主驱动仍需自行准备。
 python scripts/build.py --deployment local --arch amd64 --engine qwen --torch-index cu128 --bundle-python
-# 仅 wheels，使用用户提供的 Python 3.12。
+# 内置 Python 与 Whisper 推理依赖。
 python scripts/build.py --deployment local --arch amd64 --engine whisper
 ```
 
@@ -40,10 +40,9 @@ python scripts/build.py --deployment local --arch amd64 --engine whisper
 Windows 在隔离的 Python 3.12.10 环境构建，宿主仍需匹配的 Microsoft Visual C++ 运行库。
 各系统/架构分别发布。权重独立于可执行环境包，可下载或导入完整本地副本。
 
-内置 Python 的 Linux ZIP 解压后使用 `sh run.sh`，Windows 使用 `run.cmd`；不需要系统 Python
-或执行 `install.py`。启动前把数据目录设为可写位置。仅 wheels 的包先执行
-`python3.12 install.py`（Windows 为 `py -3.12 install.py`），再用同样的启动器。
-清单记录引擎、CPU/CUDA 和是否内置 Python。升级时保留外部数据与配置，重新解压发布包。
+Linux 服务交付 DEB，Windows 交付 MSI，均自带 Python 并注册自动启动服务，
+无需系统 Python 或 `install.py`。安装器管理升级，卸载保留服务数据。
+仅下载工具使用按系统/架构拆分的 ZIP。清单记录引擎及 CPU/CUDA，详见[服务托管](service-hosting.zh-CN.md)。
 
 NVIDIA 需要兼容的宿主驱动。使用预编译包通常不需要完整 CUDA 开发 Toolkit。
 PyTorch/torchaudio CUDA 变体使用 2.9.1/cu128。容器还需要 NVIDIA Container Toolkit 等宿主设备接入，
@@ -59,7 +58,7 @@ PyTorch/torchaudio CUDA 变体使用 2.9.1/cu128。容器还需要 NVIDIA Contai
   或本地配置环境。安装/库导入检查不等于模型推理就绪。
 - **配套环境**：在所选模型的设置中安装。在线安装下载依赖；勾选离线后 pip 仅使用发布包 wheels。
   离线包必须包含所选引擎的完整依赖。安装版需设置 `OPENLOCALASR_WHEELHOUSE` 指向发布包 wheels，
-  ZIP 启动器自动设置；源码可使用自身项目元数据。安装环境要求服务使用 Python 3.12。
+  安装版服务托管入口自动设置；源码可使用自身项目元数据。安装环境要求服务使用 Python 3.12。
 - **检查环境**：检查库导入和设备可用性，不执行模型推理。没有 GPU 时，CUDA 环境可安装并显示
   `device_available: false`，以后在 GPU 主机复查。受管环境位于 `runtimes/<引擎>-<后端>/`，页面展示
   安装步骤及有长度上限的 pip 输出。失败任务创建的环境会清理。手工替换/删除环境前停止服务，

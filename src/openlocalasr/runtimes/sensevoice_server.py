@@ -67,7 +67,9 @@ def _import_wenet(star_path=None):
     """Imports WeNet submodules without executing the CLI-heavy __init__."""
     import importlib.util
 
-    star_path = star_path or os.environ.get("WENET_PYTHON_DIR", "/opt/wenet/wenet")
+    installed = importlib.util.find_spec("wenet") if "wenet" not in sys.modules else None
+    star_path = star_path or os.environ.get("WENET_PYTHON_DIR") or (
+        os.path.dirname(installed.origin) if installed and installed.origin else "/opt/wenet/wenet")
     if "wenet" not in sys.modules:
         spec = importlib.util.spec_from_file_location(
             "wenet",

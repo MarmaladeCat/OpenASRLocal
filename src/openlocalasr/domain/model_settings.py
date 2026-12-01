@@ -1,11 +1,11 @@
 """Model-owned execution choices shared by management and worker selection."""
 
 from .deployments import capabilities
+from .environment_profiles import for_adapter
 
 
 def engine_for(spec):
-    return {"funasr": "funasr", "faster-whisper": "whisper", "sherpa-onnx": "sherpa",
-            "qwen-asr": "qwen"}.get(spec.runtime)
+    return for_adapter(spec.runtime)
 
 
 def execution(spec):

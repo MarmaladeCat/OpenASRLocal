@@ -15,6 +15,7 @@ from unittest.mock import patch
 from aiohttp import ClientSession
 from aiohttp.test_utils import TestServer
 
+from openlocalasr import __version__
 from openlocalasr.api.server import create_app
 from openlocalasr.application.download_instructions import instructions
 from openlocalasr.application.environments import Environments
@@ -76,7 +77,7 @@ class BundleTests(unittest.TestCase):
         if environment:
             wheels = payload / "wheels"
             wheels.mkdir()
-            fixture_wheel(wheels, "openlocalasr", "0.14.0", "openlocalasr")
+            fixture_wheel(wheels, "openlocalasr", __version__, "openlocalasr")
             fixture_wheel(wheels, "faster_whisper", "1.2.1", "faster_whisper")
             env = {"recipe": {"engine": "whisper", "device": "cpu", "requirements": [], "constraints": []},
                    "target": target_platform()}

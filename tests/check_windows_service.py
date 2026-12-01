@@ -15,7 +15,6 @@ import sys
 import time
 import uuid
 import wave
-import zipfile
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -88,10 +87,18 @@ def main():
     wheelhouse = None
     if args.package:
         bundle = root / "relocated package"
-        with zipfile.ZipFile(args.package) as archive:
-            archive.extractall(bundle)
+        if args.package.suffix.lower() != ".msi":
+            parser.error("--package requires the Windows MSI")
+        # MSI property values need MSI quoting, rather than CRT whole-argument quoting.
+        result = subprocess.run(
+            f'msiexec.exe /a "{args.package.resolve()}" /qn /norestart '
+            f'TARGETDIR="{bundle.resolve()}" /l*v! "{root / "extract.log"}"', timeout=600)
+        assert result.returncode in (0, 3010)
+        candidates = list(bundle.rglob("deployment.json"))
+        assert len(candidates) == 1
+        bundle = candidates[0].parent
         python = bundle / "python/python.exe"
-        assert python.is_file(), "requires bundled Windows ZIP"
+        assert python.is_file(), "requires bundled Windows MSI"
         wheelhouse = bundle / "wheels"
     elif not args.elevated_output:
         subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps", str(ROOT)], check=True)
