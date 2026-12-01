@@ -64,7 +64,10 @@ def exercise(bundle, results):
                 with opener.open(Request(base + route, headers=headers), timeout=30) as response:
                     assert response.status == 200
                     if route == "/api/catalog":
-                        assert json.load(response)["product_wheel_available"]
+                        catalog = json.load(response)
+                        assert catalog["product_wheel_available"]
+                        assert [m["id"] for m in catalog["models"] if m["family"] == "qwen3_asr_17b"] == [
+                            "qwen3_asr_1_7b"]
             with opener.open(Request(base + "/api/plan", headers=headers,
                              data=json.dumps({"models": ["whisper_small", "whisper_large_v3"]}).encode()), timeout=30) as response:
                 assert len(json.load(response)["environments"]) == 1

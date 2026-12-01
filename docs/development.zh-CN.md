@@ -56,6 +56,8 @@ Python 3.12.10）。两者强制内置 Python 和控制层 wheel，推理依赖�
 `entrypoints/dependency_inventory.py` 使用随包 pip 的 packaging/resolvelib、PEP 658 元数据、
 有界 ZIP Range、最多四个并发索引请求及短期索引/解析缓存。
 二进制完整回退上限为 16 MiB，仅源码归档上限为 64 MiB；源码构建产物经哈希核验后复用。
+`entrypoints/source_wheels.py` 为跨目标准备打包固定哈希的 crcmod 1.7 上游 Python 回退实现，
+保留原始元数据和许可证，并使用独立的通用构建缓存。
 回溯结束后以最终依赖清单替换候选进度。
 仅 wheel 顶层 `.dist-info/METADATA` 描述该发行包，忽略包内附带的依赖元数据（如 setuptools）。
 `application/download_target.py` 定义显式目标标签/条件标记及连接方式的环境处理。

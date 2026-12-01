@@ -56,7 +56,9 @@ Filter models by **Native realtime**, **Non-realtime · segmented**, punctuation
 WebSocket preview alone does not make a model realtime. Cards show the runtime name/version, complete
 language list, device/precision and hotword capabilities. FLEURS details reuse Settings' exact model-ID
 records, including date, hardware, corpus identity and missing observations.
-Qwen 0.6B/1.7B and SenseVoice adapter variants share one model card. Select the runtime adapter
+Qwen3-ASR 1.7B offers one download choice: the Transformers adapter (`qwen3_asr_1_7b`),
+which shares its environment with Voxtral. Existing toolkit-based deployments/imports remain supported.
+Qwen 0.6B and SenseVoice adapter variants share one model card. Select the runtime adapter
 on the card; its exact model ID, measurements, inventory and dependencies remain distinct.
 Changing adapters clears that family's cart selection; add the chosen adapter explicitly.
 
@@ -69,6 +71,11 @@ The full-width verification page resolves versions and file sizes using package-
 and bounded wheel ZIP ranges. It does not download complete large binary dependencies. Small source-only
 dependencies may need an individual online build; the row reports that stage. An index lacking metadata
 and range support is reported explicitly rather than silently downloading a large wheel.
+For cross-target preparation, `crcmod==1.7` uses its upstream pure-Python implementation:
+the downloader checks the pinned source SHA-256 and packages a portable wheel without a compiler.
+This also handles Windows downloads for Linux; an old host-native build cache is not reused.
+CRC computation is slower than the optional C accelerator. Other native-only source dependencies
+still require wheels matching the destination; host binaries are never relabeled.
 Model and dependency rows show names, revisions/versions, GB sizes and verification states.
 Cards show only the complete model size, with a dedicated Realtime/segmented badge; the cart also uses cards.
 All displayed sizes use decimal GB (1 GB = 1,000,000,000 bytes). Shared dependencies count once.

@@ -53,6 +53,8 @@ Keep the three pinned native shell scripts in minimal build contexts and product
 metadata, bounded ZIP ranges, four concurrent index requests and short-lived index/resolution caches.
 Binary fallback is bounded to 16 MiB; source-only archives to 64 MiB. Source-built wheels are
 hash-checked and reused. Progress replaces backtracked candidates with the final resolved inventory.
+`entrypoints/source_wheels.py` packages the hash-pinned crcmod 1.7 upstream Python fallback for
+foreign targets, retaining its metadata/license and using a separate portable-build cache.
 Only the wheel's top-level `.dist-info/METADATA` describes its distribution; vendored metadata
 inside packages (for example setuptools) is ignored. `application/download_target.py` defines
 explicit target tags/markers and connection-mode environment handling. Offline closure checks use

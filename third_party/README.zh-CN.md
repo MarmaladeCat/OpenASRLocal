@@ -13,3 +13,7 @@ WeNet 固定提交 `d17059667d6afe0680d19b3a4948ab825ef25105`，下载和准备�
 WeNet 的 LibTorch 构建依赖由 `scripts/fetch-wenet-deps.sh` 固定版本并校验，
 下载缓存位于 `.cache/wenet-deps/`，原生编译中间文件位于 `build/wenet/`。
 兼容补丁保留在现有构建脚本中；下载资源、模型与框架分别遵守其许可证。
+
+跨目标依赖准备使用 [crcmod 1.7](https://pypi.org/project/crcmod/1.7/)（MIT）
+未经修改的 Python 3 回退实现。`entrypoints/source_wheels.py` 固定上游源码 SHA-256，
+并在通用 wheel 中保留原始元数据、许可证与 README。

@@ -31,6 +31,14 @@
 <test-results目录>` 测量在线元数据核实的冷/热缓存请求数及传输量。
 使用 `--device cuda --torch-source https://download.pytorch.org/whl/cu124`（或 cu128）
 检查对应来源；这些结果只证明解析，不代表安装或 GPU 推理。
+加 `--target linux-amd64|linux-arm64|windows-amd64` 可指定依赖的目标平台。
+跨目标 crcmod 回归覆盖 Windows 主机 / Linux 目标、旧原生缓存隔离、通用 wheel 复用、
+源码哈希拒绝及三种目标的禁网依赖闭包检查。
+通用 wheel 暂存还须覆盖接近 Windows 传统路径长度上限的缓存目录。
+真实上游代码使用 `tests/check_crcmod_portable.py --source <crcmod-1.7.tar.gz>
+--output <新的test-results目录>` 验证，PYTHONPATH 指向产品 `src`。
+它校验固定源码，无索引安装通用 wheel，检查 CRC-64/XZ 并运行上游测试集。
+禁网验收需在禁网目标执行，夹具测试不能替代。
 `tests/check_native_environment.py --product-wheel <wheel> --native-wheel <wheel> --output
 <test-results目录>` 验证真实原生模型导出/导入、no-index 安装、二进制探针及 HTTP/WS 识别，
 默认使用完整版 WenetSpeech 的准确目录 ID。该脚本不禁用系统网络；

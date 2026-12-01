@@ -48,6 +48,28 @@ async function main(){
     await page.waitForFunction(()=>document.querySelector('[data-tab="network"]').classList.contains('done'));
     await page.locator('#nextModels').click();
     await page.locator('#products .card').first().waitFor();
+    for(const locale of ['zh','en']){
+      await page.locator('#locale').selectOption(locale);
+      for(const width of [1280,900,360]){
+        await page.setViewportSize({width,height:900});
+        const boxes=await page.locator('.filters input,.filters select').evaluateAll(items=>items.map(item=>{
+          const {y,height}=item.getBoundingClientRect();return {y,height};
+        }));
+        assert.ok(Math.abs(boxes[1].y-boxes[2].y)<1,'filter selects must align');
+        if(width>540)assert.ok(Math.abs(boxes[0].y-boxes[1].y)<1,'search must align with filters');
+        assert.ok(boxes.every(box=>Math.abs(box.height-boxes[0].height)<1),'equal control heights');
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await page.screenshot({path:path.join(data,`filters-${locale}-${width}.png`),fullPage:true});
+      }
+    }
+    await page.setViewportSize({width:1280,height:900});
+    const qwen17=page.locator('[data-model="qwen3_asr_1_7b"]');
+    assert.equal(await qwen17.count(),1);
+    assert.equal(await qwen17.locator('select').count(),0);
+    assert.equal(await page.locator('[data-model="qwen3_asr_17b"]').count(),0);
+    await qwen17.locator('button').click();
+    assert.match(await page.locator('#cart').textContent(),/qwen3_asr_1_7b/);
+    await qwen17.locator('button').click();
     assert.equal(await page.locator('[data-model="qwen3_asr_06b"]').count(),1);
     assert.equal(await page.locator('[data-model="qwen3_asr_0_6b"]').count(),0);
     await page.locator('[data-model="qwen3_asr_06b"] select').selectOption('qwen3_asr_0_6b');

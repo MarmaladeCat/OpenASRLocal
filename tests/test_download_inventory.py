@@ -13,7 +13,7 @@ from unittest.mock import patch
 from test_offline_bundles import fixture_model, fixture_wheel
 
 from openlocalasr import __version__
-from openlocalasr.application.download_plan import catalog_rows, make_plan
+from openlocalasr.application.download_plan import HIDDEN_DOWNLOAD_MODELS, catalog_rows, make_plan
 from openlocalasr.application.environments import install_commands
 from openlocalasr.domain.benchmark_results import reference_results
 from openlocalasr.domain.model_registry import BUILTINS, NATIVE_STREAMS
@@ -35,10 +35,25 @@ class InventoryTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
 
+    def test_portable_wheel_staging_fits_a_long_windows_cache_path(self):
+        base = self.root.resolve()
+        destination = base / ("x" * (228 - len(str(base)) - 1))
+        destination.mkdir()
+        artifact = wheel(destination, "crcmod", "1.7", {"crcmod/__init__.py": b""})
+        self.assertLess(len(str(artifact)), 260)
+        with zipfile.ZipFile(artifact) as archive:
+            self.assertIsNone(archive.testzip())
+            self.assertEqual(archive.read("crcmod/__init__.py"), b"")
+            self.assertIn("crcmod-1.7.dist-info/RECORD", archive.namelist())
+        self.assertFalse(list(destination.glob(".wheel-*")))
+
     def test_catalog_exact_sizes_adapter_scores_and_classification(self):
         reference = reference_results()
         rows = {r["id"]: r for r in catalog_rows(self.root)}
         for spec in BUILTINS:
+            if spec.name in HIDDEN_DOWNLOAD_MODELS:
+                self.assertNotIn(spec.name, rows)
+                continue
             with self.subTest(model=spec.name):
                 row = rows[spec.name]
                 inventory = row["inventory"]
@@ -51,6 +66,18 @@ class InventoryTests(unittest.TestCase):
                 self.assertTrue(row["languages"]["codes"])
         self.assertNotEqual(rows["qwen3_asr_06b"]["runtime"], rows["qwen3_asr_0_6b"]["runtime"])
         self.assertNotEqual(rows["qwen3_asr_06b"]["benchmark"], rows["qwen3_asr_0_6b"]["benchmark"])
+
+    def test_qwen_17b_has_one_download_choice_and_shares_transformers_environment(self):
+        rows = [r for r in catalog_rows(self.root) if r["family"] == "qwen3_asr_17b"]
+        self.assertEqual([r["id"] for r in rows], ["qwen3_asr_1_7b"])
+        plan = make_plan({"models": ["fun_asr_nano", rows[0]["id"], "voxtral_realtime"],
+                          "target": "linux-amd64", "device": "cuda"}, self.root)
+        self.assertEqual(len(plan["environments"]), 2)
+        self.assertTrue(any(set(e["models"]) == {"qwen3_asr_1_7b", "voxtral_realtime"}
+                            for e in plan["environments"]))
+        # Existing explicit IDs/imports remain valid.
+        self.assertEqual(make_plan({"models": ["qwen3_asr_17b"]}, self.root)["models"][0]["id"],
+                         "qwen3_asr_17b")
 
     def test_unsupported_native_platform_and_supplement_install_guidance(self):
         with patch("openlocalasr.application.download_plan.target_platform",

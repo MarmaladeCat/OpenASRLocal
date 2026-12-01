@@ -18,6 +18,11 @@ MODEL_FAMILIES = {
     "sensevoice_small": "funasr_sensevoice_small", "funasr_sensevoice_small": "funasr_sensevoice_small",
 }
 
+# Keep existing service deployments/imports compatible, but offer one 1.7B
+# implementation in the downloader. The Transformers adapter shares the catalog
+# environment with Voxtral; the toolkit adapter has a separate dependency stack.
+HIDDEN_DOWNLOAD_MODELS = {"qwen3_asr_17b"}
+
 
 def model_size(spec):
     item = pinned_inventory(spec)
@@ -35,7 +40,7 @@ def catalog_rows(models_dir, torch_index="", target=None):
              "runtime": spec.runtime, "repository": spec.repository, "revision": spec.revision,
              "task": spec.task, "execution": execution(spec), "known_weight_bytes": model_size(spec),
              "cached": valid_weights(models_dir / spec.name, spec.runtime)}
-            for spec in load_catalog(models_dir).values()]
+            for spec in load_catalog(models_dir).values() if spec.name not in HIDDEN_DOWNLOAD_MODELS]
 
 
 def make_plan(body, models_dir, torch_index=""):

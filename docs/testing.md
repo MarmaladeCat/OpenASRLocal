@@ -45,6 +45,14 @@ Run `tests/check_dependency_metadata.py --product-wheel <wheel> --engine <recipe
 <test-results-directory>` for online metadata-only cold/hot request and transfer measurements.
 Use `--device cuda --torch-source https://download.pytorch.org/whl/cu124` (or cu128) to check that
 channel. These results establish resolution, not installation or GPU inference.
+Add `--target linux-amd64|linux-arm64|windows-amd64` to resolve for an explicit destination.
+Cross-target crcmod regression checks cover Windows-host/Linux-target selection, old native cache
+isolation, portable wheel reuse, source hash rejection and no-network closure on all three targets.
+Portable wheel staging is also checked near Windows' legacy path-length limit.
+For actual upstream code, run `tests/check_crcmod_portable.py --source <crcmod-1.7.tar.gz>
+--output <new-test-results-directory>` with product `src` on PYTHONPATH. It verifies the pinned
+source, installs the portable wheel without an index, checks CRC-64/XZ and runs the upstream suite.
+Run it in a network-disabled target for offline acceptance; fixture tests alone do not establish this.
 `tests/check_native_environment.py --product-wheel <wheel> --native-wheel <wheel> --output
 <test-results-directory>` performs real native model export/import, no-index installation,
 binary probes and HTTP/WS recognition. Its default is the full WenetSpeech catalog ID.

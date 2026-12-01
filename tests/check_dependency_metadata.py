@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from urllib.request import build_opener
 
+from openlocalasr.application.download_target import download_target
 from openlocalasr.entrypoints.dependency_inventory import resolve_wheels
 
 
@@ -16,12 +17,15 @@ def main():
     parser.add_argument("--engine", required=True)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--torch-source", default="")
+    parser.add_argument("--target", choices=("windows-amd64", "linux-amd64", "linux-arm64"))
     parser.add_argument("--runs", type=int, default=2)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     opener = build_opener()
     samples = []
     settings = {"index_url": "https://pypi.org/simple", "torch_index": args.torch_source, "proxy": ""}
+    if args.target:
+        settings["target"] = download_target(args.target)
     for number in range(args.runs):
         started = time.monotonic()
         sample = {"requests": 0, "received_bytes": 0}
@@ -64,7 +68,7 @@ def main():
         sample["seconds"] = time.monotonic() - started
         samples.append(sample)
         (args.output / "report.json").write_text(json.dumps({
-            "engine": args.engine, "device": args.device, "samples": samples,
+            "engine": args.engine, "device": args.device, "target": settings.get("target"), "samples": samples,
             "scope": "Dependency metadata only; installation and inference are not tested.",
         }, indent=2))
         print(json.dumps(sample), flush=True)

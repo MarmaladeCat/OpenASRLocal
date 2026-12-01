@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -276,3 +277,62 @@ class MetadataTests(unittest.TestCase):
             built.write_bytes(data + b"changed")
             with self.assertRaisesRegex(ValueError, "cached source build changed"):
                 self.resolve(product)
+
+    def crcmod_source(self):
+        content = io.BytesIO()
+        with tarfile.open(fileobj=content, mode="w:gz") as archive:
+            files = {f"python3/crcmod/{name}": b"# portable fixture\n" for name in
+                     ("__init__.py", "crcmod.py", "_crcfunpy.py", "predefined.py", "test.py")}
+            files.update({"PKG-INFO": b"Metadata-Version: 1.1\nName: crcmod\nVersion: 1.7\nLicense: MIT\n",
+                          "LICENSE": b"fixture license", "README": b"fixture readme",
+                          "setup.py": b"raise RuntimeError('must not execute source setup')"})
+            for name, data in files.items():
+                entry = tarfile.TarInfo("crcmod-1.7/" + name)
+                entry.size = len(data)
+                archive.addfile(entry, io.BytesIO(data))
+        payload = content.getvalue()
+        self.packages["crcmod-1.7.tar.gz"] = (payload, files["PKG-INFO"])
+        return hashlib.sha256(payload).hexdigest()
+
+    def test_crcmod_portable_cross_target_build_reuse_and_offline_closure(self):
+        digest = self.crcmod_source()
+        product = self.product(["crcmod==1.7"])
+        self.settings["target"] = download_target("linux-amd64")
+        # An artifact from a failed old Windows preparation must not be reused.
+        old = self.root / "metadata-cache" / hashlib.sha256(
+            (self.settings["index_url"].removesuffix("/simple") + "/files/crcmod-1.7.tar.gz").encode()
+        ).hexdigest() / "built"
+        old.mkdir(parents=True)
+        (old / "crcmod-1.7-cp312-cp312-win_amd64.whl").write_bytes(b"old native artifact")
+        with patch("openlocalasr.storage.offline_bundle.target_platform",
+                   return_value=download_target("windows-amd64")), \
+             patch("openlocalasr.entrypoints.source_wheels.CRCMOD_SHA256", digest), \
+             patch("openlocalasr.entrypoints.dependency_inventory.subprocess.run") as runner:
+            files = self.resolve(product)
+            self.assertEqual(self.resolve(product), files)
+            runner.assert_not_called()
+            record = next(f for f in files if f["name"] == "crcmod")
+            self.assertEqual(record["path"], "crcmod-1.7-py3-none-any.whl")
+            destination = self.root / "portable"
+            download_locked(files, destination, self.root, build_opener().open, lambda **item: None)
+            with zipfile.ZipFile(destination / record["path"]) as archive:
+                self.assertEqual(archive.read("crcmod-1.7.dist-info/LICENSE"), b"fixture license")
+                self.assertNotIn("setup.py", archive.namelist())
+                self.assertFalse(any(name.endswith((".so", ".pyd")) for name in archive.namelist()))
+            for target in ("linux-amd64", "linux-arm64", "windows-amd64"):
+                settings = {**self.settings, "target": download_target(target)}
+                resolve_wheels(self.root, self.recipe, product, settings,
+                               lambda *a, **k: self.fail("offline network access"), lambda **item: None,
+                               wheelhouse=destination)
+            built = next((self.root / "metadata-cache").rglob("crcmod-1.7-py3-none-any.whl"))
+            built.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "cached source build changed"):
+                self.resolve(product)
+
+    def test_crcmod_portable_build_rejects_unvetted_source(self):
+        self.crcmod_source()
+        self.settings["target"] = download_target("linux-amd64")
+        with patch("openlocalasr.storage.offline_bundle.target_platform",
+                   return_value=download_target("windows-amd64")), \
+             self.assertRaisesRegex(ValueError, "vetted 1.7 source SHA256"):
+            self.resolve(self.product(["crcmod==1.7"]))

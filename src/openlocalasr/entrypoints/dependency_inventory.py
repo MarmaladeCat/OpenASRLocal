@@ -50,6 +50,19 @@ def local_path(url):
     return Path(url2pathname(("//" + parts.netloc if parts.netloc else "") + parts.path))
 
 
+def foreign_source_target(target):
+    """Whether a host-native build cannot establish the selected target baseline."""
+    if not target:
+        return False
+    from ..storage.offline_bundle import target_platform
+    host = target_platform()
+    foreign = any(target[k] != host[k] for k in ("os", "arch"))
+    if target["os"] == host["os"] == "linux":
+        foreign = foreign or host["libc"][0] != target["libc"][0] or (
+            Version(host["libc"][1] or "0") > Version(target["libc"][1] or "0"))
+    return foreign
+
+
 class Links(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -334,7 +347,10 @@ class Inventory(AbstractProvider):
         else:
             self.progress(name=candidate.name, version=str(candidate.version), state="building", bytes=size)
             source = self.fetch_small(record, limit=SOURCE_LIMIT)
-            output = source.parent / "built"
+            foreign = foreign_source_target(self.settings.get("target"))
+            portable_crcmod = foreign and candidate.name == "crcmod" and candidate.version == Version("1.7")
+            # Separate the vetted portable recipe from old host-native build caches.
+            output = source.parent / ("built-crcmod-python-v1" if portable_crcmod else "built")
             output.mkdir(exist_ok=True)
             receipt = output / "receipt.json"
             reused = False
@@ -352,7 +368,10 @@ class Inventory(AbstractProvider):
             command = [sys.executable, "-m", "pip", "--isolated", "--cache-dir",
                        str(self.root / "pip-cache"), "wheel", "--no-deps", "--wheel-dir", str(output),
                        "--index-url", self.settings["index_url"], str(source)]
-            if not reused:
+            if not reused and portable_crcmod:
+                from .source_wheels import crcmod_wheel
+                built_path = crcmod_wheel(source, output)
+            elif not reused:
                 result = subprocess.run(command, env=env, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, timeout=300)
                 wheels = list(output.glob("*.whl"))
@@ -365,16 +384,9 @@ class Inventory(AbstractProvider):
                     raise ValueError(candidate.name + ": source-only dependency could not produce a wheel")
                 built_path = wheels[0]
             # Never relabel host-built native extensions for a foreign target.
-            target = self.settings.get("target")
-            if target:
-                from ..storage.offline_bundle import target_platform
-                host = target_platform()
+            if foreign:
                 _, _, _, tags = parse_wheel_filename(built_path.name)
-                foreign = any(target[k] != host[k] for k in ("os", "arch"))
-                if target["os"] == host["os"] == "linux":
-                    foreign = foreign or host["libc"][0] != target["libc"][0] or (
-                        Version(host["libc"][1] or "0") > Version(target["libc"][1] or "0"))
-                if foreign and any(
+                if any(
                     tag.platform != "any" or tag.abi != "none" for tag in tags
                 ):
                     raise ValueError(candidate.name + ": source build is host-specific; "

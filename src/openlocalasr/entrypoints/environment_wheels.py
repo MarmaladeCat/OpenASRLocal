@@ -54,11 +54,11 @@ def prebuilt_native(product_wheel, cache, target=None):
     raise ValueError("matching prebuilt wenet-native wheel is required in the release wheelhouse")
 
 
-def wheel(destination, distribution, version, files, tag="py3-none-any"):
+def wheel(destination, distribution, version, files, tag="py3-none-any", metadata=None):
     """Data-only wheel: no setup.py, entry-point hooks or archive installation scripts."""
     info = f"{distribution}-{version}.dist-info"
     files = dict(files)
-    files[info + "/METADATA"] = (
+    files[info + "/METADATA"] = metadata if metadata is not None else (
         f"Metadata-Version: 2.1\nName: {distribution.replace('_', '-')}\nVersion: {version}\n"
     ).encode()
     files[info + "/WHEEL"] = (
@@ -70,7 +70,10 @@ def wheel(destination, distribution, version, files, tag="py3-none-any"):
     # Publish by replacement so an interrupted rebuild cannot corrupt a prior
     # candidate or another cache entry hard-linked to that candidate.
     with tempfile.TemporaryDirectory(dir=destination, prefix=".wheel-") as temporary:
-        candidate = Path(temporary) / target.name
+        # A full distribution filename inside the temporary directory can cross
+        # Windows MAX_PATH even when the final wheel path fits (metadata caches
+        # already include a source hash). The staging file needs no wheel name.
+        candidate = Path(temporary) / "wheel"
         _write_wheel(candidate, files, info, records, writer)
         candidate.replace(target)
     return target
