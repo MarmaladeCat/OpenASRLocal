@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**0.15.0** · Local model download, loading, and inference service. Provides model-management HTTP, recognition HTTP, and a DashScope-compatible WebSocket subset. Portal adapts it to the unified client protocol. This is not a desktop recorder or notes application.
+**0.15.1** · Local model download, loading, and inference service. Provides model-management HTTP, recognition HTTP, and a DashScope-compatible WebSocket subset. Portal adapts it to the unified client protocol. This is not a desktop recorder or notes application.
 
 ## Documentation
 
@@ -17,7 +17,7 @@
 - **Develop/deliver:** [development/releases](docs/development.md).
 - **Verify:** [testing requirements](docs/testing.md).
 - **Compare models:** [FLEURS local-model scores and historical online references](docs/fleurs-200/README.md).
-- **Changes:** [0.15.0 release notes](docs/release.md).
+- **Changes:** [0.15.1 release notes](docs/release.md).
 
 Inference environments use Python 3.12. Linux DEB and Windows MSI service installers include private Python; the standalone downloader uses separate Windows amd64, Linux amd64 and Linux arm64 ZIPs. Container variants are also available. Models and optional CPU/CUDA inference environments remain separate. The `/admin` console needs no desktop, Electron or Node on the server.
 

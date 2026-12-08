@@ -8,7 +8,7 @@ The default listener is `127.0.0.1:10095`; initialize management in `/admin`, th
 
 ## Windows MSI
 
-Install `OpenLocalASR_0.15.0_windows_amd64.msi`. The installer places private Python and application
+Install `OpenLocalASR_0.15.1_windows_amd64.msi`. The installer places private Python and application
 files in `%ProgramFiles%\OpenLocalASR`, registers `OpenLocalASR` with SCM, and starts it automatically.
 It runs as LocalSystem in Session 0, without a logged-in desktop.
 The program directory can be selected in the installer.
@@ -53,7 +53,7 @@ Inspect SCM/Event Viewer and `service.log` in the data directory for failures.
 Install the matching amd64/arm64 package with APT:
 
 ```bash
-sudo apt install ./OpenLocalASR_0.15.0_linux_amd64.deb
+sudo apt install ./OpenLocalASR_0.15.1_linux_amd64.deb
 systemctl status openlocalasr
 sudo systemctl restart openlocalasr
 ```

@@ -2,14 +2,14 @@
 
 [English](offline-packages.md) | **简体中文**
 
-OpenLocalASR 0.15.0 将服务自带 Python、模型文件和独立推理环境分开管理。目标机器没有 Python
+OpenLocalASR 0.15.1 将服务自带 Python、模型文件和独立推理环境分开管理。目标机器没有 Python
 或无法联网时，Linux DEB、Windows MSI 均自带 Python。
 在联网准备机器上使用匹配该机器系统和架构的独立下载器 ZIP。
 安装后的 CLI 为 `openlocalasr-downloader`，源码入口为 `python scripts/downloader.py`。
 
 ## 下载器 WebUI（Windows / Linux）
 
-在联网机器解压 `OpenLocalASR-Downloader-only_0.15.0_<系统>_<架构>.zip`，
+在联网机器解压 `OpenLocalASR-Downloader-only_0.15.1_<系统>_<架构>.zip`，
 选择 `windows_amd64`、`linux_amd64` 或 `linux_arm64`。每包仅含对应平台运行时，
 根目录提供 `downloader.cmd`（Windows）或 `downloader.sh`（Linux）、一份双语 `README.txt`
 及存放私有 Python、依赖和许可证的 `app/`。请保留整个目录。
@@ -125,7 +125,7 @@ HTTP 失败会显示状态码及模型内相对文件名，不泄露签名 URL�
 同一工作目录仅允许一个下载器占用；网络/代理凭据不进入任务记录或导入包。
 
 依赖按保存的目标平台准备，与下载器主机平台无关；
-纯模型包可跨平台。WebUI 生成的 schema-v2 多环境包由配套 LocalASR 0.15.0 导入，
+纯模型包可跨平台。WebUI 生成的 schema-v2 多环境包由配套 LocalASR 0.15.1 导入，
 导入器也兼容此前 schema-v1 CLI 包。使用 v2 包前请同步更新同次发布的服务。
 
 ## 发现磁盘上的模型
@@ -201,7 +201,7 @@ Linux 使用对应架构的 ELF 程序。下载器从发布 wheelhouse 或目标
 python scripts/downloader.py bundle \
   --model whisper_small --models-dir ./runtime/downloaded-models \
   --recipe examples/offline-whisper-cpu.json \
-  --product-wheel ./wheels/openlocalasr-0.15.0-py3-none-any.whl \
+  --product-wheel ./wheels/openlocalasr-0.15.1-py3-none-any.whl \
   --work-dir ./.cache/offline-work --output ./runtime/whisper-with-dependencies.zip \
   --tsinghua
 ```

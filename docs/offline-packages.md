@@ -2,14 +2,14 @@
 
 **English** | [简体中文](offline-packages.zh-CN.md)
 
-OpenLocalASR 0.15.0 separates the private Python service runtime, model files and independently
+OpenLocalASR 0.15.1 separates the private Python service runtime, model files and independently
 installed inference environments. The Linux DEB and Windows MSI include private Python.
 Use the separate downloader ZIP matching the online preparation machine.
 The installed CLI is `openlocalasr-downloader`; source users run `python scripts/downloader.py`.
 
 ## Downloader WebUI (Windows / Linux)
 
-Extract `OpenLocalASR-Downloader-only_0.15.0_<os>_<arch>.zip` on an online machine.
+Extract `OpenLocalASR-Downloader-only_0.15.1_<os>_<arch>.zip` on an online machine.
 Choose `windows_amd64`, `linux_amd64` or `linux_arm64`. Each ZIP has one runtime and one launcher:
 `downloader.cmd` (Windows) or `downloader.sh` (Linux), one bilingual
 `README.txt`, and `app/` with private Python, dependencies and licenses. Keep the whole directory.
@@ -147,7 +147,7 @@ credentials are not stored in job records or transfer packages.
 
 Dependencies are prepared for the saved destination platform, independently of the downloader host.
 Model-only collections are portable.
-The generated schema-v2 collection imports into the accompanying LocalASR 0.15.0; the importer
+The generated schema-v2 collection imports into the accompanying LocalASR 0.15.1; the importer
 also accepts the earlier schema-v1 CLI packages. Update the service from the same release before
 using v2 collections.
 
@@ -232,7 +232,7 @@ Use the matching **OpenLocalASR wheel from the release's `wheels/` directory**:
 python scripts/downloader.py bundle \
   --model whisper_small --models-dir ./runtime/downloaded-models \
   --recipe examples/offline-whisper-cpu.json \
-  --product-wheel ./wheels/openlocalasr-0.15.0-py3-none-any.whl \
+  --product-wheel ./wheels/openlocalasr-0.15.1-py3-none-any.whl \
   --work-dir ./.cache/offline-work --output ./runtime/whisper-with-dependencies.zip \
   --tsinghua
 ```

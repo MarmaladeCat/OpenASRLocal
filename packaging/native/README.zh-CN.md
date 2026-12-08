@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-OpenLocalASR 0.15.0 通过 HTTP/WS 提供本地识别和网页管理。
+OpenLocalASR 0.15.1 通过 HTTP/WS 提供本地识别和网页管理。
 Linux DEB、Windows MSI 均自带 Python 3.12。`deployment.json` 记录架构、
 引擎变体和 wheel 哈希，安装前核对发行 `SHA256SUMS`。
 

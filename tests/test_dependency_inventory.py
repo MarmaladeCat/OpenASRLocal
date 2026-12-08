@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.request import build_opener
 
+from openlocalasr import __version__
 from openlocalasr.application.download_target import download_target, network_environment
 from openlocalasr.domain.environment_profiles import torch_requirements
 from openlocalasr.entrypoints.dependency_inventory import (
@@ -105,8 +106,8 @@ class MetadataTests(unittest.TestCase):
         self.packages[f"{name}-{version}-py3-none-any.whl"] = archive(name, version, requirements, padding)
 
     def product(self, requirements):
-        path = self.root / "openlocalasr-0.15.0-py3-none-any.whl"
-        path.write_bytes(archive("openlocalasr", "0.15.0", requirements)[0])
+        path = self.root / f"openlocalasr-{__version__}-py3-none-any.whl"
+        path.write_bytes(archive("openlocalasr", __version__, requirements)[0])
         return path
 
     def resolve(self, product):

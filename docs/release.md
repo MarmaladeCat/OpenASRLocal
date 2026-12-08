@@ -1,8 +1,15 @@
-# OpenLocalASR 0.15.0 release notes
+# OpenLocalASR 0.15.1 release notes
 
 **English** | [简体中文](release.zh-CN.md)
 
-Independent shared ASR service **0.15.0**, public protocol v1. Product versions are independent.
+Independent shared ASR service **0.15.1**, public protocol v1. Product versions are independent.
+
+## Downloader fixes
+
+Model downloads retain the product User-Agent across redirects and report sanitized transfer errors.
+Progress is persisted before completion; interrupted tasks recover their state after restart.
+Cancellation waits for the worker to exit before removing incomplete task staging, retaining completed
+exports and shared caches. The default `LocalASREnv-0.15.0/` directory is retained for upgrade continuity.
 
 ## Capabilities
 
@@ -65,14 +72,14 @@ Independent shared ASR service **0.15.0**, public protocol v1. Product versions 
 
 ## Packages
 
-The service ships as `OpenLocalASR_0.15.0_linux_<arch>.deb` (amd64 or arm64) and
-`OpenLocalASR_0.15.0_windows_amd64.msi`, with private Python and automatic system service registration.
+The service ships as `OpenLocalASR_0.15.1_linux_<arch>.deb` (amd64 or arm64) and
+`OpenLocalASR_0.15.1_windows_amd64.msi`, with private Python and automatic system service registration.
 Installers stop/start the service during upgrades; uninstall retains models, managed environments,
 credentials and logs. Linux purge removes the packaged host environment file but retains service data.
 See [service hosting](service-hosting.md) for paths and lifecycle commands.
 
 The standalone downloader ships as three independent
-`OpenLocalASR-Downloader-only_0.15.0_<os>_<arch>.zip` files: Windows amd64, Linux amd64, Linux arm64.
+`OpenLocalASR-Downloader-only_0.15.1_<os>_<arch>.zip` files: Windows amd64, Linux amd64, Linux arm64.
 Each has one launcher, bilingual `README.txt`, and one platform's runtime/native components in `app/`.
 Application code/pages share source. Cross-target preparation remains explicit; cross-target WeNet
 needs the target data wheel as described in [offline packages](offline-packages.md).
@@ -84,7 +91,7 @@ Linux builds use Python 3.12.10 / Debian 12; glibc 2.36 is the baseline. Windows
 VC++ runtime. CUDA requires a compatible host driver; container GPU deployments additionally need
 device integration. Weights remain separate. See [administration](administration.md).
 
-Release output is flat under `release/0.15.0/`, with packages, bilingual original documentation,
+Release output is flat under `release/0.15.1/`, with packages, bilingual original documentation,
 manifest and SHA256SUMS. Retain data/configuration on upgrade and recreate managed environments
 when dependencies change. Never copy venvs between machines or operating systems.
 

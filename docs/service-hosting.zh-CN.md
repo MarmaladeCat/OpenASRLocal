@@ -8,7 +8,7 @@ Windows SCM、Linux systemd 和 Docker 托管同一套 HTTP/WS 应用与双语�
 
 ## Windows MSI
 
-安装 `OpenLocalASR_0.15.0_windows_amd64.msi`。安装器将私有 Python 和程序放到
+安装 `OpenLocalASR_0.15.1_windows_amd64.msi`。安装器将私有 Python 和程序放到
 `%ProgramFiles%\OpenLocalASR`，向 SCM 注册 `OpenLocalASR` 服务并自动启动。
 服务以 LocalSystem 在 Session 0 运行，无需登录桌面；安装向导可选择程序目录。
 
@@ -49,7 +49,7 @@ Windows Job Object 回收工作/安装子进程。故障查看 SCM、事件查�
 通过 APT 安装匹配的 amd64/arm64 包：
 
 ```bash
-sudo apt install ./OpenLocalASR_0.15.0_linux_amd64.deb
+sudo apt install ./OpenLocalASR_0.15.1_linux_amd64.deb
 systemctl status openlocalasr
 sudo systemctl restart openlocalasr
 ```

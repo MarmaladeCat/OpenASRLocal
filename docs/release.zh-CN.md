@@ -1,8 +1,15 @@
-# OpenLocalASR 0.15.0 版本说明
+# OpenLocalASR 0.15.1 版本说明
 
 [English](release.md) | **简体中文**
 
-独立共享 ASR 服务 **0.15.0**，公开协议 v1，各产品版本独立。
+独立共享 ASR 服务 **0.15.1**，公开协议 v1，各产品版本独立。
+
+## 下载器修复
+
+模型下载跨重定向保留产品 User-Agent，并对传输错误进行脱敏。
+任务完成前持久化进度，重启后恢复中断任务的状态。
+取消任务时先等待工作进程退出，再清理未完成的任务暂存，保留已完成导出和共享缓存。
+为延续升级前的数据目录，默认路径继续使用 `LocalASREnv-0.15.0/`。
 
 ## 能力
 
@@ -57,19 +64,19 @@
 Linux 基于 Python 3.12.10 / Debian 12，glibc 2.36 为基线；Windows 需要匹配的 VC++ 运行库。
 CUDA 需要兼容宿主驱动，GPU 容器还需设备接入。模型权重单独准备，详见 [网页管理](administration.zh-CN.md)。
 
-服务端使用 `OpenLocalASR_0.15.0_linux_<架构>.deb`（amd64 或 arm64）及
-`OpenLocalASR_0.15.0_windows_amd64.msi`，自带 Python 并注册系统服务。
+服务端使用 `OpenLocalASR_0.15.1_linux_<架构>.deb`（amd64 或 arm64）及
+`OpenLocalASR_0.15.1_windows_amd64.msi`，自带 Python 并注册系统服务。
 升级负责停止和启动服务；卸载保留模型、受管环境、凭据与日志。
 Linux purge 删除包提供的托管环境文件，但保留服务数据。目录及操作见[服务托管](service-hosting.zh-CN.md)。
 
-下载器分别发行 `OpenLocalASR-Downloader-only_0.15.0_<系统>_<架构>.zip`：
+下载器分别发行 `OpenLocalASR-Downloader-only_0.15.1_<系统>_<架构>.zip`：
 Windows amd64、Linux amd64、Linux arm64。每包仅含对应启动器、双语 `README.txt`，
 以及 `app/` 下本平台运行时和原生组件。核心代码和页面共用源码。
 保留显式跨平台准备；跨平台 WeNet 需提供目标数据 wheel，见[离线准备](offline-packages.zh-CN.md)。
 轻量服务不预装推理引擎或权重；CPU/CUDA 在准备模型环境时选择。
 Linux 另提供 FunASR CPU Docker 部署包。
 
-发行目录 `release/0.15.0/` 平铺软件包、中英文原始文档、清单与 SHA256SUMS。
+发行目录 `release/0.15.1/` 平铺软件包、中英文原始文档、清单与 SHA256SUMS。
 升级保留数据/配置，依赖改变时重建受管环境，不跨机器/系统复制 venv。
 
 ## 范围

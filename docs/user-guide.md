@@ -2,7 +2,7 @@
 
 **English** | [简体中文](user-guide.zh-CN.md)
 
-OpenLocalASR **0.15.0** serves local ASR models over HTTP/WS and provides a browser management
+OpenLocalASR **0.15.1** serves local ASR models over HTTP/WS and provides a browser management
 console at `/admin`. It runs on headless servers; recording clients and desktop input remain
 separate products. See [administration and packages](administration.md), [shared inference](shared-service.md)
 and [API v1](API.md).
@@ -19,16 +19,16 @@ the matching Visual C++ runtime. NVIDIA CUDA additionally requires a compatible 
 Install the matching architecture (use `arm64` instead of `amd64` on ARM64):
 
 ```bash
-sudo apt install ./OpenLocalASR_0.15.0_linux_amd64.deb
+sudo apt install ./OpenLocalASR_0.15.1_linux_amd64.deb
 systemctl status openlocalasr
 ```
 
 ### Windows
 
-Open `OpenLocalASR_0.15.0_windows_amd64.msi`, or install from an elevated terminal:
+Open `OpenLocalASR_0.15.1_windows_amd64.msi`, or install from an elevated terminal:
 
 ```powershell
-msiexec /i OpenLocalASR_0.15.0_windows_amd64.msi
+msiexec /i OpenLocalASR_0.15.1_windows_amd64.msi
 ```
 
 Both installers register an automatic system service. Initialize your management password in

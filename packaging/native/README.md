@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-OpenLocalASR 0.15.0 serves local recognition over HTTP/WS and provides browser administration.
+OpenLocalASR 0.15.1 serves local recognition over HTTP/WS and provides browser administration.
 The Linux DEB and Windows MSI include private Python 3.12. Check `deployment.json` for architecture,
 engine flavor and wheel hashes, and verify release `SHA256SUMS` before installation.
 
