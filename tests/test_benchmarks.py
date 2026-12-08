@@ -35,8 +35,8 @@ class BenchmarkTests(unittest.IsolatedAsyncioTestCase):
 
     def test_reference_results_match_original_report_and_keep_distinct_qwen_ids(self):
         root = Path(__file__).resolve().parents[1]
-        original = json.loads((root / 'docs/fleurs-200/metrics.json').read_text())
-        reference = json.loads((root / 'src/openlocalasr/domain/benchmark_reference.json').read_text())
+        original = json.loads((root / 'docs/fleurs-200/metrics.json').read_text(encoding='utf-8'))
+        reference = json.loads((root / 'src/openlocalasr/domain/benchmark_reference.json').read_text(encoding='utf-8'))
         self.assertEqual(reference['manifest_sha256'], original['manifest_sha256'])
         for key in ('date', 'online_date', 'hardware'):
             self.assertEqual(reference[key], original[key])

@@ -33,6 +33,17 @@ def exercise(bundle, results):
     fixture.mkdir(parents=True)
     for name in ("config.json", "tokenizer.json", "model.bin"):
         (fixture / name).write_bytes(b"package fixture, not inference weights")
+    interrupted_id = uuid4().hex
+    interrupted_task = work / "tasks" / interrupted_id
+    stage = interrupted_task / ".openlocalasr-download-interrupted"
+    stage.mkdir(parents=True)
+    (stage / "partial.bin").write_bytes(b"interrupted fixture download")
+    retained = interrupted_task / "retained.zip"
+    retained.write_bytes(b"retained fixture export")
+    record = work / "jobs" / (interrupted_id + ".json")
+    record.parent.mkdir()
+    record.write_text(json.dumps({"id": interrupted_id, "kind": "download", "status": "running",
+                                 "phase": "models", "state": "downloading"}), encoding="utf-8")
     command += ["--port", "0", "--work-dir", str(work)]
     opener = build_opener(ProxyHandler({}))
     with (results / "stderr.log").open("w") as log:
@@ -87,6 +98,10 @@ def exercise(bundle, results):
                     time.sleep(.2)
                 raise TimeoutError("Packaged child job did not complete")
 
+            interrupted = next(j for j in request("/api/jobs")["jobs"] if j["id"] == interrupted_id)
+            assert interrupted["status"] == "cancelled"
+            assert json.loads(record.read_text(encoding="utf-8"))["status"] == "cancelled"
+            assert not stage.exists() and retained.is_file()
             selection = {"models": ["whisper_small"], "include_environments": False}
             settings = request("/api/settings")
             settings.update(target="linux-arm64" if os.name == "nt" else "windows-amd64")
@@ -120,8 +135,9 @@ def exercise(bundle, results):
         "checks": ["platform-launcher", "relocated-space-path", "different-working-directory",
                     "cli-subcommands", "keyed-assets", "packaged-product-wheel", "cart-grouping",
                      "isolated-python-environment", "shared-code-child-preparation-export-fixture",
-                      "explicit-foreign-target", "direct-mode", "independent-task-directories",
-                      "clean-shutdown"]}, indent=2))
+                       "explicit-foreign-target", "direct-mode", "independent-task-directories",
+                       "restart-persists-interruption", "owned-staging-cleanup-retains-exports",
+                       "clean-shutdown"]}, indent=2))
 
 
 def main():

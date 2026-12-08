@@ -4,9 +4,11 @@ import hashlib
 import json
 import re
 from pathlib import Path, PurePosixPath
+from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+from .. import __version__
 from ..domain.model_registry import ASSETS, CHECKPOINTS
 
 MAX_METADATA = 8 * 1024**2
@@ -130,7 +132,15 @@ def transfer_files(spec, inventory, destination, opener, hf_endpoint, progress):
         target.parent.mkdir(parents=True, exist_ok=True)
         digest = (hashlib.sha256() if verified["algorithm"] == "sha256" else
                   hashlib.sha1(f"blob {verified['bytes']}\0".encode()))
-        with opener(Request(file_url(spec, verified, hf_endpoint)), timeout=90) as source, target.open("xb") as out:
+        request = Request(file_url(spec, verified, hf_endpoint),
+                          headers={"User-Agent": "OpenLocalASR/" + __version__})
+        try:
+            source = opener(request, timeout=90)
+        except HTTPError as error:
+            # Redirect URLs and response bodies can contain signed credentials.
+            error.close()
+            raise ValueError(f"model download failed (HTTP {error.code}): {verified['path']}") from None
+        with source, target.open("xb") as out:
             for chunk in iter(lambda: source.read(1024**2), b""):
                 if out.tell() + len(chunk) > verified["bytes"]:
                     raise ValueError("model file exceeds its approved size: " + verified["path"])

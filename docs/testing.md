@@ -35,6 +35,15 @@ invalidation. Real dependency acceptance must prepare the current product wheel 
 Use `tests/check_prepared_environment.py --wheelhouse <directory> --engine <recipe>
 --output <new-test-results-directory>` inside that network-disabled target for import/install probes.
 
+Approved model transfers also cover product User-Agent retention across HTTP redirects and sanitized
+HTTP status/filename errors. Multi-environment exports must preserve the explicit target after
+writing the first environment's shared-wheel cache.
+
+Cancellation checks kill a real child holding a task lock, verify that partial model staging is
+removed only after it exits, and retain completed exports. Restart checks persist interrupted
+statuses/component states, preserve caches and unowned legacy model directories, and skip
+cleanup while a worker still holds its lock. Progress snapshots must reach disk before completion.
+
 `test_dependency_inventory` exercises HTTP metadata, dependency backtracking/extras/markers,
 bounded Range reads, source-build reuse, changed-content rejection and Torch source/device rules.
 The settings tests cover draft/save separation, restart persistence, target locks and failed-save

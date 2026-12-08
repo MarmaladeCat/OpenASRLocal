@@ -5,10 +5,13 @@ import hashlib
 import io
 import shutil
 import tempfile
+import threading
 import unittest
 import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
+from urllib.request import ProxyHandler, build_opener
 
 from test_offline_bundles import fixture_model, fixture_wheel
 
@@ -140,6 +143,84 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(group["download_bytes"], sum(f["bytes"] for f in group["files"]))
         self.assertGreater(group["installed_bytes_estimate"], 0)
         return job, product
+
+    def test_mirror_redirect_keeps_product_agent_and_reports_http_error_without_secrets(self):
+        data = b"verified mirror content"
+        agents = []
+
+        class Mirror(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                agents.append(self.headers.get("User-Agent"))
+                if "/resolve/" in self.path:
+                    self.send_response(307)
+                    self.send_header("Location", "/cache?signature=private-token")
+                    self.end_headers()
+                elif self.headers.get("User-Agent") == "OpenLocalASR/" + __version__:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(data)
+                else:
+                    self.send_response(403)
+                    self.end_headers()
+                    self.wfile.write(b"private response")
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Mirror)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            spec = next(s for s in BUILTINS if s.name == "fun_asr_nano")
+            record = file_record("Qwen3-0.6B/merges.txt", len(data), hashlib.sha256(data).hexdigest())
+            approved = summarize(spec, [record])
+            endpoint = f"http://127.0.0.1:{server.server_port}"
+            opener = build_opener(ProxyHandler({}))
+            transfer_files(spec, approved, self.root, opener.open, endpoint, lambda *a: None)
+            self.assertEqual((self.root / record["path"]).read_bytes(), data)
+            self.assertEqual(agents, ["OpenLocalASR/" + __version__] * 2)
+
+            def rejected(request, **kwargs):
+                request.add_header("User-Agent", "Python-urllib/test")
+                return opener.open(request, **kwargs)
+
+            with self.assertRaises(ValueError) as failure:
+                transfer_files(spec, approved, self.root, rejected, endpoint, lambda *a: None)
+            self.assertEqual(str(failure.exception),
+                             "model download failed (HTTP 403): Qwen3-0.6B/merges.txt")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
+    def test_multiple_uncached_environments_keep_the_explicit_target(self):
+        fixture_model(self.root / "models")
+        product_dir = self.root / "product"
+        product_dir.mkdir()
+        product = fixture_wheel(product_dir, "openlocalasr", __version__, "openlocalasr")
+        plan = make_plan({"models": ["whisper_small"]}, self.root / "models")
+        second = copy.deepcopy(plan["environments"][0])
+        second["id"] += "-second"
+        second["recipe"]["requirements"] = ["faster-whisper==1.2.1"]
+        plan["environments"].append(second)
+        job = {"kind": "download", "id": "multiple", "plan": plan}
+        targets = []
+
+        def wheels(destination, recipe, *args, **kwargs):
+            destination.mkdir(parents=True)
+            shutil.copyfile(product, destination / product.name)
+            fixture_wheel(destination, "faster_whisper", "1.2.1", "faster_whisper")
+            return {"recipe": recipe, "target": target_platform()}
+
+        def supplement(root, engine, product, proxy, target):
+            targets.append(copy.deepcopy(target))
+
+        with patch("openlocalasr.entrypoints.download_worker.prepare_wheels", side_effect=wheels), \
+             patch("openlocalasr.entrypoints.download_worker.supplemental_file", side_effect=supplement), \
+             patch("openlocalasr.entrypoints.download_worker.event") as emit:
+            prepare(job, NETWORK, self.root, product)
+        self.assertEqual(targets, [plan["target"], plan["target"]])
+        self.assertEqual(emit.call_args.kwargs["result"]["environments"], 2)
 
     def test_prepared_cached_model_mutation_is_rejected_before_export(self):
         job, product = self.preparation()

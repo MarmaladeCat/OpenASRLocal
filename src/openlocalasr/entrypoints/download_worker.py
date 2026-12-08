@@ -104,7 +104,8 @@ def prepare(job, settings, root, product_wheel):
     target = plan.get("target") or target_platform()
     settings = {**settings, "target": target}
     downloads = ProgressDownloads(models_dir, opener.open, settings["hf_endpoint"],
-                                  {m["id"]: m["inventory"] for m in plan["models"] if m.get("inventory")})
+                                  {m["id"]: m["inventory"] for m in plan["models"] if m.get("inventory")},
+                                  staging_root=task_root)
     preparing = job.get("kind") == "preparation"
     group_total = len(plan["models"]) + len(plan["environments"]) + 1
     finished = 0
@@ -163,7 +164,8 @@ def prepare(job, settings, root, product_wheel):
     for group in plan["environments"]:
         recipe = group["recipe"]
         event(phase="dependencies", item=recipe["engine"] + "-" + recipe["device"],
-              completed=finished, steps=group_total, received=0, total=0, files=0)
+              completed=finished, steps=group_total, received=0, total=0, files=0,
+              state="checking" if preparing else "downloading")
         supplement = supplemental_file(root, recipe["engine"], product_wheel, settings["proxy"], target)
         identity = hashlib.sha256(canonical({"recipe": recipe, "target": target,
                                               "product": digest_file(product_wheel),
@@ -256,13 +258,13 @@ def prepare(job, settings, root, product_wheel):
                         runner=runner, shared_cache=shared)
                 files = inventory(destination)
                 for filename, metadata in files.items():
-                    target = shared / metadata["sha256"] / filename
-                    target.parent.mkdir(exist_ok=True)
-                    if target.exists():
-                        if digest_file(target) != metadata["sha256"]:
+                    cache_target = shared / metadata["sha256"] / filename
+                    cache_target.parent.mkdir(exist_ok=True)
+                    if cache_target.exists():
+                        if digest_file(cache_target) != metadata["sha256"]:
                             raise ValueError("shared wheel filename has different content: " + filename)
                     else:
-                        link_or_copy(destination / filename, target)
+                        link_or_copy(destination / filename, cache_target)
                 cached = {"environment": environment, "files": files}
                 receipt.parent.mkdir(exist_ok=True)
                 receipt.write_bytes(canonical(cached))
@@ -299,7 +301,7 @@ def prepare(job, settings, root, product_wheel):
         plan["environment_download_bytes"] = sum(file["bytes"] for file in shared_files.values())
         plan["download_bytes"] = plan["model_download_bytes"] + plan["environment_download_bytes"]
         plan["prepared"] = True
-        event(status="ready", phase="prepared", completed=group_total, steps=group_total,
+        event(status="ready", state="ready", phase="prepared", completed=group_total, steps=group_total,
               received=0, total=0, result={"plan": plan})
         return
 
@@ -329,7 +331,7 @@ def prepare(job, settings, root, product_wheel):
 
         output = task_root / (job["id"] + ".zip")
         manifest = create_collection(payload, output, models, downloads.catalog, environment_sets, progress)
-    event(status="ready", phase="complete", completed=group_total, steps=group_total,
+    event(status="ready", state="ready", phase="complete", completed=group_total, steps=group_total,
           received=output.stat().st_size, total=output.stat().st_size,
           result={"filename": output.name, "bytes": output.stat().st_size,
                   "models": len(models), "environments": len(environment_sets),
@@ -340,10 +342,13 @@ def prepare(job, settings, root, product_wheel):
 def main():
     data = json.loads(sys.stdin.readline())
     try:
+        from ..application.download_workspace import work_lock
         from ..application.downloader_settings import cache_environment
-        os.environ.update(cache_environment(Path(data["root"]) / "tasks" / data["job"]["id"]))
-        tempfile.tempdir = os.environ["TMPDIR"]
-        prepare(data["job"], data["settings"], data["root"], data["product_wheel"])
+        task_root = Path(data["root"]) / "tasks" / data["job"]["id"]
+        with work_lock(task_root, ".worker.lock"):
+            os.environ.update(cache_environment(task_root))
+            tempfile.tempdir = os.environ["TMPDIR"]
+            prepare(data["job"], data["settings"], data["root"], data["product_wheel"])
     except Exception as error:
         event(status="error", error=str(error) if isinstance(error, ValueError)
               else "Preparation failed; check available space, network and permissions.")

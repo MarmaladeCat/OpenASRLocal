@@ -172,7 +172,7 @@ def safe_extract(archive, destination):
 
 
 class ModelDownloads:
-    def __init__(self, models_dir, opener=urlopen, hf_endpoint=None, inventories=None):
+    def __init__(self, models_dir, opener=urlopen, hf_endpoint=None, inventories=None, *, staging_root=None):
         self.root = Path(models_dir).resolve()
         self.opener = opener
         self.hf_endpoint = (hf_endpoint or os.getenv("HF_ENDPOINT", "https://huggingface.co")).rstrip("/")
@@ -184,6 +184,7 @@ class ModelDownloads:
         self.jobs = {}
         self.active = None
         self.inventories = inventories or {}
+        self.staging_root = Path(staging_root).resolve() if staging_root else self.root
 
     @property
     def catalog(self):
@@ -289,7 +290,8 @@ class ModelDownloads:
             spec = self.catalog[name]
             if destination.exists():
                 raise ValueError("模型目录已存在但不完整，请移走该目录后重试")
-            temporary = Path(tempfile.mkdtemp(prefix=".opennotes-download-", dir=self.root))
+            self.staging_root.mkdir(parents=True, exist_ok=True)
+            temporary = Path(tempfile.mkdtemp(prefix=".openlocalasr-download-", dir=self.staging_root))
             approved = self.inventories.get(name)
             if approved and approved["kind"] == "files":
                 from .model_inventory import transfer_files
@@ -298,7 +300,7 @@ class ModelDownloads:
                                lambda received, total: self._update(name, received=received, total=total))
                 if not valid_weights(temporary, spec.runtime):
                     raise ValueError("approved file inventory does not contain a complete model")
-                (temporary / "opennotes-model.json").write_text(json.dumps(approved), encoding="utf-8")
+                (temporary / "openlocalasr-model.json").write_text(json.dumps(approved), encoding="utf-8")
                 os.rename(temporary, destination)
                 self._update(name, state="ready")
                 return
@@ -363,7 +365,7 @@ class ModelDownloads:
             )
             if model_root is None:
                 raise ValueError("解压内容不包含完整的模型权重与词表")
-            (model_root / "opennotes-model.json").write_text(
+            (model_root / "openlocalasr-model.json").write_text(
                 json.dumps(
                     {
                         "model": name,
@@ -428,7 +430,7 @@ class ModelDownloads:
                     self._update(spec.name, received=received)
             if digest.hexdigest() != oid or target.stat().st_size != size:
                 raise ValueError("模型文件校验失败：" + path)
-        (temporary / "opennotes-model.json").write_text(
+        (temporary / "openlocalasr-model.json").write_text(
             json.dumps({"model": spec.name, **lock})
         )
         os.rename(temporary, destination)
@@ -471,7 +473,7 @@ class ModelDownloads:
             self._update(spec.name, received=received)
         if not valid_weights(temporary, spec.runtime):
             raise ValueError("模型权重或处理器文件不完整")
-        (temporary / "opennotes-model.json").write_text(
+        (temporary / "openlocalasr-model.json").write_text(
             json.dumps(
                 {
                     "model": spec.name,
@@ -553,7 +555,7 @@ class ModelDownloads:
                 raise ValueError("模型文件下载不完整或 SHA-256 不匹配")
         if not valid_weights(extracted, "funasr"):
             raise ValueError("FunASR 模型需要 config.yaml 和 model.pt")
-        (extracted / "opennotes-model.json").write_text(
+        (extracted / "openlocalasr-model.json").write_text(
             json.dumps(
                 {
                     "model": spec.name,

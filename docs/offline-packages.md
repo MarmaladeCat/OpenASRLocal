@@ -115,6 +115,26 @@ directory, errors and checksum. **Arrange another task** restarts the four-step 
 existing tasks continue in the queue. Verified shared caches remain under the work root; cancelling
 one task does not cancel another or replace its export.
 
+Model transfers stage under `tasks/<task-id>/.openlocalasr-download-*` on the same volume
+as `models/`, and publish only complete verified models. These are temporary files, not another
+model installation. Cancellation reaps the worker before removing its staging files; on restart,
+the downloader persists interrupted jobs as cancelled and retries cleanup of their inactive
+task-owned model/wheel/package staging. A worker lock protects a still-running transfer.
+Completed exports and shared caches are retained. Progress is checkpointed at phase changes
+and at most once every two seconds between changes.
+
+Older releases may leave `models/.opennotes-download-*` after a forced exit; this is a legacy
+temporary-directory name. Such directories have no reliable task ownership and are not deleted
+automatically. After stopping the originating download, verify the completed model/export before
+removing the redundant partial directory. Partial model files are not resumed automatically.
+New model receipts use `openlocalasr-model.json`; existing `opennotes-model.json` receipts
+and completed bundles remain usable.
+
+Approved model file requests identify themselves as `OpenLocalASR/<version>`, including redirects
+through the configured mirror. HTTP failures show the status code and model-relative filename
+without exposing signed URLs. Inventory resolution alone does not establish file accessibility;
+transfers still verify each approved size and checksum.
+
 When packaging finishes, the browser plays a short beep and displays **Save import package** with
 the ZIP's SHA-256. Click **Test notification sound** to enable/check browser sound; tab muting or
 browser audio policy can suppress it. Keep the tab open for the completion sound.

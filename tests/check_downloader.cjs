@@ -197,7 +197,7 @@ async function main(){
     await page.screenshot({path:path.join(data,'completed.png'),fullPage:true});
     page.on('dialog',dialog=>dialog.accept());
     await page.locator('#quit').click();
-    await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('closed'));
+    await page.waitForFunction(()=>/Downloader closed|下载器已关闭/.test(document.querySelector('#notice').textContent));
     const [code]=await exited;
     assert.equal(code,0,errorsText);
     await assert.rejects(fetch(address+'/api/jobs'));

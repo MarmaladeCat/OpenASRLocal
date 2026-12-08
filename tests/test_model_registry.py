@@ -103,14 +103,14 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(entry["installed"])
         self.assertEqual(entry["runtime"], "funasr")
         self.assertEqual(len(requests), 4)
-        self.assertEqual(list(self.root.glob(".opennotes-download-*")), [])
+        self.assertEqual(list(self.root.glob(".openlocalasr-download-*")), [])
 
     def test_corrupt_and_unsafe_snapshots_leave_no_partial_install(self):
         for kwargs in ({"corrupt": True}, {"unsafe": True}):
             manager, _ = self.download(**kwargs)
             self.assertEqual(manager.jobs["funasr_paraformer_zh"]["state"], "error")
             self.assertFalse((self.root / "funasr_paraformer_zh").exists())
-            self.assertEqual(list(self.root.glob(".opennotes-download-*")), [])
+            self.assertEqual(list(self.root.glob(".openlocalasr-download-*")), [])
 
     def test_runtime_selection_and_result_normalization(self):
         with patch.dict(

@@ -10,9 +10,9 @@ import os
 import secrets
 import signal
 import sys
+import time
 import uuid
 import webbrowser
-from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -20,6 +20,7 @@ from aiohttp import web
 
 from .. import __version__
 from ..application.download_plan import catalog_rows, make_plan
+from ..application.download_workspace import cleanup_task, work_lock
 from ..application.downloader_settings import cache_environment, preferences
 from ..domain.benchmark_results import reference_results
 from ..entrypoints.offline_cli import endpoint
@@ -69,23 +70,34 @@ class DownloadQueue:
         settings_path = self.root / "settings.json"
         try:
             if settings_path.is_file():
-                self.settings = preferences({**json.loads(settings_path.read_text()),
+                self.settings = preferences({**json.loads(settings_path.read_text(encoding="utf-8")),
                                              "work_directory": str(self.root)}, self.root, network_settings)
         except (OSError, ValueError, TypeError):
             if self.lock:
                 self.lock.__exit__(None, None, None)
             raise ValueError("saved downloader settings are invalid") from None
         # Results are credentials-free and survive a downloader restart.
-        for path in sorted((self.root / "jobs").glob("*.json"))[-100:]:
+        for path in sorted((self.root / "jobs").glob("*.json"), key=lambda p: p.stat().st_mtime):
             try:
-                job = json.loads(path.read_text())
-                if path.stem != job["id"] or len(job["id"]) != 32:
+                job = json.loads(path.read_text(encoding="utf-8"))
+                if (path.stem != job["id"] or len(job["id"]) != 32
+                        or any(c not in "0123456789abcdef" for c in job["id"])):
                     continue
-                if job["status"] in {"queued", "running"}:
-                    job.update(status="cancelled", error="Downloader stopped before completion")
+                interrupted = job["status"] in {"queued", "running"}
+                if interrupted:
+                    job.update(status="cancelled", state="cancelled",
+                               error="Downloader stopped before completion")
+                    self.finish_components(job)
+                if self.lock:
+                    pending = not cleanup_task(self.root, job["id"])
+                    changed = job.get("cleanup_pending", False) != pending
+                    job["cleanup_pending"] = pending
+                    if interrupted or changed:
+                        self.save(job)
                 self.jobs[job["id"]] = job
             except (OSError, ValueError, KeyError, TypeError):
                 continue
+        self.jobs = dict(list(self.jobs.items())[-100:])
         self.semaphore = asyncio.Semaphore(1)
 
     def save_settings(self, body):
@@ -139,6 +151,15 @@ class DownloadQueue:
         temporary = path.with_suffix(".tmp")
         temporary.write_bytes(canonical(job))
         temporary.replace(path)
+
+    @staticmethod
+    def finish_components(job):
+        for item in job.get("verification", {}).values():
+            if item["state"] not in {"ready", "error"}:
+                item["state"] = job["status"]
+        for item in job.get("components", {}).values():
+            if item.get("state") not in {"ready", "cached", "error"}:
+                item["state"] = job["status"]
 
     def submit(self, selection, settings, *, preparation=False, prepared_id=None):
         if self.closed:
@@ -196,6 +217,7 @@ class DownloadQueue:
                 child.stdin.write(canonical(data) + b"\n")
                 await child.stdin.drain()
                 child.stdin.close()
+                saved_at = time.monotonic()
                 while line := await child.stdout.readline():
                     update = json.loads(line)
                     if not isinstance(update, dict):
@@ -216,9 +238,14 @@ class DownloadQueue:
                             "models:" + name, {"name": name, "group": "models"})
                         component.update({k: v for k, v in update.items()
                                           if k in {"state", "received", "total", "error"}})
+                    previous = (job["status"], job["phase"], job["item"])
                     job.update({k: v for k, v in update.items() if k in {
                         "status", "phase", "item", "completed", "steps", "received", "total",
                         "state", "files", "error", "result"}})
+                    now = time.monotonic()
+                    if previous != (job["status"], job["phase"], job["item"]) or now - saved_at >= 2:
+                        self.save(job)
+                        saved_at = now
                 code = await child.wait()
                 if code or job["status"] != "ready":
                     job.update(status="error", error=job["error"] or "Downloader worker failed")
@@ -252,12 +279,9 @@ class DownloadQueue:
                     await child.wait()
             self.children.pop(job["id"], None)
             if job["status"] in {"error", "cancelled"}:
-                for item in job.get("verification", {}).values():
-                    if item["state"] not in {"ready", "error"}:
-                        item["state"] = job["status"]
-                for item in job.get("components", {}).values():
-                    if item.get("state") not in {"ready", "cached", "error"}:
-                        item["state"] = job["status"]
+                job["state"] = job["status"]
+                self.finish_components(job)
+            job["cleanup_pending"] = not cleanup_task(self.root, job["id"])
             self.save(job)
 
     async def cancel(self, identifier):
@@ -277,36 +301,6 @@ class DownloadQueue:
         if self.lock:
             self.lock.__exit__(None, None, None)
             self.lock = None
-
-
-@contextmanager
-def work_lock(root):
-    """A downloader owns its cache/output directory on both Windows and Linux."""
-    Path(root).mkdir(parents=True, exist_ok=True)
-    with (Path(root) / ".downloader.lock").open("a+b") as stream:
-        stream.seek(0)
-        if os.name == "nt":
-            import msvcrt
-            try:
-                if os.fstat(stream.fileno()).st_size == 0:
-                    stream.write(b"0")
-                    stream.flush()
-                stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError as error:
-                raise ValueError("another downloader owns this work directory") from error
-        else:
-            import fcntl
-            try:
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as error:
-                raise ValueError("another downloader owns this work directory") from error
-        try:
-            yield
-        finally:
-            if os.name == "nt":
-                stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def create_downloader_app(queue, key, shutdown):
@@ -468,7 +462,7 @@ async def serve(args):
     locator = args.work_dir / "location.json"
     directory = args.work_dir
     if locator.is_file():
-        directory = Path(json.loads(locator.read_text())["work_directory"])
+        directory = Path(json.loads(locator.read_text(encoding="utf-8"))["work_directory"])
         if not directory.is_absolute():
             raise ValueError("saved download target must be absolute")
     queue = DownloadQueue(directory, wheel, locator=locator, own_lock=True)

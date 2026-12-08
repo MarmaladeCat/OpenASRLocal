@@ -16,6 +16,7 @@ from test_offline_bundles import fixture_model, fixture_wheel
 from openlocalasr import __version__
 from openlocalasr.api.downloader import DownloadQueue, create_downloader_app, work_lock
 from openlocalasr.application.download_plan import make_plan
+from openlocalasr.application.download_workspace import cleanup_task
 from openlocalasr.application.downloader_settings import cache_environment
 from openlocalasr.storage.model_catalog import ModelDownloads
 from openlocalasr.storage.offline_bundle import (
@@ -86,6 +87,59 @@ class CollectionTests(unittest.TestCase):
                 with work_lock(self.root):
                     self.fail("two downloaders acquired the same cache")
 
+    def test_restart_persists_interruption_and_cleans_only_owned_transients(self):
+        identifier = "a" * 32
+        directory = self.root / "tasks" / identifier
+        directory.mkdir(parents=True)
+        for name in (".openlocalasr-download-fixture", ".wheels-fixture", ".package-fixture"):
+            stage = directory / name
+            stage.mkdir()
+            (stage / "partial.bin").write_bytes(b"partial")
+        (directory / ".bundle-fixture").write_bytes(b"partial ZIP")
+        export = directory / (identifier + ".zip")
+        export.write_bytes(b"existing export")
+        cached = directory / "pip-cache"
+        cached.mkdir()
+        (cached / "retained").write_bytes(b"cache")
+        legacy = self.root / "models/.opennotes-download-unknown"
+        legacy.mkdir(parents=True)
+        (legacy / "retain").write_bytes(b"not owned by this task")
+        job = {"id": identifier, "status": "running", "state": "downloading",
+               "verification": {"file": {"state": "downloading"}},
+               "components": {"done": {"state": "ready"}, "partial": {"state": "downloading"}}}
+        records = self.root / "jobs"
+        records.mkdir()
+        path = records / (identifier + ".json")
+        path.write_text(json.dumps(job), encoding="utf-8")
+        restored = DownloadQueue(self.root, own_lock=True)
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["status"], "cancelled")
+            self.assertEqual(saved["state"], "cancelled")
+            self.assertEqual(saved["verification"]["file"]["state"], "cancelled")
+            self.assertEqual(saved["components"]["partial"]["state"], "cancelled")
+            self.assertEqual(saved["components"]["done"]["state"], "ready")
+            self.assertFalse(saved["cleanup_pending"])
+            self.assertEqual({p.name for p in directory.iterdir()},
+                             {".worker.lock", identifier + ".zip", "pip-cache"})
+            self.assertTrue((cached / "retained").is_file())
+            self.assertTrue((legacy / "retain").is_file())
+        finally:
+            asyncio.run(restored.close())
+
+    def test_cleanup_waits_for_worker_and_rejects_unowned_paths(self):
+        identifier = "b" * 32
+        directory = self.root / "tasks" / identifier
+        stage = directory / ".openlocalasr-download-fixture"
+        stage.mkdir(parents=True)
+        (stage / "partial").write_bytes(b"still downloading")
+        with work_lock(directory, ".worker.lock"):
+            self.assertFalse(cleanup_task(self.root, identifier))
+            self.assertTrue(stage.is_dir())
+        self.assertFalse(cleanup_task(self.root, "../outside"))
+        self.assertTrue(cleanup_task(self.root, identifier))
+        self.assertFalse(stage.exists())
+
 
 class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -143,6 +197,7 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.queue.tasks[job["id"]], 30)
         completed = self.queue.jobs[job["id"]]
         self.assertEqual(completed["status"], "ready", completed)
+        self.assertEqual(completed["state"], "ready")
         self.assertEqual(completed["result"]["schema_version"], 2)
         self.assertNotIn("secret-value", json.dumps(completed))
         record = self.queue.root / "jobs" / (job["id"] + ".json")
@@ -171,7 +226,15 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
             if args[0] == "taskkill":
                 return await original(*args, **kwargs)
             child = await original(sys.executable, "-u", "-c",
-                "import sys,time;sys.stdin.readline();print('{}',flush=True);time.sleep(60)", **kwargs)
+                "import sys,time,json;from pathlib import Path;"
+                "from openlocalasr.application.download_workspace import work_lock;"
+                "data=json.loads(sys.stdin.readline());task=Path(data['job']['directory']);"
+                "lock=work_lock(task,'.worker.lock');lock.__enter__();"
+                "stage=task/'.openlocalasr-download-interrupted';stage.mkdir();"
+                "(stage/'partial').write_bytes(b'partial model');"
+                "(task/'retained.zip').write_bytes(b'complete export');"
+                "print(json.dumps(dict(phase='models',item='whisper_small',"
+                "state='downloading',received=7,total=100)),flush=True);time.sleep(60)", **kwargs)
             children.append(child)
             started.set()
             return child
@@ -179,9 +242,21 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
         with patch("openlocalasr.api.downloader.asyncio.create_subprocess_exec", spawn):
             running = self.queue.submit(selection, NETWORK)
             await asyncio.wait_for(started.wait(), 5)
+            async def received_progress():
+                while running["phase"] != "models":
+                    await asyncio.sleep(.01)
+            await asyncio.wait_for(received_progress(), 5)
+            path = self.queue.root / "jobs" / (running["id"] + ".json")
+            snapshot = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(snapshot["received"], 7)
+            self.assertEqual(snapshot["phase"], "models")
             await self.queue.cancel(running["id"])
         self.assertEqual(running["status"], "cancelled")
         self.assertIsNotNone(children[0].returncode)
+        directory = Path(running["directory"])
+        self.assertFalse((directory / ".openlocalasr-download-interrupted").exists())
+        self.assertTrue((directory / "retained.zip").is_file())
+        self.assertFalse(running["cleanup_pending"])
 
     async def test_target_confirmation_snapshots_and_independent_tasks(self):
         fixture_model(self.queue.root / "models")

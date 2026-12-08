@@ -36,7 +36,9 @@ class Response(io.BytesIO):
 
 class DownloadTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        results = Path(__file__).resolve().parents[1] / "test-results"
+        results.mkdir(exist_ok=True)
+        self.temp = tempfile.TemporaryDirectory(dir=results)
         self.root = Path(self.temp.name) / "models"
         self.archive = archive_bytes(
             {"model/units.txt": b"a 1", "model/final.zip": b"test weights"}
@@ -91,7 +93,8 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(job["received"], len(self.archive))
         self.assertTrue(any(patch.get("state") == "extracting" for patch in snapshots))
         self.assertTrue((self.root / NAME / "units.txt").is_file())
-        self.assertEqual(len(list(self.root.glob(".opennotes-download-*"))), 0)
+        self.assertEqual(len(list(self.root.glob(".openlocalasr-download-*"))), 0)
+        self.assertTrue((self.root / NAME / "openlocalasr-model.json").is_file())
         self.assertEqual(downloads.start(NAME)["state"], "ready")
         self.assertEqual(len(self.calls), 2, "已安装模型不得重复下载")
 
@@ -110,6 +113,22 @@ class DownloadTests(unittest.TestCase):
         downloads.opener = self.opener
         downloads.start(NAME)
         self.assertEqual(self.wait(downloads)["state"], "ready")
+
+    def test_task_owned_staging_installs_atomically_outside_model_root(self):
+        stage_root = Path(self.temp.name) / "tasks" / ("c" * 32)
+        observed = []
+        def opener(url, timeout=30):
+            stages = list(stage_root.glob(".openlocalasr-download-*"))
+            observed.extend(stages)
+            self.assertEqual(len(stages), 1)
+            self.assertEqual(list(self.root.iterdir()), [])
+            return self.opener(url, timeout)
+        downloads = ModelDownloads(self.root, opener, staging_root=stage_root)
+        downloads.start(NAME)
+        self.assertEqual(self.wait(downloads)["state"], "ready")
+        self.assertTrue(observed)
+        self.assertEqual(list(stage_root.iterdir()), [])
+        self.assertTrue((self.root / NAME / "final.zip").is_file())
 
     def test_unsafe_archive_and_unknown_model_are_rejected(self):
         downloads = ModelDownloads(str(self.root), self.opener)

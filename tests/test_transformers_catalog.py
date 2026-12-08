@@ -82,7 +82,7 @@ class CheckpointTests(unittest.TestCase):
                 self.assertEqual(run(), "ready")
                 self.assertTrue(valid_weights(dest, spec.runtime))
                 self.assertEqual(
-                    json.loads((dest / "opennotes-model.json").read_text())["sha256"],
+                    json.loads((dest / "openlocalasr-model.json").read_text())["sha256"],
                     checkpoint.sha256,
                 )
                 self.assertTrue(
