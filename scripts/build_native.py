@@ -173,7 +173,8 @@ def build(args):
         ]
         if args.build_network:
             command += ["--network", args.build_network]
-        for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+        for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "PIP_INDEX_URL",
+                    "PIP_EXTRA_INDEX_URL", "PIP_TRUSTED_HOST"):
             command += ["-e", key]
         cache = ROOT / ".cache/build/pip"
         cache.mkdir(parents=True, exist_ok=True)

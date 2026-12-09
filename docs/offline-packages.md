@@ -2,6 +2,10 @@
 
 **English** | [简体中文](offline-packages.zh-CN.md)
 
+Standalone launchers preserve explicitly configured `SSL_CERT_FILE` / `SSL_CERT_DIR` and the
+host's trusted roots. On a minimal host with no trusted roots, they use the Mozilla CA bundle
+already included with private pip. HTTPS certificate verification remains enabled.
+
 OpenLocalASR 0.15.1 separates the private Python service runtime, model files and independently
 installed inference environments. The Linux DEB and Windows MSI include private Python.
 Use the separate downloader ZIP matching the online preparation machine.

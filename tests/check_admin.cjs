@@ -67,6 +67,13 @@ async function main(){
       assert.match(await page.locator('#commandList').textContent(),/\$env:HF_ENDPOINT/);
       await page.locator('#modelList button.primary').click();
       await page.locator('#runtimeSelection').selectOption(importedName);
+      await page.locator('#replicas').fill('cpu,cpu');
+      assert.equal(await page.locator('#runtimeSelection').inputValue(),importedName);
+      await page.locator('#replicas').fill('cpu');
+      assert.equal(await page.locator('#runtimeSelection').inputValue(),importedName);
+      await page.locator('#runtimeSelection').selectOption('auto');
+      assert.match(await page.locator('#runtimeSummary').textContent(),/select an imported environment explicitly/);
+      await page.locator('#runtimeSelection').selectOption(importedName);
       await page.locator('#locale').selectOption('zh');
       assert.equal(await page.locator('#runtimeSelection').inputValue(),importedName);
       await page.locator('#locale').selectOption('en');
@@ -142,6 +149,30 @@ async function main(){
     await page.locator('#issuedKey').waitFor({state:'visible'});
     const clientKey=await page.locator('#keyValue').textContent();
     assert(clientKey.startsWith('olasr_'));
+    await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:address});
+    // Real clipboard round-trips, including HTTP's missing API and denied async access.
+    for(const mode of ['modern','missing','denied']){
+      await page.evaluate(async mode=>{
+        await navigator.clipboard.writeText('clipboard-regression-sentinel');
+        document.querySelector('#notice').textContent='';
+        if(mode!=='modern')Object.defineProperty(navigator,'clipboard',{configurable:true,value:
+          mode==='missing'?undefined:{writeText:async()=>{throw new Error('Permission denied');}}});
+      },mode);
+      await page.locator('#copyKey').click();
+      await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Key 已复制');
+      await page.evaluate(()=>{delete navigator.clipboard;});
+      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),clientKey,mode);
+    }
+    await page.evaluate(()=>{
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:undefined});
+      window.savedExecCommand=document.execCommand;
+      document.execCommand=()=>false;
+    });
+    await page.locator('#copyKey').click();
+    await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('剪贴板不可用'));
+    assert.equal(await page.evaluate(()=>getSelection().toString()),clientKey);
+    assert.equal(await page.locator('#copyKey').evaluate(el=>document.activeElement===el),true);
+    await page.evaluate(()=>{delete navigator.clipboard;document.execCommand=window.savedExecCommand;delete window.savedExecCommand;});
     const clientHeaders={Authorization:'Bearer '+clientKey};
     assert.equal((await fetch(address+'/v1/service',{headers:clientHeaders})).status,200);
     assert.equal((await fetch(address+'/v1/config',{headers:clientHeaders})).status,403);

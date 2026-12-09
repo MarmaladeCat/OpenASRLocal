@@ -24,6 +24,19 @@ def exercise(bundle, results):
                    "PYTHONHOME": str(results / "invalid-python")}
     command = ([os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", "call", str(launcher)] if os.name == "nt"
                else ["sh", str(launcher)])
+    # Exercise the actual packaged bootstrap with an offline probe in place of
+    # its CLI. Linux's target below hides the host CA stores as well as Python.
+    probe = (
+        "import runpy,ssl; import openlocalasr.entrypoints.offline_cli as cli; "
+        "cli.main=lambda args: print(ssl.create_default_context().cert_store_stats()['x509_ca']); "
+        "runpy.run_path(" + repr(str(bundle / "app/launch.py")) + ",run_name='__main__')"
+    )
+    clean = {key: value for key, value in environment.items()
+             if key not in {"PYTHONHOME", "PYTHONPATH", "SSL_CERT_FILE", "SSL_CERT_DIR"}}
+    private_python = bundle / "app/python" / ("python.exe" if os.name == "nt" else "bin/python3.12")
+    verified = subprocess.run([str(private_python), "-c", probe], env=clean, capture_output=True,
+                              text=True, check=True, timeout=30)
+    assert int(verified.stdout.strip()) > 0, "Packaged HTTPS has no trusted CA certificates"
     for arguments in (["--help"], ["web", "--help"], ["model", "--help"], ["bundle", "--help"]):
         help_result = subprocess.run([*command, *arguments], cwd=results, env=environment,
                                      capture_output=True, text=True, timeout=60, check=True)
@@ -137,7 +150,7 @@ def exercise(bundle, results):
                      "isolated-python-environment", "shared-code-child-preparation-export-fixture",
                        "explicit-foreign-target", "direct-mode", "independent-task-directories",
                        "restart-persists-interruption", "owned-staging-cleanup-retains-exports",
-                       "clean-shutdown"]}, indent=2))
+                        "trusted-HTTPS-without-host-CA-store", "clean-shutdown"]}, indent=2))
 
 
 def main():
@@ -184,7 +197,8 @@ def main():
             exercise(bundle, results)
         else:
             subprocess.run(["docker", "run", "--rm", "--platform", "linux/" + arch,
-                "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}", "--tmpfs", "/usr/local:ro",
+                 "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}", "--tmpfs", "/usr/local:ro",
+                "--tmpfs", "/etc/ssl/certs:ro", "--tmpfs", "/usr/share/ca-certificates:ro",
                 "-v", f"{bundle}:/relocated downloader:ro", "-v", f"{results}:/state",
                 "-v", f"{Path(__file__).resolve()}:/check.py:ro",
                 "-e", "LD_LIBRARY_PATH=/relocated downloader/" + runtime + "/lib",

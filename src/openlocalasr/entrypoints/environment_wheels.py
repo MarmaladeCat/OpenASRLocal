@@ -3,6 +3,7 @@
 import base64
 import csv
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -12,7 +13,9 @@ import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
+
+from .. import __version__
 
 WENET_REVISION = "d17059667d6afe0680d19b3a4948ab825ef25105"
 WENET_DIGEST = "b328889e72b78db2f33b5882b54b44af4a5665c09fcc881c5b734a0167df43ec"
@@ -32,10 +35,25 @@ def native_licenses(cache, destination, proxy=None):
     for name, expected in TORCH_LICENSES.items():
         path = cache / name
         if not path.is_file():
-            with opener.open(f"https://raw.githubusercontent.com/pytorch/pytorch/v2.2.0/{name}", timeout=60) as response:
-                data = response.read(1024 * 1024 + 1)
-            if hashlib.sha256(data).hexdigest() != expected:
-                raise ValueError("PyTorch license checksum mismatch: " + name)
+            sources = [
+                f"https://raw.githubusercontent.com/pytorch/pytorch/v2.2.0/{name}",
+                f"https://api.github.com/repos/pytorch/pytorch/contents/{name}?ref=v2.2.0",
+            ]
+            for index, url in enumerate(sources):
+                try:
+                    request = Request(url, headers={"User-Agent": "OpenLocalASR/" + __version__,
+                                      "Accept": "application/vnd.github.raw+json"})
+                    with opener.open(request, timeout=20) as response:
+                        data = response.read(1024 * 1024 + 1)
+                except (OSError, http.client.HTTPException):
+                    if index + 1 == len(sources):
+                        raise
+                    continue
+                # Both endpoints must provide exactly the same pinned upstream bytes.
+                # A content mismatch is not a transient transport failure.
+                if len(data) > 1024 * 1024 or hashlib.sha256(data).hexdigest() != expected:
+                    raise ValueError("PyTorch license checksum mismatch: " + name)
+                break
             path.write_bytes(data)
         if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
             raise ValueError("Cached PyTorch license checksum mismatch: " + name)

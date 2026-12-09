@@ -5,7 +5,9 @@ from pathlib import Path
 if __name__ == "__main__":
     app = Path(__file__).resolve().parent
     from openlocalasr.entrypoints.offline_cli import main
+    from openlocalasr.foundation.certificates import configure_certificates
 
+    configure_certificates()
     arguments = sys.argv[1:]
     if not arguments or arguments[0] not in {"model", "bundle", "-h", "--help"}:
         if arguments and arguments[0] == "web":

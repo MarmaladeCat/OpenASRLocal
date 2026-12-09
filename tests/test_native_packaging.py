@@ -1,5 +1,7 @@
 """Native package naming and downloader layout contracts."""
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -7,9 +9,10 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from openlocalasr.entrypoints.environment_wheels import wheel
+from openlocalasr.entrypoints.environment_wheels import native_licenses, wheel
+from openlocalasr.foundation.certificates import configure_certificates
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +32,70 @@ with patch.dict(sys.modules, {"release": release}):
 
 
 class NativePackagingTests(unittest.TestCase):
+    def test_network_failure_guidance_does_not_echo_credentials_or_urls(self):
+        from ssl import SSLCertVerificationError
+        from urllib.error import URLError
+
+        from openlocalasr.entrypoints.download_worker import failure_message
+
+        secret_url = "https://user:secret@example.invalid/file?token=private"
+        self.assertIn("trusted CA certificates", failure_message(
+            URLError(SSLCertVerificationError(secret_url))))
+        self.assertIn("timed out", failure_message(URLError(TimeoutError(secret_url))))
+        for reason in (SSLCertVerificationError(secret_url), TimeoutError(secret_url), OSError(secret_url)):
+            self.assertNotIn(secret_url, failure_message(URLError(reason)))
+            self.assertNotIn("secret", failure_message(URLError(reason)))
+
+    def test_packaged_tls_retains_explicit_and_system_trust_and_falls_back_when_empty(self):
+        from pip._vendor import certifi
+
+        with patch.dict(os.environ, {"SSL_CERT_FILE": "/configured/enterprise.pem"}, clear=True), \
+                patch("openlocalasr.foundation.certificates.ssl.create_default_context") as context:
+            configure_certificates()
+            context.assert_not_called()
+            self.assertEqual(os.environ["SSL_CERT_FILE"], "/configured/enterprise.pem")
+        with patch.dict(os.environ, {"SSL_CERT_DIR": "/configured/certs"}, clear=True), \
+                patch("openlocalasr.foundation.certificates.ssl.create_default_context") as context:
+            configure_certificates()
+            context.assert_not_called()
+        with patch.dict(os.environ, {}, clear=True), \
+                patch("openlocalasr.foundation.certificates.ssl.create_default_context") as context:
+            context.return_value.cert_store_stats.return_value = {"x509_ca": 1}
+            configure_certificates()
+            self.assertNotIn("SSL_CERT_FILE", os.environ)
+            context.return_value.cert_store_stats.return_value = {"x509_ca": 0}
+            configure_certificates()
+            self.assertEqual(os.environ["SSL_CERT_FILE"], certifi.where())
+            self.assertEqual(context.call_args.kwargs, {"cafile": certifi.where()})
+
+    def test_native_license_transport_fallback_keeps_pinned_content_and_cache(self):
+        content = b"pinned upstream license fixture"
+        pins = {"LICENSE": hashlib.sha256(content).hexdigest()}
+        opener = MagicMock()
+        opener.open.side_effect = [TimeoutError("raw endpoint unavailable"), io.BytesIO(content)]
+        module = "openlocalasr.entrypoints.environment_wheels"
+        with tempfile.TemporaryDirectory(dir=ROOT / "test-results") as tmp, \
+                patch(module + ".TORCH_LICENSES", pins), patch(module + ".build_opener", return_value=opener):
+            native_licenses(tmp, Path(tmp) / "licenses")
+            self.assertEqual(opener.open.call_count, 2)
+            request = opener.open.call_args.args[0]
+            self.assertTrue(request.full_url.startswith("https://api.github.com/"))
+            self.assertEqual(request.get_header("Accept"), "application/vnd.github.raw+json")
+            self.assertEqual((Path(tmp) / "licenses/pytorch-2.2.0-LICENSE.txt").read_bytes(), content)
+            native_licenses(tmp, Path(tmp) / "another-copy")
+            self.assertEqual(opener.open.call_count, 2)
+            (Path(tmp) / "torch-licenses/LICENSE").write_bytes(b"corrupt cache")
+            with self.assertRaisesRegex(ValueError, "Cached PyTorch license checksum"):
+                native_licenses(tmp, Path(tmp) / "licenses")
+        opener.reset_mock()
+        opener.open.side_effect = [io.BytesIO(b"changed upstream bytes")]
+        with tempfile.TemporaryDirectory(dir=ROOT / "test-results") as tmp, \
+                patch(module + ".TORCH_LICENSES", pins), patch(module + ".build_opener", return_value=opener):
+            with self.assertRaisesRegex(ValueError, "PyTorch license checksum"):
+                native_licenses(tmp, Path(tmp) / "licenses")
+            self.assertEqual(opener.open.call_count, 1)
+            self.assertFalse((Path(tmp) / "torch-licenses/LICENSE").exists())
+
     def test_rebuilt_data_wheel_preserves_hardlinked_previous_candidate(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "test-results") as tmp:
             path = wheel(tmp, "fixture", "1.0", {"fixture/data": b"original"})

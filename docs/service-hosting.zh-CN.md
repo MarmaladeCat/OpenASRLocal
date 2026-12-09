@@ -75,5 +75,13 @@ APT/dpkg 升级先停止服务、替换文件再重启。
 Docker 使用带持久数据/模型卷的 Compose；GPU 容器需兼容驱动和设备接入，
 Windows/Linux 原生部署也需兼容驱动。
 
+如果希望在 LocalASR 内部选卡，Docker 使用 `--gpus all`（或 GPU Compose 模板中的
+`count: all`），控制服务不要设置 `CUDA_VISIBLE_DEVICES`。设置
+`CUDA_DEVICE_ORDER=PCI_BUS_ID` 使数字编号顺序稳定，也可以使用状态页显示的 UUID。
+在模型的“副本设备”中填写 `cuda:0`、`cuda:5`，或逗号分隔的 `cuda:0,cuda:1`，然后部署。
+开放全部显卡不会在全部卡上加载模型，只有选中的副本分配模型显存；单个模型不会跨卡拆分。
+将容器从仅开放一张卡改成全部卡前，可用 `cuda:GPU-<UUID>` 保持原来的物理卡；
+重新创建后，原来的 `cuda:0` 可能对应另一张卡。
+
 依照[测试要求](testing.zh-CN.md)分别验证安装生命周期、协议/界面、软件包和真实模型。
 库导入或进程存活不代表推理验收。

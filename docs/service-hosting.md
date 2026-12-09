@@ -79,5 +79,14 @@ Do not copy venvs between machines. Uninstallation does not delete these private
 Use Compose with persistent data/model volumes for Docker; GPU hosting requires compatible drivers
 and container device integration. Native Windows/Linux use their own compatible drivers.
 
+To choose GPUs inside LocalASR, expose all cards with Docker `--gpus all` (or the GPU Compose
+template's `count: all`) and leave `CUDA_VISIBLE_DEVICES` unset on the control service.
+Set `CUDA_DEVICE_ORDER=PCI_BUS_ID` for predictable numeric ordering, or use the UUID shown on
+the status page. In a model's **Replica devices**, enter `cuda:0`, `cuda:5`, or a comma-separated
+list such as `cuda:0,cuda:1`, then deploy. Visibility does not load models on every card:
+only the selected replicas allocate model memory. A single model is not sharded across cards.
+When changing a container from one exposed card to all cards, preserve existing physical placement
+with `cuda:GPU-<UUID>` before recreating it; its previous `cuda:0` may identify a different card afterward.
+
 Follow [testing](testing.md) for separate installer lifecycle, protocol/UI, package and real-model
 acceptance. Library imports and process liveness are not inference acceptance.

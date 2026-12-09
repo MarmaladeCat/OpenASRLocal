@@ -5,6 +5,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from openlocalasr.foundation.certificates import configure_certificates
+
+configure_certificates()
 root = Path(__file__).resolve().parent
 python = root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 if (root / "python").is_dir():

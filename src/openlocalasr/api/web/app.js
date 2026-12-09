@@ -72,6 +72,7 @@ Object.assign(english, {
   importFile:'Downloader package (.zip, up to 32 GiB)', importPackage:'Import package', importJobs:'Import results',
   importedEnvironments:'Imported dependency environments', importedHelp:"Install an imported wheel set using this service's private Python, entirely offline. After checking, select its named environment in model settings. Different dependency fingerprints never overwrite one another.",
   runtimeSelection:'Select compatible environment', automaticEnvironment:'Automatic paired environment',
+  importedSelection:'Imported environments are listed below. Automatic only selects the standard paired environment; select an imported environment explicitly before deploying.',
   noImports:'No packages imported yet.', verifying:'Verifying package', uploadComplete:'Upload complete; verifying and importing in the background.',
   uploading:'Uploading', installImported:'Install offline environment', packageImported:'Package imported',
   imported:'Imported', reused:'Reused', fileTooLarge:'Package exceeds 32 GiB.', uploadFailed:'Upload failed or interrupted.'
@@ -85,6 +86,7 @@ Object.assign(chinese, {
   importFile:'下载器导入包（.zip，最大 32 GiB）', importPackage:'导入包', importJobs:'导入结果',
   importedEnvironments:'已导入的依赖环境', importedHelp:'使用服务自带的 Python 全离线安装已导入的 wheel 集合。检查完成后，在模型设置中选择对应环境。不同依赖指纹的环境不会互相覆盖。',
   runtimeSelection:'选择兼容环境', automaticEnvironment:'自动匹配配套环境', noImports:'尚未导入任何包。',
+  importedSelection:'下方已有兼容的导入环境。“自动”仅匹配标准配套环境；部署前请明确选择一个已导入的环境。',
   verifying:'正在校验导入包', uploadComplete:'上传完成，正在后台校验并导入。', uploading:'上传中',
   installImported:'离线安装环境', packageImported:'导入完成', imported:'已导入', reused:'已复用', fileTooLarge:'导入包超过 32 GiB。', uploadFailed:'上传失败或中断。'
 });
@@ -244,6 +246,7 @@ function modelControls() {
   $('runtimeSummary').textContent = `${profile.adapter} · ${backend.toUpperCase()} · ` +
     (editingRuntime === '' ? t('current') : runtime ? `${name} · ${t('runtimeReady')}` : profile.engine ? `${name} · ${t('runtimeMissing')}` : t('packaged'));
   if (runtime?.check) $('runtimeSummary').textContent += ' · ' + t(runtime.check.device_available ? 'deviceAvailable' : 'deviceMissing');
+  if (editingRuntime === 'auto' && !runtime && compatible.length) $('runtimeSummary').textContent += ' · ' + t('importedSelection');
   $('runtimeInstall').disabled = !profile.engine || !supported || !!runtime || !!job;
   $('runtimeCheck').disabled = !runtime;
   $('runtimeCheck').dataset.runtime = runtime?.name || '';
@@ -323,7 +326,7 @@ function render(data) {
   ]));
   $('serviceError').textContent = models.error || '';
   $('devices').replaceChildren(card('CPU', `${t('cpuCores')}: ${devices.cpu.logical_cores ?? '?'}`));
-  for (const gpu of devices.gpus) $('devices').append(card(gpu.name, `GPU ${gpu.index} · ${gpu.memory_mib} MiB`));
+  for (const gpu of devices.gpus) $('devices').append(card(gpu.name, `GPU ${gpu.index} · ${gpu.memory_mib} MiB · ${gpu.uuid}`));
   if (!devices.gpus.length) $('devices').append(card('GPU', t('noGPU')));
   options('model', models.models.map(item => [item.name, item.title + ' · ' + item.runtime]));
   $('deploymentList').replaceChildren();
@@ -459,7 +462,12 @@ $('manageModels').onclick = () => page('deployments');
 $('modelSearch').oninput = renderModels;
 $('model').onchange = () => { editingRuntime = 'auto'; modelControls(); };
 $('runtimeSelection').onchange = () => { editingRuntime = $('runtimeSelection').value; modelControls(); };
-$('replicas').oninput = () => { editingRuntime = 'auto'; modelControls(); };
+$('replicas').oninput = () => {
+  const runtime = snapshot?.[2].runtimes.find(item => item.name === editingRuntime);
+  if (runtime && (runtime.engine !== selectedModel()?.execution.engine ||
+      (selectedBackend() === 'cuda' && runtime.device !== 'cuda'))) editingRuntime = 'auto';
+  modelControls();
+};
 $('deploymentForm').onsubmit = event => {
   event.preventDefault(); perform(event.submitter, async () => {
     await api('/v1/deployments', 'POST', {name: $('name').value.trim(), model: $('model').value, runtime: editingRuntime, activate:true,
@@ -492,9 +500,39 @@ $('passwordForm').onsubmit = event => {
     key = result.token; $('passwordForm').reset(); notice(t('passwordChanged'));
   });
 };
+function selectText(element) {
+  const selection = window.getSelection(), range = document.createRange();
+  range.selectNodeContents(element); selection.removeAllRanges(); selection.addRange(range);
+}
+async function copyText(text, source) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* HTTP origins and denied permissions need the user-gesture fallback. */ }
+  const active = document.activeElement, selection = window.getSelection();
+  const ranges = Array.from({length: selection.rangeCount}, (_, index) => selection.getRangeAt(index).cloneRange());
+  const field = document.createElement('textarea');
+  field.value = text; field.readOnly = true; field.tabIndex = -1;
+  field.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0';
+  document.body.append(field);
+  let copied = false;
+  try {
+    field.focus({preventScroll:true}); field.select(); field.setSelectionRange(0, text.length);
+    copied = document.execCommand('copy');
+  } catch { /* Leave the displayed text selected for manual copying. */ }
+  finally {
+    field.value = ''; field.remove();
+    active?.focus({preventScroll:true});
+    selection.removeAllRanges(); ranges.forEach(range => selection.addRange(range));
+  }
+  if (!copied && source) selectText(source);
+  return copied;
+}
 $('copyKey').onclick = async () => {
-  try { await navigator.clipboard.writeText($('keyValue').textContent); notice(t('copied')); }
-  catch { notice(t('copyFailed'), true); }
+  const copied = await copyText($('keyValue').textContent, $('keyValue'));
+  notice(t(copied ? 'copied' : 'copyFailed'), !copied);
 };
 function renderCommands() {
   $('commandModel').textContent = commandData.model + ' · ' + commandData.directory;
@@ -504,10 +542,10 @@ function renderCommands() {
     const list = grouped.get(command.tool) || []; list.push(command[$('commandShell').value]); grouped.set(command.tool, list);
   }
   for (const [tool, commands] of grouped) {
-    const el = node('details'), text = commands.join('\n');
-    el.append(node('summary', tool), node('pre', text), button(t('copyCommands'), async () => {
-      try { await navigator.clipboard.writeText(text); notice(t('commandsCopied')); }
-      catch { notice(t('commandsCopyFailed'), true); }
+    const el = node('details'), text = commands.join('\n'), pre = node('pre', text);
+    el.append(node('summary', tool), pre, button(t('copyCommands'), async () => {
+      const copied = await copyText(text, pre);
+      notice(t(copied ? 'commandsCopied' : 'commandsCopyFailed'), !copied);
     }));
     $('commandList').append(el);
   }

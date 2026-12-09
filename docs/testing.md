@@ -71,7 +71,10 @@ Nonempty recognition/partial results alone do not establish accuracy.
 Run `python tests/check_downloader_package.py --package <ZIP>` on the target OS.
 It checks the single-platform launcher/runtime/native assets, CLI subcommands, relocated paths containing spaces,
 authenticated packaged assets, product-wheel discovery, cart grouping and clean shutdown.
-Linux runs on the package architecture in a network-disabled container with system Python hidden.
+Linux runs on the package architecture in a network-disabled container with system Python and
+system CA directories hidden. The actual packaged bootstrap must provide trusted roots without
+disabling HTTPS verification. Separately exercise real HTTPS preparation/export on a minimal host;
+an offline trust-store probe cannot establish network downloads.
 Windows runs the actual CMD launcher with its bundled interpreter; neither check proves real model inference.
 Run each of the three ZIPs on its own target; `--arch` can assert the expected Linux architecture.
 Check shared-code lookup in child jobs, stale PYTHONHOME/PYTHONPATH isolation, wheel discovery,

@@ -339,6 +339,18 @@ def prepare(job, settings, root, product_wheel):
                   "schema_version": manifest["schema_version"]})
 
 
+def failure_message(error):
+    from ssl import SSLCertVerificationError
+    from urllib.error import URLError
+
+    reason = error.reason if isinstance(error, URLError) else error
+    if isinstance(reason, SSLCertVerificationError):
+        return "HTTPS certificate verification failed; check trusted CA certificates and SSL_CERT_FILE / SSL_CERT_DIR."
+    if isinstance(reason, TimeoutError):
+        return "Network request timed out; check the selected download source and connection, then retry."
+    return str(error) if isinstance(error, ValueError) else "Preparation failed; check available space, network and permissions."
+
+
 def main():
     data = json.loads(sys.stdin.readline())
     try:
@@ -350,8 +362,7 @@ def main():
             tempfile.tempdir = os.environ["TMPDIR"]
             prepare(data["job"], data["settings"], data["root"], data["product_wheel"])
     except Exception as error:
-        event(status="error", error=str(error) if isinstance(error, ValueError)
-              else "Preparation failed; check available space, network and permissions.")
+        event(status="error", error=failure_message(error))
         raise SystemExit(1) from None
 
 

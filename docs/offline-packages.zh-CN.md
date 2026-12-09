@@ -2,6 +2,10 @@
 
 [English](offline-packages.md) | **简体中文**
 
+独立启动器保留显式设置的 `SSL_CERT_FILE` / `SSL_CERT_DIR` 和系统信任根。
+若精简宿主没有任何信任根，则使用私有 pip 已携带的 Mozilla CA 证书包；
+HTTPS 证书校验始终启用。
+
 OpenLocalASR 0.15.1 将服务自带 Python、模型文件和独立推理环境分开管理。目标机器没有 Python
 或无法联网时，Linux DEB、Windows MSI 均自带 Python。
 在联网准备机器上使用匹配该机器系统和架构的独立下载器 ZIP。

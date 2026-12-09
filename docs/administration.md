@@ -89,7 +89,24 @@ Installing CUDA packages on a machine without a GPU is preparation only, not CUD
 - **Appearance:** Material, GitHub, Nord and Rosé Pine themes with light/dark/system modes.
   Language and appearance preferences stay in this browser; navigation and language changes retain form drafts.
 
+### Imported environments and GPU selectors
+
+After installing an offline environment, choose its full fingerprinted name in **Select compatible
+environment**. Automatic selection only targets the standard `<engine>-<backend>` name; it does not
+choose a custom imported environment. Changing replica devices keeps an explicitly selected environment
+when it remains compatible. Incompatible CPU-only environments reset to Automatic on a CUDA change.
+
+GPU indices refer to the devices visible inside the service/container, not the host's full list.
+A container exposing just one physical GPU uses `cuda:0`; `cuda:1` is not a second alias for that card.
+The status page also shows UUIDs for comparison with the host inventory. Multiple comma-separated GPU
+selectors create one complete model replica per card; they do not split a model across GPUs.
+See [device placement and capacity](shared-service.md#devices-precision-and-capacity).
+
 ## Recognition keys and Portal
+
+The copy buttons use the browser Clipboard API when available and a user-initiated copy fallback
+on plain HTTP addresses. If browser policy blocks both, the displayed text is selected for manual
+copying. Copying does not save keys to browser storage.
 
 Open **Access & keys** and create a named key for Portal. Copy it immediately: the complete token is
 returned only on creation, kept in page memory until dismissed, page navigation or logout, and never

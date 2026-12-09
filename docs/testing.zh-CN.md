@@ -53,7 +53,9 @@
 
 在目标系统执行 `python tests/check_downloader_package.py --package <ZIP>`，
 检查单平台启动器/运行时/原生组件、CLI 子命令、含空格的搬迁路径、包内资源鉴权、产品 wheel 发现、
-清单分组及干净退出。Linux 按包架构在禁网且隐藏系统 Python 的容器内运行；
+清单分组及干净退出。Linux 按包架构在禁网且隐藏系统 Python、系统 CA 目录的容器内运行。
+实际包内启动器必须提供可信根且不关闭 HTTPS 校验；另外需在精简宿主实测 HTTPS 准备和导出，
+离线信任库检查不能替代联网下载验收。
 Windows 使用真实 CMD 启动器及内置解释器。两者均不代表真实模型推理验收。
 三个 ZIP 分别在各自目标检查；Linux 可用 `--arch` 断言预期架构。
 覆盖子任务共用代码定位、旧 PYTHONHOME/PYTHONPATH 隔离、wheel 发现、不支持架构及缺失运行环境。

@@ -97,6 +97,11 @@ python scripts/test.py run --suite core
 
 ## 构建与发布
 
+Linux 原生构建会将 `PIP_INDEX_URL`、`PIP_EXTRA_INDEX_URL` 和 `PIP_TRUSTED_HOST`
+传递到隔离构建容器，使选定的 PyPI 镜像也用于私有运行时打包。
+WeNet 构建获取固定的 PyTorch 许可证时，若原始文件端点不可用，会回退到 GitHub 官方内容端点。
+两条路径要求相同的 SHA-256，内容改变或缓存损坏均会拒绝。
+
 ```bash
 python scripts/build.py --deployment local --arch amd64
 python scripts/build.py --deployment docker --arch amd64

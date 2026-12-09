@@ -41,6 +41,18 @@ async function main(){
     await page.locator('#targetPlatform').waitFor();
     assert.equal(page.url(),address+'/');
     await page.locator('#locale').selectOption('en');
+    // Settings contain long platform names, URLs and work paths; grid min-content
+    // sizing must not push the entire page beyond a phone viewport.
+    for(const locale of ['zh','en']){
+      await page.locator('#locale').selectOption(locale);
+      for(const width of [1280,900,360]){
+        await page.setViewportSize({width,height:900});
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,
+          `settings overflow: ${locale} ${width}`);
+        await page.screenshot({path:path.join(data,`settings-${locale}-${width}.png`),fullPage:true});
+      }
+    }
+    await page.setViewportSize({width:1280,height:900});
     assert.equal(await page.locator('#review').isDisabled(),true);
     await page.locator('#targetPlatform').selectOption('windows-amd64');
     await page.locator('#connectionMode').selectOption('direct');

@@ -105,6 +105,11 @@ For real-model/performance comparisons follow [testing](testing.md), fixing audi
 
 ## Builds and releases
 
+Linux native builds forward `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL` and `PIP_TRUSTED_HOST`
+into their isolated build container, so a selected PyPI mirror also applies to private-runtime packaging.
+WeNet's pinned PyTorch license files use the official GitHub contents endpoint if the raw-file
+endpoint fails. Both paths require the same SHA-256; changed or corrupted content is rejected.
+
 ```bash
 python scripts/build.py --deployment local --arch amd64
 python scripts/build.py --deployment docker --arch amd64
