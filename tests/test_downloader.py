@@ -199,6 +199,12 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(completed["status"], "ready", completed)
         self.assertEqual(completed["state"], "ready")
         self.assertEqual(completed["result"]["schema_version"], 2)
+        self.assertEqual(len(self.queue.jobs), 1)
+        self.assertTrue(completed["plan"]["prepared"])
+        self.assertGreater(completed["verified_at"], completed["created_at"])
+        self.assertEqual(completed["verification"]["models:whisper_small"]["state"], "ready")
+        self.assertEqual(completed["components"]["models:whisper_small"]["state"], "ready")
+        self.assertEqual(completed["stage"], "complete")
         self.assertNotIn("secret-value", json.dumps(completed))
         record = self.queue.root / "jobs" / (job["id"] + ".json")
         self.assertNotIn("secret-value", record.read_text())
@@ -210,6 +216,7 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(store.import_bundle(target)["models"][0]["status"], "imported")
         restored = DownloadQueue(self.queue.root)
         self.assertEqual(restored.jobs[job["id"]]["status"], "ready")
+        self.assertEqual(restored.jobs[job["id"]]["verification"], completed["verification"])
         await restored.close()
 
     async def test_immediate_cancel_and_active_child_cleanup(self):

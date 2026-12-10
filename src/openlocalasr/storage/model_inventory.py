@@ -10,12 +10,13 @@ from urllib.request import Request, urlopen
 
 from .. import __version__
 from ..domain.model_registry import ASSETS, CHECKPOINTS
+from ..foundation.model_http import open_model_url
 
 MAX_METADATA = 8 * 1024**2
 
 
 def read_json(url, opener):
-    with opener(url, timeout=45) as response:
+    with open_model_url(opener, url, timeout=45) as response:
         data = response.read(MAX_METADATA + 1)
     if len(data) > MAX_METADATA:
         raise ValueError("model file inventory exceeds metadata limit")
@@ -139,6 +140,8 @@ def transfer_files(spec, inventory, destination, opener, hf_endpoint, progress):
         except HTTPError as error:
             # Redirect URLs and response bodies can contain signed credentials.
             error.close()
+            if error.code == 429:
+                raise ValueError(f"model source rate limited (HTTP 429); retry later: {verified['path']}") from None
             raise ValueError(f"model download failed (HTTP {error.code}): {verified['path']}") from None
         with source, target.open("xb") as out:
             for chunk in iter(lambda: source.read(1024**2), b""):

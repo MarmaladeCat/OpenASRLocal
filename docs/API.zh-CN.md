@@ -6,6 +6,15 @@
 
 ## 离线模型与环境管理
 
+服务内置下载 API 位于 `/admin/downloads/api`：`GET catalog`、`GET/POST settings`、
+`POST plan`、`POST preparations`、`GET/POST jobs`、`POST jobs/{id}/cancel`、
+`GET jobs/{id}/export`，请求和响应沿用下文独立下载器协议。
+这些接口均使用现有管理 Bearer 会话，拒绝识别 Key。
+`POST /admin/downloads/api/jobs/{id}/import` 接受已完成下载的任务 ID，返回 202 导入任务；
+通过 `/v1/offline/packages` 查看结果，再按正常流程安装环境。
+不接受任意本地文件路径，导出包保留以供复用。内置入口没有 `quit` API。
+静态页面和资源与 `/admin` 一样公开，但全部数据与操作都需要鉴权。
+
 以下接口均要求管理会话，识别 Key 访问返回 403：
 
 - `GET /v1/models` 和 `POST /v1/models/refresh` 返回即时本地模型状态及
@@ -99,17 +108,20 @@ POST 使用 JSON，并检查同源。
   使用已保存设置的请求必须先选择目标平台，任务将其绑定到核实清单。
   旧客户端仍可显式传入单任务 `network:{hf_endpoint,index_url,torch_index,proxy}`。
   返回 202、`kind:"preparation"`；轮询任务至 ready 后，`result.plan` 包含准确模型/依赖
-  文件和去重字节总量；`locked:true` 环境表示元数据已解析、待确认下载的 wheels，
-  仅在已知时提供展开占用估计。
-- `POST /api/jobs`：`{selection:<计划输入>,prepared_id:<id>}` 使用已保存设置，
+   文件和去重字节总量；`locked:true` 环境表示元数据已解析的 wheels，
+   仅在已知时提供展开占用估计。该兼容接口不再用于单次提交的界面流程。
+- `POST /api/jobs`：`{selection:<计划输入>}` 使用已保存设置，
   也兼容旧客户端显式单任务 `network` 对象；
   返回 202 排队任务；最多八个排队/执行任务，依次执行。
-  `prepared_id` 绑定已核实的选择和来源，不一致时拒绝。旧客户端可省略该字段，在单个任务内
-  完成准备和下载。准备任务没有可下载的 ZIP。
+   工作进程在同一任务 ID 下先核实完整清单，再自动下载和打包。
+   可选 `prepared_id` 复用已核实的选择和来源，不一致时拒绝。仅核实的准备任务没有可下载的 ZIP。
 - `GET /api/jobs`：进度及保留结果，状态 `queued`、`running`、`ready`、`error`、`cancelled`，
-  已知时提供阶段、接收/总字节数。`verification` 以条目键映射到
-  group/name/version/bytes/state，传输时另含 received 字节；查询索引时版本和大小可能尚未知。
-  `components` 保留各模型传输进度，`directory` 指向此任务唯一的 `tasks/<id>/` 目录；
+   `stage` 为 `verification`、`download`、`packaging` 或 `complete`；
+   `phase` 及接收/总字节数表示当前操作，不代表整个任务的百分比。
+   `verification` 保留 group/name/version/bytes/state 核实结果；
+   `components` 独立保留模型及环境文件的传输状态和 received 字节，避免核实结果被下载覆盖。
+   查询索引时版本和大小可能尚未知。`plan.prepared` 和 `verified_at` 记录核实成功；
+   `created_at` 为提交时间（Unix 秒）。`directory` 指向此任务唯一的 `tasks/<id>/` 目录；
   导出文件与其他任务及共享缓存分开存放。
 - `POST /api/jobs/{id}/cancel`：取消自有工作进程树。
 - `GET /api/jobs/{id}/export`：鉴权下载已完成 ZIP。

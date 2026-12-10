@@ -11,8 +11,9 @@ and [API v1](API.md).
 
 Choose the matching service installer: Linux amd64/arm64 DEB or Windows amd64 MSI.
 Both include private Python; models and optional inference environments are separate.
-Check release `SHA256SUMS` before installation. Linux baseline is Debian 12/glibc 2.36; Windows requires
+Check release `SHA256SUMS` before installation. The Linux service baseline is Debian 12/glibc 2.36; Windows requires
 the matching Visual C++ runtime. NVIDIA CUDA additionally requires a compatible host driver.
+The [standalone downloader](offline-packages.md) supports Ubuntu 18.04/glibc 2.27+ independently.
 
 ### Linux
 

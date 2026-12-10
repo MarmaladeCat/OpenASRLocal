@@ -8,10 +8,27 @@ already included with private pip. HTTPS certificate verification remains enable
 
 OpenLocalASR 0.15.1 separates the private Python service runtime, model files and independently
 installed inference environments. The Linux DEB and Windows MSI include private Python.
-Use the separate downloader ZIP matching the online preparation machine.
+The service includes the complete downloader workflow. Use the standalone ZIP when preparing
+resources on another machine, matching the online preparation machine's OS/architecture.
 The installed CLI is `openlocalasr-downloader`; source users run `python scripts/downloader.py`.
 
 ## Downloader WebUI (Windows / Linux)
+
+For online preparation inside LocalASR, sign into `/admin` and open **Downloads**. Save the target
+platform and network settings, select models with complete environments, and click **Start download**.
+The task verifies its inventory and then downloads automatically. **Import into this service** imports the completed server-local ZIP without browser
+download/re-upload. Open **Offline packages** to follow import results and install environments.
+Select the compatible installed environment in Model settings before deploying.
+
+The embedded and standalone interfaces share the queue, resolver, transfer verification and assets.
+Embedded APIs use management authentication; recognition keys cannot download or import.
+Closing the page does not cancel tasks. The return button opens environment installation and never
+stops recognition. Downloads default to `<service-data>/downloads/`; saved directory changes persist.
+Packaged services supply their product wheel through `OPENLOCALASR_WHEELHOUSE`.
+
+Online downloads require outbound DNS/HTTPS. Docker `--network none` prevents them regardless of
+browser reachability. A model's offline-loading setting concerns inference weights, not explicit
+administrator downloads.
 
 Extract `OpenLocalASR-Downloader-only_0.15.1_<os>_<arch>.zip` on an online machine.
 Choose `windows_amd64`, `linux_amd64` or `linux_arm64`. Each ZIP has one runtime and one launcher:
@@ -21,29 +38,53 @@ No system Python or running LocalASR service is needed. Double-click the Windows
 run `sh downloader.sh` on Linux to open the browser. Jobs/cache default to `LocalASREnv-0.15.0/`
 beside the launchers. Download settings can save a different absolute target directory.
 `app/python/` contains only the selected platform's Python and dependencies.
+Run it in the foreground as needed, not through systemd/SCM or an automatic-restart service.
+
+The Linux downloader ZIP supports **Ubuntu 18.04 / glibc 2.27 or newer** with its own Python 3.12.
+No Python or Docker installation is required. Extract upgrades into a new directory; retain the old
+`LocalASREnv-0.15.0/` data directory and select it in download settings to reuse tasks and caches.
+This host baseline applies to downloading, not to running the exported inference environments.
+
+For an optional container-based downloader, load the control-only Docker image, copy
+`scripts/downloader-container.sh` into a writable directory, and run `sh downloader-container.sh`.
+It prints the keyed URL, publishes a loopback-only port, and removes its container on exit.
+Data stays in `LocalASREnv-0.15.0/` beside the script. `OPENLOCALASR_DOWNLOAD_PORT`,
+`OPENLOCALASR_DOWNLOAD_DIRECTORY` and `OPENLOCALASR_DOWNLOADER_IMAGE` override defaults;
+select an image matching the host architecture. In the browser, retain `/downloads` as the target:
+it is the mounted data directory that survives container removal. No service is registered.
+
 The three builds share application source and pages. Extract the whole ZIP.
+If a model source rate-limits a request (HTTP 429/503), the active task waits and retries
+automatically within a bounded budget. Its completed files remain in staging during that wait.
+If retries are exhausted, wait before resubmitting or select a different source.
 The launcher's architecture selects only its own Python. In **Connection & settings**, explicitly
 select and save the destination OpenLocalASR platform: Windows amd64, Linux amd64 or Linux arm64.
-Linux targets require glibc 2.36 or newer; all targets use CPython 3.12. Dependency tags, markers,
+Linux targets require glibc 2.36 or newer; this is the project's Debian 12 native build baseline,
+also declared by the DEB installer, not an intrinsic requirement of downloading or Python.
+All targets use CPython 3.12. Dependency tags, markers,
 native components and export manifests follow this target, even on a different downloader host.
 Source-only native dependencies still require a matching prebuilt target wheel; host binaries
 are never relabelled for another platform.
 For cross-platform WeNet preparation, copy the target downloader's
 `app/wheels/openlocalasr_wenet_native-*.whl` into the current downloader's `app/wheels/`
 before verification. Only the package's own native target is bundled by default.
-To select a different directory or port, start from a terminal:
+To select a directory, listening address or port, start from a terminal:
 
 ```bash
 # Linux
 sh downloader.sh --host 127.0.0.1 --port 10096 --work-dir ./runtime/downloader
+# All IPv4 interfaces / LAN access
+sh downloader.sh --host 0.0.0.0 --port 10096
 ```
 
 ```bat
 rem Windows
 downloader.cmd --host 127.0.0.1 --port 10096 --work-dir .\runtime\downloader
+downloader.cmd --host 0.0.0.0 --port 10096
 ```
 
-No subcommand starts the WebUI. `web --help` lists options; `--open-browser` opens the generated
+No subcommand starts the WebUI. `--help` and `web --help` list `--host`, `--port` and other options;
+both address and port are launch-time settings. `--open-browser` opens the generated
 URL. Source users run `python scripts/downloader.py` with Python 3.12 and
 `--product-wheel <matching-release-wheel>` to prepare environments.
 
@@ -66,12 +107,13 @@ Qwen 0.6B and SenseVoice adapter variants share one model card. Select the runti
 on the card; its exact model ID, measurements, inventory and dependencies remain distinct.
 Changing adapters clears that family's cart selection; add the chosen adapter explicitly.
 
-The sidebar follows four linked steps: **Connection & settings**, **Model selection**,
-**Pre-download resolution**, **Download & export**. Completed steps turn green; incomplete
-steps stay grey. A download completes the final step only when its export is ready.
+The sidebar contains **Connection & settings**, **Model selection**, and **Download tasks**.
+Each task shows its own three-stage track: **Verify inventory**, **Download resources**,
+and **Check & package**. Verification is part of the task, not a separate confirmation page.
 
-Add cards to the **Download cart**, select CPU/CUDA, and click **Verify files and environment sizes**.
-The full-width verification page resolves versions and file sizes using package-index/core metadata
+Add cards to the **Download cart**, select CPU/CUDA, and click **Start download** once.
+The task detail shows verification results and automatically continues after success, even when
+you leave the page. Failure stops that task before transfer. Verification resolves versions and file sizes using package-index/core metadata
 and bounded wheel ZIP ranges. It does not download complete large binary dependencies. Small source-only
 dependencies may need an individual online build; the row reports that stage. An index lacking metadata
 and range support is reported explicitly rather than silently downloading a large wheel.
@@ -105,17 +147,22 @@ The target contains models, shared wheels, metadata/resolution caches, frontend 
 caches, temporary files, job records and exports. The original startup directory retains only a
 locator when the target changes. Browser refresh never saves a draft.
 
-**Confirm download & export** transfers the approved wheel files, verifies hashes, checks resolution
+After verification, the same worker transfers the approved wheel files, verifies hashes, checks resolution
 without network access and exports the collection. Metadata and complete caches are reused.
-Selection or saved recipe/source changes require verification again. A changed prepared model/dependency
+Each new task verifies its saved selection and source snapshot. Editing another selection or settings
+does not cancel or change submitted tasks. A changed prepared model/dependency
 cache is rejected rather than silently exporting different content. Compatible engine/backend/recipe
 selections share one environment; CPU-only models remain CPU. Preparation progress describes real
 inventory/dependency stages; no percentage is invented during dependency resolution. Shared wheel and
 pip caches avoid repeated transfers. Metadata resolution can still contact the configured index.
 
-Submission opens the task list. Each task has a separate `<work-dir>/tasks/<task-id>/` directory
-for temporary work and its ZIP. Click its heading to see model and dependency progress, target,
-directory, errors and checksum. **Arrange another task** restarts the four-step flow while
+Submission opens that task's details. **Back to tasks** shows counts and filters for active, completed,
+failed and cancelled tasks. Cube icons identify models; server-stack icons identify environments,
+with text labels as well. Each task has a separate `<work-dir>/tasks/<task-id>/` directory
+for temporary work and its ZIP. Click its heading to see retained verification results, model and
+environment dependency progress, target, directory, errors and checksum. Verification success does
+not mark a component as downloaded. Byte progress is labelled for the current operation; unknown totals
+remain indeterminate. **Arrange another task** starts a new selection while
 existing tasks continue in the queue. Verified shared caches remain under the work root; cancelling
 one task does not cancel another or replace its export.
 

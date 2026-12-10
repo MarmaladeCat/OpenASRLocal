@@ -121,6 +121,7 @@ def document_archive(target):
             "packaging/deployment/openlocalasr.service",
             "packaging/compose.cuda.yaml",
             "scripts/install-engine.py",
+            "scripts/downloader-container.sh",
         }
     }
     names.update(

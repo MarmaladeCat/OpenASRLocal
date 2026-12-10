@@ -19,6 +19,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", default="openlocalasr:local")
     parser.add_argument("--bundle", type=Path, help="also validate an exported deployment archive")
+    parser.add_argument("--engine", choices=("funasr", "none"), default="funasr")
     args = parser.parse_args()
     full = False
     if args.bundle:
@@ -36,6 +37,7 @@ def main():
                 "OpenLocalASR/service.example.json",
                 "OpenLocalASR/service.cuda.example.json",
                 "OpenLocalASR/openlocalasr.service",
+                "OpenLocalASR/downloader-container.sh",
             }
             if record.get("engines") == ["catalog"]:
                 full = True
@@ -53,6 +55,8 @@ def main():
             assert record["platform"] == actual["Os"] + "/" + actual["Architecture"]
             assert b"@IMAGE@" not in archive.extractfile("OpenLocalASR/.env.example").read()
             assert b"build:" not in archive.extractfile("OpenLocalASR/compose.yaml").read()
+            if not record.get("engines"):
+                args.engine = "none"
         print(
             "PASS LocalASR deployment archive: matching image, standalone Compose, no model weights"
         )
@@ -103,14 +107,23 @@ def main():
         with urlopen(request) as response:
             models = json.load(response)
         assert models["status"] == "unconfigured" and models["models"]
+        with urlopen(Request(base + "/admin/downloads/api/catalog",
+                             headers={"Authorization": "Bearer " + token})) as response:
+            downloads = json.load(response)
+        assert downloads["embedded"] and downloads["product_wheel_available"]
+        for asset in ("", "app.js", "style.css"):
+            with urlopen(base + "/admin/downloads/" + asset) as response:
+                assert response.status == 200 and response.read()
         docker(
             "exec",
             name,
             "python",
             "-c",
-            "import torch,torchaudio,funasr,modelscope; "
-            + ("assert torch.version.cuda and not torch.cuda.is_available()" if full
-               else "assert torch.version.cuda is None"),
+            ("import aiohttp,websockets; from openlocalasr.api.downloader import DownloadQueue"
+             if args.engine == "none" else
+             "import torch,torchaudio,funasr,modelscope; "
+             + ("assert torch.version.cuda and not torch.cuda.is_available()" if full
+                else "assert torch.version.cuda is None")),
         )
         assert "models-dir" in docker("exec", name, "openlocalasr-download", "--help")
         for _ in range(50):
@@ -120,7 +133,8 @@ def main():
         else:
             raise RuntimeError("LocalASR container healthcheck failed")
         print(
-            "PASS LocalASR CPU container: runtime imports, authenticated model API, healthcheck; no weights downloaded"
+            "PASS LocalASR container: selected runtime imports, authenticated downloads/model API, "
+            "healthcheck; no weights downloaded"
         )
     finally:
         subprocess.run(

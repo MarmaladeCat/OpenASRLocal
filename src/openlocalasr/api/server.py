@@ -241,7 +241,8 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
     @web.middleware
     async def authentication(request, handler):
         try:
-            if request.path not in PUBLIC | {"/health", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/"}:
+            if request.path not in PUBLIC | {"/health", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/",
+                                            "/admin/downloads/", "/admin/downloads/app.js", "/admin/downloads/style.css"}:
                 authorization = request.headers.get("Authorization", "")
                 token = authorization[7:] if authorization.startswith("Bearer ") else ""
                 management = auth.authorized(token) if auth else bool(api_key and secrets.compare_digest(token.encode(), api_key.encode()))
@@ -286,6 +287,10 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
 
     app = web.Application(middlewares=[authentication], client_max_size=4 * 1024 * 1024)
     if imports:
+        from .downloader import open_queue, product_wheel, register_download_routes
+
+        queue = open_queue(environments.root.parent / "downloads", product_wheel(environments.wheelhouse))
+        register_download_routes(app, queue, prefix="/admin/downloads", imports=imports)
         async def close_imports(app):
             await imports.close()
         app.on_cleanup.append(close_imports)

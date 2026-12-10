@@ -41,6 +41,41 @@ async function main(){
     let adminToken=(await (await loginResponse).json()).token;
     await page.locator('#workspace').waitFor({state:'visible'});
     assert.equal(await page.locator('#status').textContent(),'Unconfigured');
+    await page.locator('#tab-downloads').click();
+    const downloads=page.frameLocator('#downloadFrame');
+    await downloads.locator('#targetPlatform').waitFor();
+    await downloads.locator('#locale').selectOption('en');
+    await downloads.locator('#directory').filter({hasText:'downloads'}).waitFor();
+    assert.equal(await downloads.locator('#quit').textContent(),'Return to environment installation');
+    if(child){
+      const fixture=spawnSync(process.argv[2],['-c',
+        'import sys; from pathlib import Path; from test_offline_bundles import fixture_model; fixture_model(Path(sys.argv[1]))',
+        path.join(data,'downloads/models')],{cwd:root,env:{...process.env,
+          PYTHONPATH:[path.join(root,'src'),path.join(root,'tests')].join(path.delimiter)},encoding:'utf8'});
+      assert.equal(fixture.status,0,fixture.stderr);
+      await downloads.locator('#targetPlatform').selectOption('linux-amd64');
+      await downloads.locator('#saveSettings').click();
+      await downloads.locator('#nextModels').click();
+      await downloads.locator('[data-model="whisper_small"] button').click();
+      await downloads.locator('#includeEnvironments').uncheck();
+      await downloads.locator('#review').click();
+      await downloads.locator('#jobBody .verification-panel').waitFor();
+      await page.locator('#tab-offline').click();
+      await page.locator('#tab-downloads').click();
+      await downloads.locator('[data-tab="orders"]').click();
+      await downloads.locator('.job[data-status="ready"]').waitFor({timeout:30000});
+      await downloads.locator('.job-select').click();
+      assert.match(await downloads.locator('#jobBody').textContent(),/Verification passed/);
+      assert.equal(await downloads.locator('#submit').count(),0);
+      assert.equal(await downloads.locator('#jobBody .stage-track .done').count(),3);
+    }
+    for(const width of [1280,360]){
+      await page.setViewportSize({width,height:900});
+      assert.equal(await downloads.locator('html').evaluate(el=>el.scrollWidth<=innerWidth),true);
+    }
+    await page.setViewportSize({width:1280,height:900});
+    await downloads.locator('#quit').click();
+    await page.locator('#page-offline').waitFor({state:'visible'});
     // Only the locally owned service receives fixtures; external native acceptance retains its own data.
     if(child){
       const packagePath=path.join(data,'offline-fixture.zip');
@@ -176,6 +211,9 @@ async function main(){
     const clientHeaders={Authorization:'Bearer '+clientKey};
     assert.equal((await fetch(address+'/v1/service',{headers:clientHeaders})).status,200);
     assert.equal((await fetch(address+'/v1/config',{headers:clientHeaders})).status,403);
+    assert.equal((await fetch(address+'/admin/downloads/api/catalog',{headers:clientHeaders})).status,403);
+    assert.equal((await fetch(address+'/admin/downloads/api/settings',{method:'POST',
+      headers:{Authorization:'Bearer '+adminToken,Origin:'https://foreign.example','Content-Type':'application/json'},body:'{}'})).status,403);
     await page.locator('#locale').selectOption('en');
     await page.locator('#keyList input').fill('Renamed Portal');
     await page.locator('#keyList button').filter({hasText:'Rename'}).click();

@@ -113,9 +113,9 @@ async function main(){
     for(const model of ['funasr_sensevoice_small','funasr_paraformer_zh'])
       await page.locator(`[data-model="${model}"] button`).click();
     await page.locator('#review').click();
-    await page.locator('#plan').waitFor({state:'visible'});
-    assert.match(await page.locator('#planBody').textContent(),/2 models · 1 isolated environments/);
-    assert.match(await page.locator('#planBody').textContent(),/win32 \/ x86_64/);
+    await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('product wheel'));
+    assert.equal(await page.locator('[data-tab="verification"]').count(),0);
+    assert.equal(await page.locator('#submit').count(),0);
     await page.locator('#locale').selectOption('zh');
     assert.equal(await page.locator('#cartCount').textContent(),'2');
     assert.equal(await page.locator('#cart .cart-card').count(),2);
@@ -132,11 +132,6 @@ async function main(){
     await page.locator('#includeEnvironments').uncheck();
     await page.locator('#sound').click();
     await page.waitForFunction(()=>window.beepCount===1);
-    await page.locator('#review').click();
-    await page.locator('#plan').waitFor({state:'visible'});
-    await page.waitForFunction(()=>!document.querySelector('#submit').disabled);
-    assert.match(await page.locator('#planBody').textContent(),/Inventory verified/);
-    assert.ok(await page.locator('.verification-table tr[data-state="ready"]').count()>0);
     await page.locator('[data-tab="network"]').click();
     assert.equal(await page.locator('#indexUrl').isDisabled(),true);
     assert.equal(await page.locator('#hfEndpoint').isDisabled(),true);
@@ -153,9 +148,6 @@ async function main(){
     await page.locator('#locale').selectOption('en');
     const unchanged=await page.evaluate(()=>fetch('/api/settings').then(r=>r.json()));
     assert.equal(unchanged.mirror,'official');
-    await page.locator('[data-tab="verification"]').click();
-    assert.equal(await page.locator('#submit').isDisabled(),false);
-    await page.locator('[data-tab="network"]').click();
     await page.locator('#saveSettings').click();
     assert.match(await page.locator('#notice').textContent(),/Invalid recipe/);
     await page.locator('#resetSettings').click();
@@ -165,14 +157,11 @@ async function main(){
     await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Saved and applied');
     const saved=await page.evaluate(()=>fetch('/api/settings').then(r=>r.json()));
     assert.equal(saved.network.index_url,'https://pypi.tuna.tsinghua.edu.cn/simple');
-    await page.locator('[data-tab="verification"]').click();
-    assert.equal(await page.locator('#plan').isVisible(),false);
     await page.locator('[data-tab="catalog"]').click();
     await page.locator('#backend').selectOption('cuda');
-    assert.equal(await page.locator('#plan').isVisible(),false);
     await page.locator('#review').click();
-    await page.waitForFunction(()=>!document.querySelector('#submit').disabled);
-    await page.locator('#submit').click();
+    await page.locator('#jobBody .verification-panel').waitFor();
+    await page.locator('#backJobs').click();
     await page.locator('.job[data-status="ready"]').waitFor({timeout:30000});
     await page.waitForFunction(()=>window.beepCount===2);
     const downloadEvent=page.waitForEvent('download');
@@ -185,8 +174,15 @@ async function main(){
     assert.equal(imported.status,0,imported.stderr);
     await page.locator('.job-select').click();
     await page.locator('#jobBody .component').first().waitFor();
+    assert.ok(await page.locator('#jobBody .verification-table tr[data-state="ready"]').count()>0);
+    assert.match(await page.locator('#jobBody').textContent(),/Verification passed/);
+    assert.equal(await page.locator('#jobBody .stage-track .done').count(),3);
+    assert.ok(await page.locator('#jobBody svg.model').count()>0);
+    assert.ok(await page.locator('#jobBody svg.environment').count()>0);
     assert.ok((await page.locator('#jobBody').textContent()).includes('whisper_small'));
     const firstTasks=await page.evaluate(()=>fetch('/api/jobs').then(r=>r.json()));
+    assert.equal(firstTasks.jobs.length,1,'verification and download use one task');
+    assert.equal(firstTasks.jobs[0].plan.prepared,true);
     const firstDirectory=firstTasks.jobs.find(j=>j.kind==='download').directory;
     await page.locator('#backJobs').click();
     await page.locator('#newTask').click();
@@ -194,14 +190,71 @@ async function main(){
     await page.locator('#nextModels').click();
     await page.locator('[data-model="whisper_small"] button').click();
     await page.locator('#review').click();
-    await page.waitForFunction(()=>!document.querySelector('#submit').disabled);
-    await page.locator('#submit').click();
+    await page.locator('#jobBody .verification-panel').waitFor();
+    await page.locator('#backJobs').click();
     await page.waitForFunction(()=>document.querySelectorAll('.job[data-status="ready"]').length===2);
     const nextTasks=await page.evaluate(()=>fetch('/api/jobs').then(r=>r.json()));
     const downloads=nextTasks.jobs.filter(j=>j.kind==='download');
     assert.equal(new Set(downloads.map(j=>j.directory)).size,2);
     assert.ok(downloads.every(j=>fs.existsSync(path.join(j.directory,j.id+'.zip'))));
     assert.ok(downloads.some(j=>j.directory===firstDirectory));
+    await page.locator('#jobFilter').selectOption('active');
+    assert.equal(await page.locator('.job').count(),0);
+    await page.locator('#jobFilter').selectOption('ready');
+    assert.equal(await page.locator('.job').count(),2);
+    await page.locator('.job-select').last().click();
+    assert.equal(await page.locator('#jobBody').getAttribute('data-job'),downloads[0].id);
+    for(const locale of ['zh','en']){
+      await page.locator('#locale').selectOption(locale);
+      for(const width of [1280,360]){
+        await page.setViewportSize({width,height:900});
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await page.screenshot({path:path.join(data,`task-detail-${locale}-${width}.png`),fullPage:true});
+      }
+    }
+    await page.setViewportSize({width:1280,height:900});
+    // Deterministic display-only snapshots exercise long-running states; real-worker
+    // completion/export is checked above. These fixtures are not network acceptance.
+    const base=structuredClone(downloads[0]), live=structuredClone(base);
+    live.id='display-transfer'; live.status='running'; live.stage='download'; live.phase='dependencies';
+    live.state='downloading'; live.item='fixture-runtime'; live.received=250; live.total=1000;
+    live.plan.environments=[{id:'fixture-env',title:'Fixture runtime',recipe:{engine:'fixture',device:'cpu'},
+      models:['whisper_small'],files:[{name:'fixture-runtime',path:'fixture.whl',version:'1.0',bytes:1000}]}];
+    live.verification['fixture-env:fixture-runtime']={group:'fixture-env',name:'fixture-runtime',version:'1.0',bytes:1000,state:'ready'};
+    live.components={};
+    const checking={...structuredClone(live),id:'display-verification',stage:'verification',phase:'inventory',state:'checking'};
+    checking.plan.prepared=false; checking.verification={};
+    const failed={...structuredClone(live),id:'display-error',status:'error',error:'Fixture source unavailable'};
+    const cancelled={...structuredClone(live),id:'display-cancelled',status:'cancelled'};
+    const queued={...structuredClone(checking),id:'display-queued',status:'queued',phase:'queued'};
+    await page.route('**/api/jobs',route=>route.fulfill({json:{jobs:[...downloads,live,checking,failed,cancelled,queued]}}));
+    await page.locator('[data-tab="orders"]').click();
+    await page.locator('#jobFilter').selectOption('all');
+    await page.locator('.job[data-job="display-transfer"]').waitFor();
+    for(const locale of ['zh','en']){
+      await page.locator('#locale').selectOption(locale);
+      for(const width of [1280,360]){
+        await page.setViewportSize({width,height:900});
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await page.screenshot({path:path.join(data,`task-states-fixture-${locale}-${width}.png`),fullPage:true});
+      }
+    }
+    await page.locator('.job[data-job="display-transfer"] .job-select').click();
+    const dependency=page.locator('[data-component="fixture-env:fixture-runtime"]');
+    assert.equal(await dependency.locator('progress').getAttribute('value'),'0','verified does not mean downloaded');
+    live.components['fixture-env:fixture-runtime']={group:'fixture-env',name:'fixture-runtime',bytes:1000,received:250,state:'downloading'};
+    await page.waitForFunction(()=>document.querySelector('[data-component="fixture-env:fixture-runtime"] progress')?.value===25);
+    await page.locator('details[data-detail="fixture-env"] summary').click();
+    live.components['fixture-env:fixture-runtime'].received=500;
+    await page.waitForFunction(()=>document.querySelector('[data-component="fixture-env:fixture-runtime"] progress')?.value===50);
+    assert.equal(await page.locator('details[data-detail="fixture-env"]').getAttribute('open'),null,'polling preserves collapse state');
+    live.components['fixture-env:fixture-runtime'].state='retrying';
+    await page.waitForFunction(()=>document.querySelector('[data-component="fixture-env:fixture-runtime"]')?.textContent.includes('waiting to retry'));
+    assert.equal(await dependency.locator('progress').getAttribute('value'),'50','rate limiting keeps received progress');
+    await page.locator('#locale').selectOption('zh');
+    assert.ok((await dependency.textContent()).includes('等待重试'));
+    await page.unroute('**/api/jobs');
+    await page.setViewportSize({width:1280,height:900});
     await page.reload();
     await page.locator('[data-tab="orders"]').click();
     await page.locator('.job[data-status="ready"]').first().waitFor();
@@ -214,7 +267,7 @@ async function main(){
     assert.equal(code,0,errorsText);
     await assert.rejects(fetch(address+'/api/jobs'));
     assert.deepEqual(errors,[]);
-    fs.writeFileSync(path.join(data,'report.json'),JSON.stringify({passed:true,checks:['key redirect','realtime filter and badge','language filter','model totals in GB without weights or dependencies','shared benchmark date','cart cards and grouping','bilingual selection and settings draft','mobile layout','per-item verified inventory','unsaved settings isolation','save validation and restore','mirror and HF custom-only URL editing','Torch source options','saved settings invalidation','selection invalidation','audio oscillator on completion','real worker export','LocalASR import','reload','explicit shutdown']},null,2));
+    fs.writeFileSync(path.join(data,'report.json'),JSON.stringify({passed:true,checks:['key redirect','realtime filter and badge','language filter','model totals in GB without weights or dependencies','shared benchmark date','cart cards','bilingual selection and settings draft','mobile layout','single-task automatic verification and download','retained verification results','model/environment SVG icons','task filtering and independent details','unsaved settings isolation','save validation and restore','mirror and HF custom-only URL editing','Torch source options','audio oscillator on completion','real worker fixture export','LocalASR import','reload','explicit shutdown']},null,2));
     console.log('Downloader browser acceptance passed: '+data);
   }finally{
     if(browser)await browser.close();

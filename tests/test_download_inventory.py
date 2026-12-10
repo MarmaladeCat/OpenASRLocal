@@ -92,7 +92,7 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(len(make_plan({"models": ["wenetspeech_u2pp_conformer_libtorch"]},
                                            self.root)["environments"]), 1)
         for engine in ("firered", "wenet-python"):
-            with self.assertRaisesRegex(ValueError, "downloader"):
+            with self.assertRaisesRegex(ValueError, "Downloads"):
                 install_commands("python", self.root / "env", engine, "cpu", offline=False)
 
     def test_transfer_uses_approved_size_hash_and_git_blob_hash(self):

@@ -46,7 +46,7 @@ def install_commands(python, directory, engine, device, wheelhouse=None, offline
     if not supported(engine, target_platform()):
         raise ValueError("runtime is unavailable on this OS/architecture")
     if PROFILES[engine].get("supplement"):
-        raise ValueError("prepare this complete environment with the downloader, then import and install it in Settings")
+        raise ValueError("prepare this complete environment in Downloads, then import and install it in Offline packages")
     requirement = product_requirement(wheelhouse)
     local = wheelhouse if offline else None
     pip = [str(interpreter(directory)), "-m", "pip"]

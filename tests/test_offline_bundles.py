@@ -204,6 +204,7 @@ class BundleTests(unittest.TestCase):
         calls = []
 
         def opener(url, **kwargs):
+            url = url.full_url
             calls.append(url)
             return io.BytesIO(content[url.rsplit("/", 1)[1]])
 
@@ -303,3 +304,50 @@ class OfflineHttpTests(unittest.IsolatedAsyncioTestCase):
         job = await self.upload(path)
         self.assertEqual(job["status"], "error")
         self.assertEqual(self.envs.describe()["runtimes"], [])
+
+    async def test_builtin_download_export_and_server_local_import(self):
+        fixture_model(self.root / "downloads" / "models")
+        prefix = "/admin/downloads/api"
+        async with ClientSession() as anonymous:
+            for path in ("/catalog", "/settings", "/jobs", "/jobs/missing/export"):
+                async with anonymous.get(self.server.make_url(prefix + path)) as response:
+                    self.assertEqual(response.status, 401)
+        async with self.client.get(self.server.make_url(prefix + "/catalog")) as response:
+            self.assertTrue((await response.json())["embedded"])
+        async with self.client.post(self.server.make_url(prefix + "/quit"), json={}) as response:
+            self.assertEqual(response.status, 404)  # Embedded UI cannot stop recognition.
+        async with self.client.get(self.server.make_url(prefix + "/settings")) as response:
+            settings = await response.json()
+        settings["target"] = "linux-amd64" if sys.platform != "win32" else "windows-amd64"
+        async with self.client.post(self.server.make_url(prefix + "/settings"), json=settings) as response:
+            self.assertEqual(response.status, 200)
+
+        async def wait_job(path, identifier):
+            for _ in range(1000):
+                async with self.client.get(self.server.make_url(path)) as response:
+                    current = next(j for j in (await response.json())["jobs"] if j["id"] == identifier)
+                if current["status"] in {"ready", "error", "cancelled"}:
+                    self.assertEqual(current["status"], "ready", current)
+                    return current
+                await asyncio.sleep(.02)
+            self.fail("background work did not complete")
+
+        selection = {"models": ["whisper_small"], "include_environments": False}
+        async with self.client.post(self.server.make_url(prefix + "/jobs"), json={
+            "selection": selection
+        }) as response:
+            self.assertEqual(response.status, 202, await response.text())
+            download = await response.json()
+        completed = await wait_job(prefix + "/jobs", download["id"])
+        self.assertTrue(completed["plan"]["prepared"])
+        self.assertEqual(completed["verification"]["models:whisper_small"]["state"], "ready")
+        path = prefix + "/jobs/" + download["id"]
+        for expected in ("imported", "reused"):
+            async with self.client.post(self.server.make_url(path + "/import"), json={}) as response:
+                self.assertEqual(response.status, 202, await response.text())
+                imported = await response.json()
+            result = await wait_job("/v1/offline/packages", imported["id"])
+            self.assertEqual(result["result"]["models"][0]["status"], expected)
+            self.assertTrue((Path(completed["directory"]) / (download["id"] + ".zip")).is_file())
+        async with self.client.get(self.server.make_url(path + "/export")) as response:
+            self.assertEqual(response.status, 200)

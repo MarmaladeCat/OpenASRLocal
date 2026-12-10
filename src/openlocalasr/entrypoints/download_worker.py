@@ -82,7 +82,7 @@ def supplemental_file(root, engine, product_wheel, proxy, target=None):
             "bytes": path.stat().st_size, "sha256": digest_file(path), "url": path.as_uri()}
 
 
-def prepare(job, settings, root, product_wheel):
+def prepare(job, settings, root, product_wheel, *, auto_continue=False):
     from ..application.download_target import network_environment
     root = Path(root)
     task_root = root / "tasks" / job["id"]
@@ -110,7 +110,13 @@ def prepare(job, settings, root, product_wheel):
     group_total = len(plan["models"]) + len(plan["environments"]) + 1
     finished = 0
     def verification(group, **item):
-        event(verification_item={"key": group + ":" + item["name"], "group": group, **item})
+        field = "verification_item" if preparing else "component_item"
+        progress = {} if preparing else {
+            "phase": "dependencies", "item": item["name"], "state": item["state"],
+            "received": item.get("received", item.get("bytes", 0) if item["state"] == "ready" else 0),
+            "total": item.get("bytes") or 0,
+        }
+        event(**{field: {"key": group + ":" + item["name"], "group": group, **item}}, **progress)
 
     for model in plan["models"]:
         name = model["id"]
@@ -301,11 +307,15 @@ def prepare(job, settings, root, product_wheel):
         plan["environment_download_bytes"] = sum(file["bytes"] for file in shared_files.values())
         plan["download_bytes"] = plan["model_download_bytes"] + plan["environment_download_bytes"]
         plan["prepared"] = True
-        event(status="ready", state="ready", phase="prepared", completed=group_total, steps=group_total,
-              received=0, total=0, result={"plan": plan})
-        return
+        if auto_continue:
+            event(verified_plan=plan, stage="download", phase="prepared", state="starting",
+                  completed=0, received=0, total=0, item="")
+        else:
+            event(status="ready", state="ready", phase="prepared", completed=group_total, steps=group_total,
+                  received=0, total=0, result={"plan": plan})
+        return plan
 
-    event(phase="packaging", item="", completed=finished, steps=group_total,
+    event(stage="packaging", phase="packaging", item="", completed=finished, steps=group_total,
           received=0, total=0, files=0, state="verifying")
     with tempfile.TemporaryDirectory(prefix=".package-", dir=task_root) as temporary:
         payload = Path(temporary)
@@ -331,7 +341,7 @@ def prepare(job, settings, root, product_wheel):
 
         output = task_root / (job["id"] + ".zip")
         manifest = create_collection(payload, output, models, downloads.catalog, environment_sets, progress)
-    event(status="ready", state="ready", phase="complete", completed=group_total, steps=group_total,
+    event(status="ready", state="ready", stage="complete", phase="complete", completed=group_total, steps=group_total,
           received=output.stat().st_size, total=output.stat().st_size,
           result={"filename": output.name, "bytes": output.stat().st_size,
                   "models": len(models), "environments": len(environment_sets),
@@ -340,15 +350,19 @@ def prepare(job, settings, root, product_wheel):
 
 
 def failure_message(error):
-    from ssl import SSLCertVerificationError
-    from urllib.error import URLError
+    from ..foundation.download_errors import download_error_message
 
-    reason = error.reason if isinstance(error, URLError) else error
-    if isinstance(reason, SSLCertVerificationError):
-        return "HTTPS certificate verification failed; check trusted CA certificates and SSL_CERT_FILE / SSL_CERT_DIR."
-    if isinstance(reason, TimeoutError):
-        return "Network request timed out; check the selected download source and connection, then retry."
-    return str(error) if isinstance(error, ValueError) else "Preparation failed; check available space, network and permissions."
+    return download_error_message(error)
+
+
+def run_job(job, settings, root, product_wheel):
+    if job.get("kind") != "preparation" and not job["plan"].get("prepared"):
+        event(stage="verification", phase="inventory", state="checking")
+        job["plan"] = prepare({**job, "kind": "preparation"}, settings, root,
+                              product_wheel, auto_continue=True)
+    elif job.get("kind") != "preparation":
+        event(stage="download", verified_plan=job["plan"])
+    prepare(job, settings, root, product_wheel)
 
 
 def main():
@@ -360,7 +374,7 @@ def main():
         with work_lock(task_root, ".worker.lock"):
             os.environ.update(cache_environment(task_root))
             tempfile.tempdir = os.environ["TMPDIR"]
-            prepare(data["job"], data["settings"], data["root"], data["product_wheel"])
+            run_job(data["job"], data["settings"], data["root"], data["product_wheel"])
     except Exception as error:
         event(status="error", error=failure_message(error))
         raise SystemExit(1) from None

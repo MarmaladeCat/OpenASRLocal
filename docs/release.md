@@ -6,14 +6,30 @@ Independent shared ASR service **0.15.1**, public protocol v1. Product versions 
 
 ## Downloader fixes
 
-Model downloads retain the product User-Agent across redirects and report sanitized transfer errors.
+Launcher `--help` exposes `--host` beside `--port`, including `--host 0.0.0.0` for all IPv4
+interfaces. Wildcard listeners print a usable local keyed URL and explain how to access it over LAN.
+
+Model downloads retain the product User-Agent across redirects in both direct model management
+and the shared downloader, including locked/checkpoint, Hugging Face, ModelScope and archive paths.
+HTTP status, DNS, TLS, timeout, disk-full and permission failures produce sanitized actionable errors.
+Model HTTP 429/503 responses retry up to five times, honoring `Retry-After` within a five-minute
+total wait budget (otherwise exponential backoff). Verified preceding files and progress stay
+in the active task during retries; both interfaces show a waiting-to-retry state.
 Progress is persisted before completion; interrupted tasks recover their state after restart.
 Cancellation waits for the worker to exit before removing incomplete task staging, retaining completed
 exports and shared caches. The default `LocalASREnv-0.15.0/` directory is retained for upgrade continuity.
 
 ## Capabilities
 
-- Downloader four-step navigation selects the destination OS/architecture explicitly, offers direct,
+- LocalASR includes the full model/environment downloader in its console, sharing the standalone
+  queue and resolver. Completed downloads import directly into the service; offline ZIP upload and
+  isolated environment installation remain available. Standalone downloading runs on demand with
+  a keyed URL, without service registration; its Linux ZIP supports Ubuntu 18.04 / glibc 2.27+
+  using private Python 3.12.10. Download targets retain their separate inference requirements.
+
+- Administration navigation uses font-independent vector icons, including on minimal Linux hosts.
+
+- Downloader navigation selects the destination OS/architecture explicitly, offers direct,
   explicit-proxy and process-proxy modes, and groups model adapter variants on one card.
   Independent task directories and component detail pages support repeated download workflows.
   Wheel metadata parsing accepts vendored nested metadata while validating the top-level distribution.
@@ -21,8 +37,9 @@ exports and shared caches. The default `LocalASREnv-0.15.0/` directory is retain
 - Downloader cards distinguish native realtime, segmented inference and punctuation, with language
   filters, named runtimes, Settings-identical FLEURS results and exact model file inventories.
   Model/cart cards show total model size in decimal GB and dedicated realtime badges.
-  The full-width verification page resolves metadata and reports each model/dependency version,
-  size and state before confirmed transfer. Export is bound to that locked inventory.
+  A single submitted task verifies metadata, retains results and automatically downloads the locked
+  inventory. Task filters, stage tracks and separate component progress distinguish verification
+  from completed transfers; model and environment SVG icons identify resource types in both hosts.
   FireRed/WeNet frontends and platform-specific WeNet data wheels support managed offline installation.
   Saved download settings select mirrors, HF/PyTorch sources and one target directory for all caches;
   unsaved drafts never change tasks. Non-sensitive preferences persist; proxies are session-only.
@@ -87,7 +104,9 @@ The lightweight service has no inference engine or weights. CPU/CUDA is selected
 model environments. Linux also offers FunASR CPU Docker deployment archives.
 
 Native installer flavors can select engines and CPU/cu128; Python is always bundled.
-Linux builds use Python 3.12.10 / Debian 12; glibc 2.36 is the baseline. Windows needs the matching
+Linux service builds use Python 3.12.10 / Debian 12; glibc 2.36 is the inference baseline.
+The standalone downloader builds Python 3.12.10 on Ubuntu 18.04 for glibc 2.27+ hosts.
+Windows needs the matching
 VC++ runtime. CUDA requires a compatible host driver; container GPU deployments additionally need
 device integration. Weights remain separate. See [administration](administration.md).
 

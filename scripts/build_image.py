@@ -97,11 +97,12 @@ def build(arch, network=None, engine="funasr", torch_index="cpu", full=False):
         command += ["--network", network]
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"):
         command += ["--build-arg", key]
+    for key in ("PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_TRUSTED_HOST", "DEBIAN_MIRROR"):
+        if key in os.environ:
+            command += ["--build-arg", key]
     if full:
         if "OPENLOCALASR_TORCH_INDEX" in os.environ:
             command += ["--build-arg", "OPENLOCALASR_TORCH_INDEX"]
-        if "PIP_INDEX_URL" in os.environ:
-            command += ["--build-arg", "PIP_INDEX_URL"]
     if full:
         with tempfile.TemporaryDirectory(dir=ROOT / ".cache/build") as tmp:
             full_context(Path(tmp))
@@ -121,6 +122,7 @@ def build(arch, network=None, engine="funasr", torch_index="cpu", full=False):
             shutil.copy2(ROOT / "packaging/deployment" / filename, payload)
         for filename in ("service.example.json", "service.cuda.example.json", "openlocalasr.service"):
             shutil.copy2(ROOT / "packaging/deployment" / filename, payload)
+        shutil.copy2(ROOT / "scripts/downloader-container.sh", payload)
         if not full and torch_index != "cpu":
             compose = (ROOT / "packaging/compose.cuda.yaml").read_text()
             start, end = compose.index("    build:"), compose.index("    image:")

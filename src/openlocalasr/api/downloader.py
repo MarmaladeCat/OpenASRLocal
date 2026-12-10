@@ -185,6 +185,7 @@ class DownloadQueue:
         directory = self.root / "tasks" / identifier
         directory.mkdir(parents=True)
         job = {"id": identifier, "status": "queued", "phase": "queued", "plan": plan,
+               "stage": "verification", "created_at": time.time(),
                "directory": str(directory),
                "kind": "preparation" if preparation else "download",
                "selection_id": selection_id, "settings_id": settings_id,
@@ -232,18 +233,25 @@ class DownloadQueue:
                             if verified[name]["group"] == group["group"]:
                                 del verified[name]
                         verified.update({item["key"]: item for item in group["items"]})
+                    if "verified_plan" in update:
+                        job["plan"] = update["verified_plan"]
+                        job["verified_at"] = time.time()
+                    if "component_item" in update:
+                        item = update["component_item"]
+                        job.setdefault("components", {})[item["key"]] = item
                     if update.get("phase") == "models" and update.get("item"):
                         name = update["item"]
                         component = job.setdefault("components", {}).setdefault(
                             "models:" + name, {"name": name, "group": "models"})
                         component.update({k: v for k, v in update.items()
                                           if k in {"state", "received", "total", "error"}})
-                    previous = (job["status"], job["phase"], job["item"])
+                    previous = (job["status"], job["phase"], job["item"], job.get("stage"))
                     job.update({k: v for k, v in update.items() if k in {
                         "status", "phase", "item", "completed", "steps", "received", "total",
-                        "state", "files", "error", "result"}})
+                        "state", "files", "error", "result", "stage"}})
                     now = time.monotonic()
-                    if previous != (job["status"], job["phase"], job["item"]) or now - saved_at >= 2:
+                    if (previous != (job["status"], job["phase"], job["item"], job.get("stage"))
+                            or "verified_plan" in update or now - saved_at >= 2):
                         self.save(job)
                         saved_at = now
                 code = await child.wait()
@@ -306,8 +314,6 @@ class DownloadQueue:
 def create_downloader_app(queue, key, shutdown):
     session = secrets.token_urlsafe(32)
     cookie = "olad_" + secrets.token_hex(6)
-    assets = Path(__file__).with_name("downloader_web")
-
     @web.middleware
     async def authentication(request, handler):
         try:
@@ -344,10 +350,23 @@ def create_downloader_app(queue, key, shutdown):
         return response
 
     app = web.Application(middlewares=[authentication], client_max_size=128 * 1024)
+    register_download_routes(app, queue, shutdown=shutdown)
+    return app
+
+
+def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=None):
+    """Share the download workflow; the hosting application owns authentication."""
+    assets = Path(__file__).with_name("downloader_web")
+    embedded = imports is not None
 
     async def page(request):
-        filename = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}[request.path]
-        return web.FileResponse(assets / filename)
+        filename = {prefix + "/": "index.html", prefix + "/app.js": "app.js",
+                    prefix + "/style.css": "style.css"}[request.path]
+        return web.FileResponse(assets / filename, headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
+            "connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
+        })
 
     async def catalog(request):
         return web.json_response({"version": __version__,
@@ -355,7 +374,7 @@ def create_downloader_app(queue, key, shutdown):
                                                          queue.settings["target"]),
                                   "benchmark_reference": reference_results(),
                                   "product_wheel_available": bool(queue.product_wheel),
-                                  "work_directory": str(queue.root)})
+                                  "work_directory": str(queue.root), "embedded": embedded})
 
     async def plan(request):
         selection = await request.json()
@@ -402,8 +421,7 @@ def create_downloader_app(queue, key, shutdown):
     async def cancel(request):
         return web.json_response(await queue.cancel(request.match_info["id"]))
 
-    async def export(request):
-        identifier = request.match_info["id"]
+    def export_path(identifier):
         job = queue.jobs.get(identifier)
         if not job or job["status"] != "ready" or job.get("kind") == "preparation":
             raise ValueError("package is not ready")
@@ -411,8 +429,18 @@ def create_downloader_app(queue, key, shutdown):
                 else queue.root / "exports" / (identifier + ".zip"))
         if not path.is_file():
             raise ValueError("export was removed locally")
+        return path
+
+    async def export(request):
+        identifier = request.match_info["id"]
+        path = export_path(identifier)
         return web.FileResponse(path, headers={"Content-Disposition":
             f'attachment; filename="OpenLocalASR-offline-{identifier}.zip"'})
+
+    async def import_local(request):
+        # Only completed, queue-owned exports can be imported; never accept a browser path.
+        return web.json_response(imports.start_local(export_path(request.match_info["id"])),
+                                 status=202)
 
     async def quit_downloader(request):
         queue.closed = True
@@ -424,24 +452,46 @@ def create_downloader_app(queue, key, shutdown):
         await queue.close()
 
     for path in ("/", "/app.js", "/style.css"):
-        app.router.add_get(path, page)
-    app.router.add_get("/api/catalog", catalog)
-    app.router.add_get("/api/settings", settings)
-    app.router.add_post("/api/settings", settings)
-    app.router.add_post("/api/plan", plan)
-    app.router.add_post("/api/preparations", preparation)
-    app.router.add_get("/api/jobs", jobs)
-    app.router.add_post("/api/jobs", jobs)
-    app.router.add_post("/api/jobs/{id}/cancel", cancel)
-    app.router.add_get("/api/jobs/{id}/export", export)
-    app.router.add_post("/api/quit", quit_downloader)
+        app.router.add_get(prefix + path, page)
+    app.router.add_get(prefix + "/api/catalog", catalog)
+    app.router.add_get(prefix + "/api/settings", settings)
+    app.router.add_post(prefix + "/api/settings", settings)
+    app.router.add_post(prefix + "/api/plan", plan)
+    app.router.add_post(prefix + "/api/preparations", preparation)
+    app.router.add_get(prefix + "/api/jobs", jobs)
+    app.router.add_post(prefix + "/api/jobs", jobs)
+    app.router.add_post(prefix + "/api/jobs/{id}/cancel", cancel)
+    app.router.add_get(prefix + "/api/jobs/{id}/export", export)
+    if embedded:
+        app.router.add_post(prefix + "/api/jobs/{id}/import", import_local)
+    elif shutdown is not None:
+        app.router.add_post(prefix + "/api/quit", quit_downloader)
     app.on_cleanup.append(cleanup)
-    return app
+
+
+def product_wheel(wheelhouse=None):
+    root = Path(wheelhouse or os.getenv(
+        "OPENLOCALASR_WHEELHOUSE", Path(sys.base_prefix).parent / "wheels"))
+    candidates = list(root.glob(f"openlocalasr-{__version__}-*.whl"))
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def open_queue(directory, wheel=None):
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    locator = directory / "location.json"
+    if locator.is_file():
+        directory = Path(json.loads(locator.read_text(encoding="utf-8"))["work_directory"])
+        if not directory.is_absolute():
+            raise ValueError("saved download target must be absolute")
+    return DownloadQueue(directory, wheel, locator=locator, own_lock=True)
 
 
 def add_arguments(parser):
-    parser.add_argument("--host", default="127.0.0.1", help="interface IP/hostname to bind")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="interface IP/hostname to bind (default: 127.0.0.1; all IPv4 interfaces: 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT,
+                        help=f"listening port (default: {DEFAULT_PORT}; 0 selects a free port)")
     parser.add_argument("--work-dir", type=Path, default=Path.cwd() / ("LocalASREnv-" + __version__))
     parser.add_argument("--product-wheel", type=Path, help="matching release product wheel")
     parser.add_argument("--open-browser", action="store_true")
@@ -450,22 +500,11 @@ def add_arguments(parser):
 async def serve(args):
     if not 0 <= args.port <= 65535:
         raise ValueError("port must be in 0..65535")
-    wheel = args.product_wheel
-    if not wheel:
-        root = Path(os.getenv("OPENLOCALASR_WHEELHOUSE", Path(sys.base_prefix).parent / "wheels"))
-        candidates = list(root.glob(f"openlocalasr-{__version__}-*.whl"))
-        wheel = candidates[0] if len(candidates) == 1 else None
+    wheel = args.product_wheel or product_wheel()
     if wheel and not wheel.is_file():
         raise ValueError("product wheel does not exist")
     key, shutdown = secrets.token_urlsafe(32), asyncio.Event()
-    args.work_dir.mkdir(parents=True, exist_ok=True)
-    locator = args.work_dir / "location.json"
-    directory = args.work_dir
-    if locator.is_file():
-        directory = Path(json.loads(locator.read_text(encoding="utf-8"))["work_directory"])
-        if not directory.is_absolute():
-            raise ValueError("saved download target must be absolute")
-    queue = DownloadQueue(directory, wheel, locator=locator, own_lock=True)
+    queue = open_queue(args.work_dir, wheel)
     runner = web.AppRunner(create_downloader_app(queue, key, shutdown), access_log=None)
     await runner.setup()
     try:
@@ -483,6 +522,9 @@ async def serve(args):
         url = f"http://{host}:{port}/?key={key}"
         print(f"OpenLocalASR downloader · {args.host}:{port}\n{url}\n"
               "Use Quit downloader in the page or Ctrl+C to stop.", flush=True)
+        if args.host in {"0.0.0.0", "::"}:
+            print("LAN access: replace the loopback address in the URL with this machine's LAN IP; "
+                  "keep the port and key.", flush=True)
         if args.open_browser:
             webbrowser.open(url)
         if os.name != "nt":
@@ -495,7 +537,10 @@ async def serve(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="OpenLocalASR downloader WebUI")
+    parser = argparse.ArgumentParser(
+        description="OpenLocalASR downloader WebUI",
+        epilog="Example: --host 0.0.0.0 --port 10096. "
+               "CLI subcommands: model --help or bundle --help.")
     add_arguments(parser)
     args = parser.parse_args(argv)
     try:

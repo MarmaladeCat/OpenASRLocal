@@ -119,7 +119,7 @@ def prepare_wheels(destination, recipe, product_wheel, index_url, torch_index, p
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in {"model", "bundle", "-h", "--help"}:
+    if not argv or argv[0] not in {"model", "bundle"}:
         from ..api.downloader import main as web_main
         return web_main(argv[1:] if argv and argv[0] == "web" else argv)
     parser = argparse.ArgumentParser(description="OpenLocalASR model/dependency downloader and offline packager",

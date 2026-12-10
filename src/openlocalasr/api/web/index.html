@@ -27,13 +27,14 @@
   </section>
   <div id="workspace" class="layout" hidden>
     <nav id="admin-nav" role="tablist" aria-label="Settings / 设置" aria-orientation="vertical">
-      <button id="tab-overview" role="tab" data-page="overview" aria-controls="page-overview" aria-selected="true"><span aria-hidden="true">◇</span><span data-i="overview">Service status</span></button>
-      <button id="tab-models" role="tab" data-page="models" aria-controls="page-models" aria-selected="false" tabindex="-1"><span aria-hidden="true">▦</span><span data-i="models">Model selection</span></button>
-      <button id="tab-offline" role="tab" data-page="offline" aria-controls="page-offline" aria-selected="false" tabindex="-1"><span aria-hidden="true">⇩</span><span data-i="offlinePackages">Offline packages</span></button>
-      <button id="tab-deployments" role="tab" data-page="deployments" aria-controls="page-deployments" aria-selected="false" tabindex="-1"><span aria-hidden="true">⚙</span><span data-i="deployments">Model settings</span></button>
-      <button id="tab-access" role="tab" data-page="access" aria-controls="page-access" aria-selected="false" tabindex="-1"><span aria-hidden="true">⌁</span><span data-i="access">Access & keys</span></button>
-      <button id="tab-benchmarks" role="tab" data-page="benchmarks" aria-controls="page-benchmarks" aria-selected="false" tabindex="-1"><span aria-hidden="true">▥</span><span data-i="benchmarks">Evaluation results</span></button>
-      <button id="tab-appearance" role="tab" data-page="appearance" aria-controls="page-appearance" aria-selected="false" tabindex="-1"><span aria-hidden="true">◐</span><span data-i="appearance">Appearance</span></button>
+      <button id="tab-overview" role="tab" data-page="overview" aria-controls="page-overview" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span data-i="overview">Service status</span></button>
+      <button id="tab-models" role="tab" data-page="models" aria-controls="page-models" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span data-i="models">Model selection</span></button>
+      <button id="tab-downloads" role="tab" data-page="downloads" aria-controls="page-downloads" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span data-i="onlineDownloads">Downloads</span></button>
+      <button id="tab-offline" role="tab" data-page="offline" aria-controls="page-offline" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span data-i="offlinePackages">Offline packages</span></button>
+      <button id="tab-deployments" role="tab" data-page="deployments" aria-controls="page-deployments" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3v6m0 4v8M12 3v10m0 4v4M20 3v2m0 4v12M1 9h6m2 8h6m2-12h6"/></svg><span data-i="deployments">Model settings</span></button>
+      <button id="tab-access" role="tab" data-page="access" aria-controls="page-access" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="9" r="5"/><path d="m12 13 8 8m-3-3 3-3m-6 0 3-3"/></svg><span data-i="access">Access & keys</span></button>
+      <button id="tab-benchmarks" role="tab" data-page="benchmarks" aria-controls="page-benchmarks" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18M7 17v-5m5 5V7m5 10V4"/></svg><span data-i="benchmarks">Evaluation results</span></button>
+      <button id="tab-appearance" role="tab" data-page="appearance" aria-controls="page-appearance" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor"/></svg><span data-i="appearance">Appearance</span></button>
       <div class="nav-note">OpenLocalASR · 0.15.1<br>HTTP / WebSocket v1</div>
     </nav>
     <main>
@@ -53,6 +54,11 @@
         <div class="info-card"><p data-i="modelDirectoryHelp">Place complete model files under this server directory / model ID, then refresh. Directory discovery does not verify recognition quality.</p><code id="modelsDirectory"></code><div class="actions"><button id="refreshModels" data-i="refreshModels">Refresh local models</button></div></div>
         <details id="downloadInstructions" class="info-card" hidden><summary data-i="downloadCommands">Download commands</summary><p id="commandModel"></p><p data-i="commandsHelp">Run all commands for one tool on the machine holding the model directory. The product downloader verifies upstream hashes. Git clone alone may leave LFS pointers. Review the destination when downloading on another machine.</p><label><span data-i="commandShell">Command shell</span><select id="commandShell"><option value="posix">POSIX sh</option><option value="powershell">PowerShell</option><option value="cmd">Windows cmd</option></select></label><div id="commandList"></div></details>
         <div id="modelList" class="grid"></div>
+      </section>
+      <section id="page-downloads" role="tabpanel" aria-labelledby="tab-downloads" hidden>
+        <h2 data-i="onlineDownloads">Downloads</h2>
+        <p data-i="onlineHelp">Download models and complete environments here, then import directly into this service. Install imported environments in Offline packages and select one before deployment.</p>
+        <iframe id="downloadFrame" title="Models and environments / 模型与环境下载"></iframe>
       </section>
       <section id="page-offline" role="tabpanel" aria-labelledby="tab-offline" hidden>
         <div class="page-heading"><h2 data-i="offlinePackages">Offline packages</h2><p data-i="offlineHelp">Prepare models and dependencies with openlocalasr-downloader on an online machine. Import its ZIP here. Identical content is reused; conflicting models are rejected and custom environments remain isolated. Import only packages from trusted sources: dependency wheels contain executable code.</p></div>

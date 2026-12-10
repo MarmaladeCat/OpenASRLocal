@@ -29,6 +29,7 @@ class SnapshotTests(unittest.TestCase):
             calls = []
 
             def opener(url, **kwargs):
+                url = url.full_url
                 calls.append(url)
                 return io.BytesIO(json.dumps(manifest).encode() if "/api/" in url else
                                   content[url.rsplit("/", 1)[1]])
@@ -57,7 +58,7 @@ class SnapshotTests(unittest.TestCase):
                 if failure == "revision":
                     manifest["sha"] = "wrong"
                 manager.opener = lambda url, **kw: io.BytesIO(
-                    json.dumps(manifest).encode() if "/api/" in url else b"data")
+                    json.dumps(manifest).encode() if "/api/" in url.full_url else b"data")
                 manager.jobs[spec.name] = {}
                 stage = root / "stage"
                 stage.mkdir()

@@ -16,6 +16,16 @@ Set a product-owned OPENLOCALASR_MODELS_DIR and initialize the management passwo
 
 ## Implementation and checks
 
+`api/downloader.py:register_download_routes` mounts the shared workflow into both hosts.
+The UI submits one download job. `download_worker.run_job` verifies the complete inventory,
+publishes `verified_plan`, then transfers and packages without a browser callback. Keep verification
+records separate from transfer components: metadata readiness is not downloaded-byte progress.
+The shared dashboard renders per-job stages, resource-type SVG icons and filterable task states.
+The service uses management Bearer authentication at `/admin/downloads/api`; the embedded page
+delegates requests to its same-origin parent without storing credentials. Standalone hosting retains
+its ephemeral keyed session and quit action. Service-local import admits only completed queue exports
+and uses `OfflineImports.start_local`, retaining the original ZIP. Both hosts close their owned queue.
+
 Standalone downloader builds use `python scripts/build.py --deployment downloader-linux --arch amd64`
 in the pinned Linux container, or `--deployment downloader-windows --arch amd64` in the isolated
 Windows Python 3.12.10 environment. Both force private Python and the control-only wheel set;
@@ -47,6 +57,16 @@ and transfers those exact wheels before a no-index completeness check.
 Source/selection fingerprints and cache hashes guard reuse. Dedicated frontends/native assets are
 data wheels built by `entrypoints/environment_wheels.py`, with no archive installation scripts.
 Keep the three pinned native shell scripts in minimal build contexts and product wheel data.
+
+`ModelDownloads._open` supplies the product User-Agent for every model catalog/file request,
+including injected proxy openers, and keeps it on redirects. Direct model management and
+downloader workers share `foundation/download_errors.py`; never expose signed URLs or proxy
+credentials in transport errors. Testing a mirror homepage alone does not verify file downloads.
+`foundation/model_http.py` also handles metadata and file HTTP 429/503 at the request-open
+boundary: five retries, `Retry-After` seconds/date support, five-minute aggregate wait ceiling,
+and 5/10/20/40/60-second fallback. Never shorten a valid server delay to fit the budget.
+Other HTTP failures and content/checksum failures are not retried. Worker termination interrupts
+the wait; a recovered request resumes its preceding state without restarting the model transfer.
 
 `application/downloader_settings.py` normalizes saved settings and target-local caches.
 `entrypoints/dependency_inventory.py` uses the bundled pip packaging/resolvelib pair, PEP 658
@@ -105,8 +125,11 @@ For real-model/performance comparisons follow [testing](testing.md), fixing audi
 
 ## Builds and releases
 
-Linux native builds forward `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL` and `PIP_TRUSTED_HOST`
-into their isolated build container, so a selected PyPI mirror also applies to private-runtime packaging.
+Linux native and Docker builds forward `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL` and `PIP_TRUSTED_HOST`
+into their isolated build container, so a selected PyPI mirror also applies to private-runtime packaging
+and control-only images (`--deployment docker --engine none`).
+Docker builds also accept `DEBIAN_MIRROR` (base URL containing `debian/` and `debian-security/`)
+for system packages; repository signatures and TLS verification remain enabled.
 WeNet's pinned PyTorch license files use the official GitHub contents endpoint if the raw-file
 endpoint fails. Both paths require the same SHA-256; changed or corrupted content is rejected.
 
@@ -117,7 +140,16 @@ python scripts/build.py --deployment docker --arch amd64
 python scripts/build.py --deployment windows --arch amd64
 ```
 
-Linux uses Python 3.12.10 / Debian 12 containers; Windows isolated native Python 3.12.10. Native `--engine` and `--torch-index` select runtime dependencies. Private Python is mandatory; `--bundle-python` remains a compatibility flag. Native defaults to control-only; Docker defaults to FunASR. Weights remain separate. See [runtime package design](administration.md).
+Linux service builds use Python 3.12.10 / Debian 12 containers; Windows isolated native Python 3.12.10. Native `--engine` and `--torch-index` select runtime dependencies. Private Python is mandatory; `--bundle-python` remains a compatibility flag. Native defaults to control-only; Docker defaults to FunASR. Weights remain separate. See [runtime package design](administration.md).
+
+Linux standalone downloaders instead build CPython **3.12.10** from its SHA-256-pinned upstream
+source in the digest-pinned Ubuntu 18.04 image in `packaging/downloader/Dockerfile`.
+`UBUNTU_MIRROR` optionally selects an Ubuntu package repository (including `/ubuntu` or `/ubuntu-ports`).
+`scripts/build.py --deployment downloader-linux --arch amd64 --native-wheel <wheel>` uses this
+isolated builder. Build-time ELF version checks reject any runtime/extension/shared-library dependency
+above **glibc 2.27**. The ZIP bundles non-glibc libraries; the host provides its loader and glibc.
+The newer WeNet data wheel is a target artifact in `app/wheels/`, never imported by the downloader.
+Inference platform tags and native-service requirements remain glibc 2.36 / CPython 3.12.
 
 Version 0.15.1. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/0.15.1/ flat output: DEB/MSI installers, downloader ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
 

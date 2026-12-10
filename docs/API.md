@@ -87,6 +87,16 @@ limits are unchanged. See the [bundle format and conflict rules](offline-package
 
 ## Standalone downloader
 
+The service also exposes the shared download API at `/admin/downloads/api`: `GET catalog`,
+`GET/POST settings`, `POST plan`, `POST preparations`, `GET/POST jobs`,
+`POST jobs/{id}/cancel` and `GET jobs/{id}/export`, with the standalone schemas below.
+These require the existing management Bearer session; recognition keys are rejected.
+`POST /admin/downloads/api/jobs/{id}/import` accepts a completed download ID and returns
+202 with an offline-import job. Monitor `/v1/offline/packages`, then install its environments normally.
+Arbitrary filesystem paths are not accepted, and completed exports remain reusable.
+No embedded `quit` endpoint exists. The static embedded page/assets are public like `/admin`;
+all data and operations remain authenticated.
+
 The downloader is a separate listener, default `127.0.0.1:10096`. Every resource requires its
 startup key via the keyed entry URL/browser cookie or `Authorization: Bearer <startup-key>`;
 LocalASR management and recognition keys cannot authorize it. POST bodies use JSON and same-origin checks.
@@ -109,16 +119,22 @@ LocalASR management and recognition keys cannot authorize it. POST bodies use JS
   Legacy clients may supply an explicit per-task `network:{hf_endpoint,index_url,torch_index,proxy}`.
   returns 202 with `kind:"preparation"`. Poll jobs until ready; `result.plan` then contains exact
   model/dependency files and deduplicated byte totals. `locked:true` environment groups contain
-  metadata-resolved wheels to download after confirmation; expanded estimates exist only when known.
-- `POST /api/jobs`: `{selection:<plan-input>,prepared_id:<id>}` uses saved settings,
+   metadata-resolved wheels; expanded estimates exist only when known. This compatibility endpoint
+   is not used by the single-action UI.
+- `POST /api/jobs`: `{selection:<plan-input>}` uses saved settings,
   or an explicit legacy per-task `network` object;
   returns 202 with a queued job. At most eight queued/running jobs, processed sequentially.
-  `prepared_id` binds the verified selection and sources; mismatches fail. Legacy clients may omit
-  it to prepare and download in one job. Preparation jobs have no downloadable ZIP.
+   The worker verifies the full inventory and automatically transfers/packages under the same job ID.
+   Optional `prepared_id` reuses a compatible verified selection and sources; mismatches fail.
+   Preparation-only jobs have no downloadable ZIP.
 - `GET /api/jobs`: progress and retained results. Status is `queued`, `running`, `ready`, `error`
-  or `cancelled`; phases and received/total bytes are available where known. `verification` maps
-  item keys to group/name/version/bytes/state and received bytes during transfer; index discovery may precede a known version or size.
-  `components` retains per-model transfer progress. `directory` identifies this task's unique
+   or `cancelled`. `stage` is `verification`, `download`, `packaging` or `complete`;
+   `phase` and received/total bytes describe the current operation, not overall task percentage.
+   `verification` retains group/name/version/bytes/state results separately from `components`,
+   which holds model and environment-file transfer states and received bytes.
+   Index discovery may precede a known version or size. `plan.prepared` and `verified_at` record
+   successful verification; `created_at` is the submission timestamp (Unix seconds).
+   `directory` identifies this task's unique
   `tasks/<id>/` directory; its export is separate from other jobs and the shared cache.
 - `POST /api/jobs/{id}/cancel`: cancels the owned worker tree.
 - `GET /api/jobs/{id}/export`: authenticated completed ZIP.

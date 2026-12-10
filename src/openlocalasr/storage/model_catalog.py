@@ -14,6 +14,8 @@ from urllib.request import urlopen
 
 from ..domain.deployments import capabilities
 from ..domain.model_registry import ASSETS, CHECKPOINTS, NATIVE_STREAMS, load_catalog
+from ..foundation.download_errors import download_error_message
+from ..foundation.model_http import open_model_url
 
 TREE_URL = "https://modelscope.cn/api/v1/datasets/wenet/wenet_pretrained_models/oss/tree"
 MAX_ARCHIVE = 4 * 1024**3
@@ -190,6 +192,22 @@ class ModelDownloads:
     def catalog(self):
         return load_catalog(self.root)
 
+    def _open(self, url, **kwargs):
+        name = getattr(self, "_request_model", None)
+        previous = self.jobs.get(name, {}).get("state", "downloading")
+        retried = False
+
+        def waiting(attempt, delay, status):
+            nonlocal retried
+            retried = True
+            if name in self.jobs:
+                self._update(name, state="retrying")
+
+        response = open_model_url(self.opener, url, on_retry=waiting, **kwargs)
+        if retried and name in self.jobs:
+            self._update(name, state=previous)
+        return response
+
     def entries(self, installed):
         installed_by_name = {item["name"]: item for item in installed}
         with self.lock:
@@ -256,7 +274,7 @@ class ModelDownloads:
             self.jobs[name].update(patch)
 
     def _resolve(self, name):
-        with self.opener(TREE_URL, timeout=30) as response:
+        with self._open(TREE_URL, timeout=30) as response:
             raw = response.read(2 * 1024**2 + 1)
             if len(raw) > 2 * 1024**2:
                 raise ValueError("模型目录响应过大")
@@ -284,6 +302,7 @@ class ModelDownloads:
 
     def _download(self, name):
         temporary = None
+        self._request_model = name
         try:
             self.root.mkdir(parents=True, exist_ok=True)
             destination = self.root / name
@@ -296,7 +315,7 @@ class ModelDownloads:
             if approved and approved["kind"] == "files":
                 from .model_inventory import transfer_files
                 self._update(name, state="downloading", total=approved["download_bytes"])
-                transfer_files(spec, approved, temporary, self.opener, self.hf_endpoint,
+                transfer_files(spec, approved, temporary, self._open, self.hf_endpoint,
                                lambda received, total: self._update(name, received=received, total=total))
                 if not valid_weights(temporary, spec.runtime):
                     raise ValueError("approved file inventory does not contain a complete model")
@@ -324,7 +343,7 @@ class ModelDownloads:
             url = self._resolve(name)
             digest = hashlib.sha256()
             received = 0
-            with self.opener(url, timeout=30) as response, archive.open("wb") as output:
+            with self._open(url, timeout=30) as response, archive.open("wb") as output:
                 total = int(response.headers.get("Content-Length", "0"))
                 if approved:
                     expected = approved["download_bytes"]
@@ -385,17 +404,13 @@ class ModelDownloads:
             self._update(name, state="ready")
         except Exception as error:
             # 不向界面暴露可能含签名参数的上游 URL。
-            message = (
-                str(error)
-                if isinstance(error, (ValueError, PermissionError))
-                else "下载或解压失败，请检查后端网络、磁盘空间后重试"
-            )
-            self._update(name, state="error", error=message)
+            self._update(name, state="error", error=download_error_message(error))
         finally:
             if temporary is not None:
                 shutil.rmtree(temporary, ignore_errors=True)
             with self.lock:
                 self.active = None
+            self._request_model = None
 
     def _install_locked(self, spec, temporary, destination):
         """Pinned files, including all shards, using the configured endpoint/proxy."""
@@ -418,7 +433,7 @@ class ModelDownloads:
                 if os.getenv("HF_HUB_OFFLINE", "").lower() in {"1", "on", "true", "yes"}:
                     raise ValueError("离线缓存缺少文件：" + path)
                 url = f"{self.hf_endpoint}/{spec.repository}/resolve/{spec.revision}/{path}"
-                source = self.opener(url, timeout=90)
+                source = self._open(url, timeout=90)
             digest = hashlib.sha256() if len(oid) == 64 else hashlib.sha1(f"blob {size}\0".encode())
             with source, target.open("xb") as output:
                 for chunk in iter(lambda: source.read(1024 * 1024), b""):
@@ -452,7 +467,7 @@ class ModelDownloads:
                     raise ValueError("离线缓存缺少文件：" + name) from None
                 url = f"{self.hf_endpoint}/{spec.repository}/resolve/{spec.revision}/{name}"
                 with (
-                    self.opener(url, timeout=90) as source,
+                    self._open(url, timeout=90) as source,
                     target.open("xb") as output,
                 ):
                     limit = assets.weight_bytes if name == "model.safetensors" else 16 * 1024**2
@@ -493,7 +508,7 @@ class ModelDownloads:
         self._update(spec.name, state="resolving")
         base = "https://modelscope.cn/api/v1/models/" + quote(spec.repository, safe="/") + "/repo"
         query = urlencode({"Revision": spec.revision, "Recursive": "true"})
-        with self.opener(base + "/files?" + query, timeout=30) as response:
+        with self._open(base + "/files?" + query, timeout=30) as response:
             raw = response.read(4 * 1024**2 + 1)
         if len(raw) > 4 * 1024**2:
             raise ValueError("模型文件清单过大")
@@ -539,7 +554,7 @@ class ModelDownloads:
             url = base + "?" + urlencode({"Revision": revision, "FilePath": name})
             digest = hashlib.sha256()
             length = 0
-            with self.opener(url, timeout=60) as response, target.open("xb") as output:
+            with self._open(url, timeout=60) as response, target.open("xb") as output:
                 while True:
                     chunk = response.read(512 * 1024)
                     if not chunk:
@@ -579,7 +594,7 @@ class ModelDownloads:
         """Resolve a pinned commit; verify LFS SHA256 or Git blob SHA1 for every file."""
         self._update(spec.name, state="resolving")
         repo = quote(spec.repository, safe="/")
-        direct = self.opener
+        direct = self._open
         url = f"{self.hf_endpoint}/api/models/{repo}/revision/{spec.revision}?blobs=true"
         with direct(url, timeout=30) as response:
             raw = response.read(4 * 1024**2 + 1)

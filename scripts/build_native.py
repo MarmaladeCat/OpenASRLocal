@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -141,6 +142,22 @@ def downloader_layout(payload, platform):
         (payload / launcher).chmod(0o755)
 
 
+def check_downloader_glibc(runtime):
+    """Reject Python, extension or bundled-library wheels above the host baseline."""
+    maximum = (2, 27)
+    for file in runtime.rglob("*"):
+        if not file.is_file():
+            continue
+        with file.open("rb") as stream:
+            if stream.read(4) != b"\x7fELF":
+                continue
+        versions = subprocess.check_output(["readelf", "--version-info", file], text=True)
+        required = [tuple(map(int, match.split(".")))
+                    for match in re.findall(r"\bGLIBC_(\d+(?:\.\d+)+)", versions)]
+        if required and max(required) > maximum:
+            raise RuntimeError(f"Downloader requires glibc {max(required)} above 2.27: {file}")
+
+
 def build(args):
     name, version = identity()
     if args.platform == "windows" and (
@@ -158,10 +175,14 @@ def build(args):
         shutil.rmtree("\\\\?\\" + str(payload) if os.name == "nt" else payload)
     payload.mkdir(parents=True)
     if args.platform == "linux":
-        image = "openlocalasr-native:py3.12.10-" + args.arch
+        image = ("openlocalasr-downloader:py3.12.10-bionic-" if args.downloader
+                 else "openlocalasr-native:py3.12.10-") + args.arch
+        mirror_key = "UBUNTU_MIRROR" if args.downloader else "DEBIAN_MIRROR"
         run(["docker", "build", "--platform", "linux/" + args.arch,
              *(["--network", args.build_network] if args.build_network else []),
-             "-t", image, ROOT / "packaging/native"])
+             *(["--build-arg", mirror_key + "=" + os.environ[mirror_key]]
+               if mirror_key in os.environ else []),
+             "-t", image, ROOT / ("packaging/downloader" if args.downloader else "packaging/native")])
         command = [
             "docker",
             "run",
@@ -199,12 +220,14 @@ def build(args):
                 "/work",
                 "--engine", args.engine, "--torch-index", args.torch_index,
                 *(["--bundle-python"] if args.bundle_python else []),
+                *(["--downloader"] if args.downloader else []),
             ]
         )
         environment = {"image": image, "platform": "linux/" + args.arch,
                        "image_id": subprocess.check_output(["docker", "image", "inspect", image,
                                                             "--format", "{{.Id}}"], text=True).strip(),
-                       "host_baseline": "glibc 2.36 (Debian 12) or newer"}
+                       "host_baseline": ("glibc 2.27 (Ubuntu 18.04) or newer" if args.downloader
+                                         else "glibc 2.36 (Debian 12) or newer")}
     else:
         wheels(work, args.engine, args.torch_index)
         if args.bundle_python:
@@ -292,5 +315,7 @@ if __name__ == "__main__":
         wheels(args.work, args.engine, args.torch_index)
         if args.bundle_python:
             bundle_python(args.work, args.engine)
+            if args.downloader:
+                check_downloader_glibc(args.work / "payload/python")
     else:
         build(args)

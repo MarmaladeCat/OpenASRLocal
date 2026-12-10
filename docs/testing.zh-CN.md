@@ -9,6 +9,11 @@
 
 ## 本仓库内启动测试
 
+内置下载：`core/offline-bundles` 使用真实子进程及缓存夹具权重，验证管理鉴权、解析导出、
+服务本机导入与相同内容复用。导入后保留导出包，内置 API 不提供停止服务的操作。
+`ui/web-administration` 验证内嵌页面、双语导航、响应式布局、返回环境安装、
+识别 Key 拒绝及跨域拒绝。夹具不代表真实模型下载或推理验收。
+
 下载器：`core/downloader-workflow` 覆盖清单分组、v2 共享 wheel 导入/复用、全部资源鉴权、
 跨域拒绝、工作目录占用及子进程取消。`ui/downloader-browser` 在 Chromium 验证购物车/汇总、
 双语选择保留、桌面/移动布局、完成时 Web Audio 振荡器、真实夹具导出/导入、刷新及显式退出。
@@ -53,12 +58,17 @@
 
 在目标系统执行 `python tests/check_downloader_package.py --package <ZIP>`，
 检查单平台启动器/运行时/原生组件、CLI 子命令、含空格的搬迁路径、包内资源鉴权、产品 wheel 发现、
-清单分组及干净退出。Linux 按包架构在禁网且隐藏系统 Python、系统 CA 目录的容器内运行。
+清单分组及干净退出。Linux 按包架构使用固定摘要的精简 Ubuntu 18.04 / glibc 2.27 验收镜像，
+与构建镜像独立；容器禁网并隐藏系统 Python、系统 CA 目录。
+可用 `--linux-image` 补充较新系统基线，使用 `--host` 在当前 Linux 宿主直接重复检查。
+使用 `--bind-host 0.0.0.0 --connect-host <本机局域网IP> --host`，验证包内启动器的
+`--host`/`--port` 传参及通过非回环网卡的 HTTP 鉴权访问。
 实际包内启动器必须提供可信根且不关闭 HTTPS 校验；另外需在精简宿主实测 HTTPS 准备和导出，
 离线信任库检查不能替代联网下载验收。
 Windows 使用真实 CMD 启动器及内置解释器。两者均不代表真实模型推理验收。
 三个 ZIP 分别在各自目标检查；Linux 可用 `--arch` 断言预期架构。
-覆盖子任务共用代码定位、旧 PYTHONHOME/PYTHONPATH 隔离、wheel 发现、不支持架构及缺失运行环境。
+覆盖一次提交自动核实/导出及核实结果保留、子任务共用代码定位、旧 PYTHONHOME/PYTHONPATH 隔离、
+wheel 发现、不支持架构及缺失运行环境。
 原生组件校验拒绝 PE/ELF 架构不匹配和无效 wheel RECORD。包级检查不等于模型准确率验收。
 ARM64 QEMU 下运行 `tests/check_native.py` 时使用 `--startup-timeout 120`，默认值为 10 秒。
 模拟环境的真实 HTTP/WS 烟雾测试可使用 `tests/check_engines.py --inference-timeout 600`，
@@ -149,8 +159,9 @@ python tests/check_container.py --image openlocalasr:test
 ## 结果规则
 
 下载器回归用本地 HTTP 夹具验证目标标签/条件标记、锁定清单禁网完整性、嵌套依赖元数据、
-直连/代理环境隔离及有界传输。浏览器流程覆盖显式保存目标、模型族适配器选择、四步导航、
-重复任务、不同任务目录及组件详情。原生/包级检查复用已有模型和 wheels；
+直连/代理环境隔离及有界传输。验证同一任务先核实后传输、仅发出一次最终完成，
+核实失败后不传输或打包。两种入口的浏览器流程覆盖显式保存目标、适配器选择、自动继续、
+核实结果保留、模型/环境 SVG 图标、任务筛选、双语移动详情及独立任务目录。原生/包级检查复用已有模型和 wheels；
 这些夹具不代表跨平台模型推理验收。
 
 - 测试失败返回非零；环境、依赖或真实设备不足记录为阻塞，不能改为 passed。

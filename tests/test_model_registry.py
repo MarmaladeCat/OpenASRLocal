@@ -78,6 +78,7 @@ class RegistryTests(unittest.TestCase):
         requests = []
 
         def opener(url, timeout=30):
+            url = url.full_url
             requests.append(url)
             if "/files?" in url:
                 return Response(json.dumps({"Code": 200, "Data": {"Files": entries}}).encode())

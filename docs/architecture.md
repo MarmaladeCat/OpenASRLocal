@@ -25,6 +25,11 @@ WS: run-task → task-started → PCM → finish-task → stable results → tas
 
 ## Runtimes and isolation
 
+The service owns the full online model/environment download workflow. The standalone downloader
+is a second host of the same queue, resolver, transfer and UI, not a service dependency.
+Online server-local imports and offline uploaded collections converge on the same verified bundle
+store and isolated environment installer. Download/import/install never implicitly activates a model.
+
 Packages optionally bundle private Python and selected CPU/CUDA engines, or install offline wheels into a user-provided Python. Managed engine environments are product-owned; local config can select external interpreters. Qwen and other adapters do not depend on whisper.cpp. See [administration](administration.md).
 
 Business uses Bearer keys; health and browser assets are public. Python workers use authenticated ephemeral loopback endpoints with private settings over stdin. Each replica has one slot, bounded admission and isolated session options/cache. Disconnect cleanup retains the slot until native inference ends; draining preserves existing leases. CUDA visibility precedes framework imports. Session hotwords use decoder bias or context prompts according to capabilities; unsupported direct options fail. Portal queries public capabilities and forwards supported terms.

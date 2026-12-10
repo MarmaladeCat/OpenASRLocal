@@ -59,7 +59,21 @@ class OfflineImports:
             if path:
                 path.unlink(missing_ok=True)
 
-    async def _import(self, path, job):
+    def start_local(self, path):
+        if self.uploading or self.tasks:
+            raise RuntimeError("another bundle upload/import is running")
+        path = Path(path)
+        identifier = uuid.uuid4().hex
+        job = {"id": identifier, "status": "verifying", "error": "", "bytes": path.stat().st_size}
+        self.jobs[identifier] = job
+        while len(self.jobs) > 20:
+            self.jobs.pop(next(iter(self.jobs)))
+        task = asyncio.create_task(self._import(path, job, remove=False))
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+        return job
+
+    async def _import(self, path, job, *, remove=True):
         try:
             result = await asyncio.to_thread(self.store.import_bundle, path)
             job.update(status="ready", result=result)
@@ -67,7 +81,8 @@ class OfflineImports:
             job.update(status="error", error=str(error) if isinstance(error, (ValueError, RuntimeError))
                        else "Import failed; check disk space and permissions. Existing content was retained.")
         finally:
-            path.unlink(missing_ok=True)
+            if remove:
+                path.unlink(missing_ok=True)
 
     async def close(self):
         # Let transactional filesystem work finish before shutting down.

@@ -6,6 +6,14 @@
 
 ## 源码环境
 
+`api/downloader.py:register_download_routes` 将同一下载流程挂载到两种宿主。
+界面只提交一个下载任务。`download_worker.run_job` 核实完整清单、发布 `verified_plan`，
+然后自动传输和打包，不依赖浏览器回调。核实记录和传输组件分别保留，元数据就绪不代表文件已下载。
+共享任务界面显示各任务阶段、资源类型 SVG 图标及可筛选的任务状态。
+服务端 `/admin/downloads/api` 使用管理 Bearer 会话；内嵌页面通过同源父页面发请求，不存储凭据。
+独立入口保留临时 key 会话和退出操作。本机导入仅接受队列已完成的导出包，
+经 `OfflineImports.start_local` 导入并保留原 ZIP。两种宿主退出时均清理自己的下载队列。
+
 离线传输由 `storage/offline_bundle.py`（协议、哈希、暂存/冲突）、
 `application/offline_imports.py`（有界上传/后台任务）、`application/environments.py`
 （全新离线 venv 安装）和 `entrypoints/offline_cli.py`（联网准备）负责。
@@ -52,6 +60,15 @@ Python 3.12.10）。两者强制内置 Python 和控制层 wheel，推理依赖�
 来源/选择指纹及缓存哈希保护复用。`entrypoints/environment_wheels.py` 将专用前端和原生组件
 制成数据 wheel，不携带归档安装脚本。最小构建上下文和产品 wheel 均须包含三个固定原生 shell 脚本。
 
+`ModelDownloads._open` 为全部模型目录/文件请求提供产品 User-Agent，
+包括注入的代理 opener，并在重定向后保留。模型管理直接下载与下载任务共用
+`foundation/download_errors.py`，错误消息不得暴露签名 URL 或代理凭据。
+只检查镜像首页可达不能证明模型文件可下载。
+`foundation/model_http.py` 在打开元数据/文件请求时处理 HTTP 429/503：最多重试五次，
+支持 `Retry-After` 秒数及日期，累计等待上限五分钟，默认退避为 5/10/20/40/60 秒。
+不得为了满足预算而缩短有效的服务端等待时间。其他 HTTP 错误及内容/校验失败不自动重试。
+终止工作进程会中断等待；请求恢复后回到先前状态，不重启整个模型下载。
+
 `application/downloader_settings.py` 规范化已保存设置及目标目录内的缓存路径。
 `entrypoints/dependency_inventory.py` 使用随包 pip 的 packaging/resolvelib、PEP 658 元数据、
 有界 ZIP Range、最多四个并发索引请求及短期索引/解析缓存。
@@ -97,7 +114,9 @@ python scripts/test.py run --suite core
 
 ## 构建与发布
 
-Linux 原生构建会将 `PIP_INDEX_URL`、`PIP_EXTRA_INDEX_URL` 和 `PIP_TRUSTED_HOST`
+Docker 构建还支持 `DEBIAN_MIRROR`（包含 `debian/` 与 `debian-security/` 的基础 URL）选择系统包镜像；保留仓库签名和 TLS 校验。
+
+Linux 原生及 Docker 构建（包括 `--deployment docker --engine none` 纯控制端）会将 `PIP_INDEX_URL`、`PIP_EXTRA_INDEX_URL` 和 `PIP_TRUSTED_HOST`
 传递到隔离构建容器，使选定的 PyPI 镜像也用于私有运行时打包。
 WeNet 构建获取固定的 PyTorch 许可证时，若原始文件端点不可用，会回退到 GitHub 官方内容端点。
 两条路径要求相同的 SHA-256，内容改变或缓存损坏均会拒绝。
@@ -109,7 +128,16 @@ python scripts/build.py --deployment docker --arch amd64
 python scripts/build.py --deployment windows --arch amd64
 ```
 
-Linux 使用 Python 3.12.10 / Debian 12 容器，Windows 使用隔离原生 Python 3.12.10。原生 `--engine`、`--torch-index` 选择推理依赖，始终内置 Python；`--bundle-python` 保留为兼容参数。原生默认仅控制层，Docker 默认 FunASR。模型权重独立准备。详见 [运行环境包](administration.zh-CN.md)。
+Linux 服务使用 Python 3.12.10 / Debian 12 容器，Windows 使用隔离原生 Python 3.12.10。原生 `--engine`、`--torch-index` 选择推理依赖，始终内置 Python；`--bundle-python` 保留为兼容参数。原生默认仅控制层，Docker 默认 FunASR。模型权重独立准备。详见 [运行环境包](administration.zh-CN.md)。
+
+Linux 独立下载器改用 `packaging/downloader/Dockerfile` 中固定摘要的 Ubuntu 18.04 镜像，
+从固定 SHA-256 的上游源码构建 **CPython 3.12.10**。
+可用 `UBUNTU_MIRROR` 指定 Ubuntu 软件源（含 `/ubuntu` 或 `/ubuntu-ports`）。
+`scripts/build.py --deployment downloader-linux --arch amd64 --native-wheel <wheel>` 使用该隔离构建器。
+构建时检查 ELF 符号版本，拒绝运行时、扩展或共享库要求高于 **glibc 2.27** 的产物。
+ZIP 自带非 glibc 动态库，加载器和 glibc 由宿主提供。
+较新的 WeNet 数据 wheel 仅作为目标制品保存在 `app/wheels/`，下载器不会导入它。
+推理目标标签和原生服务要求仍为 glibc 2.36 / CPython 3.12。
 
 版本为 0.15.1。候选在 `.cache/build/artifacts/<系统>/<架构>/<变体>/`，最终 `release/0.15.1/` 平铺 DEB/MSI、下载器 ZIP、镜像部署包、文档 ZIP、中英文 README、manifest.json 和 SHA256SUMS；禁止以 dist/ 为产品输出。发布器核验平台、版本、唯一候选与哈希，同源的其他平台产物才可合并。
 

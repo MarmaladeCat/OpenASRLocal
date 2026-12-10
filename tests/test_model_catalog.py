@@ -49,6 +49,7 @@ class DownloadTests(unittest.TestCase):
         self.temp.cleanup()
 
     def opener(self, url, timeout=30):
+        url = getattr(url, "full_url", url)
         self.calls.append(url)
         if url == TREE_URL:
             return Response(
@@ -100,6 +101,7 @@ class DownloadTests(unittest.TestCase):
 
     def test_incomplete_download_can_retry_without_partial_installation(self):
         def broken(url, timeout=30):
+            url = getattr(url, "full_url", url)
             return (
                 self.opener(url, timeout)
                 if url == TREE_URL
@@ -177,6 +179,7 @@ class DownloadTests(unittest.TestCase):
                 archive.addfile(entry, io.BytesIO(content))
 
         def opener(url, timeout=30):
+            url = getattr(url, "full_url", url)
             if url == TREE_URL:
                 return Response(
                     json.dumps(

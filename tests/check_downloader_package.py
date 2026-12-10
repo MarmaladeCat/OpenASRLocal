@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import queue
 import subprocess
 import tempfile
@@ -18,7 +19,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def exercise(bundle, results):
+def exercise(bundle, results, bind_host="127.0.0.1", connect_host=None):
     launcher = bundle / ("downloader.cmd" if os.name == "nt" else "downloader.sh")
     environment = {**os.environ, "PYTHONPATH": str(results / "invalid-source"),
                    "PYTHONHOME": str(results / "invalid-python")}
@@ -33,6 +34,8 @@ def exercise(bundle, results):
     )
     clean = {key: value for key, value in environment.items()
              if key not in {"PYTHONHOME", "PYTHONPATH", "SSL_CERT_FILE", "SSL_CERT_DIR"}}
+    if os.name != "nt":
+        clean["LD_LIBRARY_PATH"] = str(bundle / "app/python/lib")
     private_python = bundle / "app/python" / ("python.exe" if os.name == "nt" else "bin/python3.12")
     verified = subprocess.run([str(private_python), "-c", probe], env=clean, capture_output=True,
                               text=True, check=True, timeout=30)
@@ -41,6 +44,9 @@ def exercise(bundle, results):
         help_result = subprocess.run([*command, *arguments], cwd=results, env=environment,
                                      capture_output=True, text=True, timeout=60, check=True)
         assert "usage:" in help_result.stdout
+        if arguments in (["--help"], ["web", "--help"]):
+            assert "--host" in help_result.stdout and "--port" in help_result.stdout
+            assert "0.0.0.0" in help_result.stdout
     work = results / "download work"
     fixture = work / "models/whisper_small"
     fixture.mkdir(parents=True)
@@ -57,7 +63,7 @@ def exercise(bundle, results):
     record.parent.mkdir()
     record.write_text(json.dumps({"id": interrupted_id, "kind": "download", "status": "running",
                                  "phase": "models", "state": "downloading"}), encoding="utf-8")
-    command += ["--port", "0", "--work-dir", str(work)]
+    command += ["--host", bind_host, "--port", "0", "--work-dir", str(work)]
     opener = build_opener(ProxyHandler({}))
     with (results / "stderr.log").open("w") as log:
         child = subprocess.Popen(command, cwd=results, env=environment, stdout=subprocess.PIPE,
@@ -76,7 +82,9 @@ def exercise(bundle, results):
                 if time.monotonic() >= deadline:
                     raise TimeoutError("Downloader URL not published")
             parsed = urlsplit(line)
-            base = f"{parsed.scheme}://{parsed.netloc}"
+            base = f"{parsed.scheme}://{connect_host}:{parsed.port}" if connect_host else f"{parsed.scheme}://{parsed.netloc}"
+            if bind_host == "0.0.0.0":
+                assert parsed.hostname == "127.0.0.1", "Wildcard bind must print a usable local URL"
             key = parse_qs(parsed.query)["key"][0]
             headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
             for route in ("/", "/app.js", "/style.css", "/api/catalog", "/api/jobs"):
@@ -125,8 +133,10 @@ def exercise(bundle, results):
             wait_job(prepared["id"])
             job = request("/api/jobs", {"selection": selection, "prepared_id": prepared["id"]})
             wait_job(job["id"])
-            another = request("/api/jobs", {"selection": selection, "prepared_id": prepared["id"]})
-            wait_job(another["id"])
+            another = request("/api/jobs", {"selection": selection})
+            finished = wait_job(another["id"])
+            assert finished["verified_at"] and finished["verification"], finished
+            assert all(item["state"] == "ready" for item in finished["verification"].values()), finished
             assert job["directory"] != another["directory"]
             assert job["plan"]["target"] == saved["target"]
             with opener.open(Request(base + "/api/jobs/" + job["id"] + "/export", headers=headers)) as response:
@@ -145,9 +155,12 @@ def exercise(bundle, results):
                     child.terminate()
                 child.wait(timeout=60)
     (results / "checks.json").write_text(json.dumps({"status": "passed",
+        "host_libc": platform.libc_ver(),
+        "bind_host": bind_host, "connect_host": connect_host or "printed URL",
         "checks": ["platform-launcher", "relocated-space-path", "different-working-directory",
                     "cli-subcommands", "keyed-assets", "packaged-product-wheel", "cart-grouping",
-                     "isolated-python-environment", "shared-code-child-preparation-export-fixture",
+                      "isolated-python-environment", "shared-code-child-preparation-export-fixture",
+                      "single-submit-verification-export-fixture",
                        "explicit-foreign-target", "direct-mode", "independent-task-directories",
                        "restart-persists-interruption", "owned-staging-cleanup-retains-exports",
                         "trusted-HTTPS-without-host-CA-store", "clean-shutdown"]}, indent=2))
@@ -158,11 +171,17 @@ def main():
     parser.add_argument("--package", type=Path)
     parser.add_argument("--results", type=Path)
     parser.add_argument("--inside", action="store_true")
+    parser.add_argument("--bind-host", default="127.0.0.1", help="Pass --host through the packaged launcher")
+    parser.add_argument("--connect-host", help="Exercise HTTP via this address, e.g. a non-loopback interface")
+    parser.add_argument("--host", action="store_true", help="Exercise Linux directly on the current host")
+    parser.add_argument("--linux-image",
+                        default="ubuntu:18.04@sha256:152dc042452c496007f07ca9127571cb9c29697f42acbfad72324b2bb2e43c98",
+                        help="Minimal Linux acceptance image, independent of the build environment")
     parser.add_argument("--arch", choices=("amd64", "arm64"),
                         help="Require this Linux package architecture")
     args = parser.parse_args()
     if args.inside:
-        exercise(Path("/relocated downloader"), Path("/state"))
+        exercise(Path("/relocated downloader"), Path("/state"), args.bind_host, args.connect_host)
         return
     if not args.package:
         parser.error("--package is required")
@@ -194,20 +213,30 @@ def main():
         assert {(t["platform"], t["architecture"]) for t in info["native_environments"]} == {(system, arch)}
         if system == "windows":
             assert os.name == "nt"
-            exercise(bundle, results)
+            exercise(bundle, results, args.bind_host, args.connect_host)
         else:
-            subprocess.run(["docker", "run", "--rm", "--platform", "linux/" + arch,
-                 "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}", "--tmpfs", "/usr/local:ro",
-                "--tmpfs", "/etc/ssl/certs:ro", "--tmpfs", "/usr/share/ca-certificates:ro",
-                "-v", f"{bundle}:/relocated downloader:ro", "-v", f"{results}:/state",
-                "-v", f"{Path(__file__).resolve()}:/check.py:ro",
-                "-e", "LD_LIBRARY_PATH=/relocated downloader/" + runtime + "/lib",
-                "openlocalasr-native:py3.12.10-" + arch, "/relocated downloader/" + runtime + "/bin/python3.12",
-                "/check.py", "--inside"], check=True)
+            assert info["environment"]["host_baseline"] == "glibc 2.27 (Ubuntu 18.04) or newer"
+            if args.host:
+                exercise(bundle, results, args.bind_host, args.connect_host)
+            else:
+                check_container(bundle, results, arch, runtime, args.linux_image, args.bind_host, args.connect_host)
     (results / "candidate.json").write_text(json.dumps({"file": args.package.name,
         "sha256": hashlib.sha256(args.package.read_bytes()).hexdigest(), "platform": system,
-        "architecture": arch}, indent=2))
+        "architecture": arch, "test_host": "current" if args.host or system == "windows" else args.linux_image},
+        indent=2))
     print("PASS downloader-only package:", results)
+
+
+def check_container(bundle, results, arch, runtime, image, bind_host, connect_host):
+    subprocess.run(["docker", "run", "--rm", "--platform", "linux/" + arch,
+                    "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}", "--tmpfs", "/usr/local:ro",
+                    "--tmpfs", "/etc/ssl/certs:ro", "--tmpfs", "/usr/share/ca-certificates:ro",
+                    "-v", f"{bundle}:/relocated downloader:ro", "-v", f"{results}:/state",
+                    "-v", f"{Path(__file__).resolve()}:/check.py:ro",
+                    "-e", "LD_LIBRARY_PATH=/relocated downloader/" + runtime + "/lib",
+                    image, "/relocated downloader/" + runtime + "/bin/python3.12",
+                    "/check.py", "--inside", "--bind-host", bind_host,
+                    *(["--connect-host", connect_host] if connect_host else [])], check=True)
 
 
 if __name__ == "__main__":

@@ -10,8 +10,9 @@ OpenLocalASR **0.15.1** 通过 HTTP/WS 提供本地 ASR，在 `/admin` 提供网
 
 选择匹配系统和 CPU 架构的服务安装包：Linux amd64/arm64 DEB 或 Windows amd64 MSI。
 均自带 Python，模型与可选推理环境单独准备。安装前核对 `SHA256SUMS`。
-Linux 基线为 Debian 12/glibc 2.36；Windows 需要匹配的 Visual C++ 运行库。
+Linux 服务基线为 Debian 12/glibc 2.36；Windows 需要匹配的 Visual C++ 运行库。
 NVIDIA CUDA 还需兼容宿主驱动。
+[独立下载器](offline-packages.zh-CN.md) 的主机要求独立，支持 Ubuntu 18.04/glibc 2.27 及以上。
 
 ### Linux
 

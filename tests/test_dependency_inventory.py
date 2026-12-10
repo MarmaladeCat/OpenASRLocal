@@ -184,11 +184,48 @@ class MetadataTests(unittest.TestCase):
         with zipfile.ZipFile(self.root / "tasks/foreign-fixture/foreign-fixture.zip") as bundle:
             manifest = json.loads(bundle.read("manifest.json"))
             self.assertEqual(manifest["environments"][0]["target"], target)
-        self.assertTrue(any(event.get("verification_item", {}).get("received", 0) > 0 for event in events))
+        self.assertTrue(any(event.get("component_item", {}).get("received", 0) > 0 for event in events))
         (destination / "windows_only-1-py3-none-any.whl").unlink()
         with self.assertRaisesRegex(ValueError, "No compatible"):
             resolve_wheels(self.root, self.recipe, destination / product.name, self.settings,
                            forbidden, lambda **item: None, wheelhouse=destination)
+
+    def test_one_job_verifies_before_transfer_and_retains_results(self):
+        from openlocalasr.entrypoints.download_worker import run_job
+        from openlocalasr.storage.offline_bundle import target_platform
+        product = self.product(["fixture-dependency==1"])
+        self.add_package("fixture_dependency", "1", padding=50000)
+        job = {"id": "automatic", "kind": "download", "plan": {
+            "models": [], "target": target_platform(), "environments": [{
+                "id": "sherpa", "recipe": self.recipe, "models": []}]}}
+        events = []
+        with patch("openlocalasr.entrypoints.download_worker.event",
+                   side_effect=lambda **v: events.append(v)):
+            run_job(job, {**self.settings, "connection": "direct",
+                          "hf_endpoint": "https://huggingface.co"}, self.root, product)
+        boundary = next(i for i, item in enumerate(events) if "verified_plan" in item)
+        self.assertTrue(events[boundary]["verified_plan"]["prepared"])
+        self.assertTrue(any("verification_group" in item for item in events[:boundary]))
+        self.assertFalse(any("component_item" in item for item in events[:boundary]))
+        self.assertTrue(any(item.get("component_item", {}).get("received", 0) > 0
+                            for item in events[boundary + 1:]))
+        self.assertEqual([item["status"] for item in events if "status" in item], ["ready"])
+        self.assertTrue((self.root / "tasks/automatic/automatic.zip").is_file())
+
+    def test_failed_verification_never_transfers_or_packages(self):
+        from openlocalasr.entrypoints.download_worker import run_job
+        from openlocalasr.storage.offline_bundle import target_platform
+        product = self.product(["missing-dependency==1"])
+        job = {"id": "rejected", "kind": "download", "plan": {
+            "models": [], "target": target_platform(), "environments": [{
+                "id": "sherpa", "recipe": self.recipe, "models": []}]}}
+        events = []
+        with patch("openlocalasr.entrypoints.download_worker.event",
+                   side_effect=lambda **v: events.append(v)), self.assertRaises(ValueError):
+            run_job(job, {**self.settings, "connection": "direct",
+                          "hf_endpoint": "https://huggingface.co"}, self.root, product)
+        self.assertFalse(any("component_item" in item or "verified_plan" in item for item in events))
+        self.assertFalse(list((self.root / "tasks").rglob("*.zip")))
 
     def test_arm64_tags_and_platform_markers(self):
         self.settings["target"] = download_target("linux-arm64")

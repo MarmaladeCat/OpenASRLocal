@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const english = Object.fromEntries([...document.querySelectorAll('[data-i]')].map(el => [el.dataset.i, el.textContent]));
 Object.assign(english, {
+  onlineDownloads:'Downloads', onlineHelp:'Download models and complete environments here, then import directly into this service. Install imported environments in Offline packages and select one before deployment.',
   edit: 'Edit', remove: 'Remove deployment', default: 'Set active', download: 'Download weights',
   installed: 'Weights installed', missing: 'Weights missing', saved: 'Profile saved; active models prepare in the background.',
   current: 'Packaged / local configuration', disconnected: 'Disconnected', deleted: 'Deployment removed',
@@ -23,6 +24,7 @@ Object.assign(english, {
   downloadStarted: 'Model download started.', environmentChecked: 'Environment checked. This is not a model inference test.'
 });
 const chinese = {
+  onlineDownloads:'在线下载', onlineHelp:'在此下载模型与完整环境，完成后直接导入本机。在“离线导入包”中安装已导入环境，部署前选择对应环境。',
   settings:'管理设置', subtitle:'本地模型 · 共享推理服务', refresh:'刷新', logout:'断开连接', connect:'连接服务',
   overview:'服务状态', models:'模型选择', deployments:'模型设置', access:'接入与 Key', appearance:'外观',
   headless:'关闭浏览器不会停止识别服务。服务就绪、环境检查与硬件发现分别展示。',
@@ -196,6 +198,7 @@ function metric(value, digits, percent = false) {
   return Number.isFinite(value) ? (value * (percent ? 100 : 1)).toFixed(digits) + (percent ? '%' : '') : '—';
 }
 function page(name, focus = false) {
+  if (name === 'downloads' && !$('downloadFrame').getAttribute('src')) $('downloadFrame').src = '/admin/downloads/';
   const changed = $('tab-' + name).getAttribute('aria-selected') !== 'true';
   if (name !== 'access') hideIssuedKey();
   for (const tab of document.querySelectorAll('[data-page]')) {
@@ -267,6 +270,7 @@ function modelControls() {
   $('modelReference').append(button(t('benchmarkOpen'), () => page('benchmarks')));
 }
 english.defaultPrecision = 'Model default'; chinese.defaultPrecision = '模型默认';
+english.retrying = 'Source rate limited; waiting to retry'; chinese.retrying = '下载源限流，等待重试';
 function renderModels() {
   const query = $('modelSearch').value.trim().toLowerCase(); $('modelList').replaceChildren();
   for (const item of snapshot[0].models.filter(item => `${item.title} ${item.name} ${item.runtime}`.toLowerCase().includes(query))) {
@@ -279,7 +283,7 @@ function renderModels() {
     }
     const actions = node('div', undefined, 'actions');
     const download = button(t('download'), async () => { await api('/v1/models/download', 'POST', {model: item.name}); notice(t('downloadStarted')); });
-    download.disabled = item.installed || ['queued', 'downloading'].includes(item.download?.state);
+    download.disabled = item.installed || ['queued', 'downloading', 'retrying'].includes(item.download?.state);
     actions.append(button(t('configure'), () => newProfile(item.name), 'primary'), download,
       button(t('downloadCommands'), async () => {
         commandData = await api('/v1/models/' + encodeURIComponent(item.name) + '/download-commands');
@@ -332,7 +336,7 @@ function render(data) {
   $('deploymentList').replaceChildren();
   for (const saved of config.deployments) {
     const item = models.deployments.find(item => item.name === saved.name) || {...saved, status: 'standby', waiting: 0, replicas: [], capabilities: {}};
-    const el = card(item.name + (config.default === item.name ? ' ★' : ''), `${item.model} · ${item.devices.join(', ')} · ${item.compute_type}`);
+    const el = card(item.name + (config.default === item.name ? ' · ' + t('activeModel') : ''), `${item.model} · ${item.devices.join(', ')} · ${item.compute_type}`);
     el.append(badge(item.status), node('p', `${t('queued')}: ${item.waiting} · ${t('sessionCount')}: ${item.replicas.reduce((n, r) => n + r.sessions, 0)}`));
     if (item.error) el.append(node('p', item.error, 'error'));
     const actions = node('div', undefined, 'actions');
@@ -441,6 +445,7 @@ $('loginForm').onsubmit = async event => {
   finally { event.submitter.disabled = false; }
 };
 function clearSession() {
+  $('downloadFrame').removeAttribute('src');
   if (uploadRequest) uploadRequest.abort();
   commandData = null; $('commandList').replaceChildren(); $('downloadInstructions').hidden = true;
   $('importForm').reset(); $('uploadProgress').hidden = true; $('uploadStatus').textContent = '';
@@ -456,6 +461,11 @@ $('logout').onclick = async () => {
   await loadAuthStatus().catch(error => notice(error.message, true));
 };
 $('refresh').onclick = () => perform($('refresh'), refresh);
+// Same-origin embedded downloads use the live, memory-only management session.
+window.localASRDownloads = (path, method = 'GET', body) => {
+  if (!key || !path.startsWith('/api/')) return Promise.reject(new Error(t('disconnected')));
+  return api('/admin/downloads' + path, method, body);
+};
 $('locale').onchange = () => { locale = $('locale').value; remember('openlocalasr-language', locale); translate(); };
 $('clear').onclick = () => newProfile();
 $('manageModels').onclick = () => page('deployments');

@@ -20,6 +20,13 @@ setup creates protocol environment under .cache/functional/. Prepare real depend
 
 ## Required coverage
 
+Built-in downloads: `core/offline-bundles` exercises management-protected preparation/export,
+server-local import and identical-content reuse with a real child worker and cached fixture weights.
+Exports must survive import, and the embedded API must not offer service shutdown.
+`ui/web-administration` checks the embedded page, bilingual navigation, responsive layout,
+return to installation, recognition-key denial and cross-origin rejection.
+These fixtures do not establish genuine model downloads or inference.
+
 Downloader: `core/downloader-workflow` covers cart grouping, shared-wheel v2 import/reuse,
 authentication on all resources, cross-origin rejection, cache ownership and child cancellation.
 `ui/downloader-browser` exercises Chromium cart/plan, language retention, desktop/mobile layout,
@@ -71,13 +78,19 @@ Nonempty recognition/partial results alone do not establish accuracy.
 Run `python tests/check_downloader_package.py --package <ZIP>` on the target OS.
 It checks the single-platform launcher/runtime/native assets, CLI subcommands, relocated paths containing spaces,
 authenticated packaged assets, product-wheel discovery, cart grouping and clean shutdown.
-Linux runs on the package architecture in a network-disabled container with system Python and
+Linux runs on the package architecture in a digest-pinned minimal Ubuntu 18.04 / glibc 2.27
+container, independent of the build image; `--linux-image` can select an additional newer baseline.
+Repeat with `--host` for direct execution on the current Linux host.
+Use `--bind-host 0.0.0.0 --connect-host <host-LAN-IP> --host` to verify the packaged
+`--host`/`--port` options and authenticated HTTP through a non-loopback interface.
+The default container is network-disabled with system Python and
 system CA directories hidden. The actual packaged bootstrap must provide trusted roots without
 disabling HTTPS verification. Separately exercise real HTTPS preparation/export on a minimal host;
 an offline trust-store probe cannot establish network downloads.
 Windows runs the actual CMD launcher with its bundled interpreter; neither check proves real model inference.
 Run each of the three ZIPs on its own target; `--arch` can assert the expected Linux architecture.
-Check shared-code lookup in child jobs, stale PYTHONHOME/PYTHONPATH isolation, wheel discovery,
+Check one-submit automatic verification/export and retained verification results, shared-code lookup
+in child jobs, stale PYTHONHOME/PYTHONPATH isolation, wheel discovery,
 unsupported architectures and missing runtimes. Native asset validation rejects mismatched PE/ELF
 architectures and invalid wheel RECORDs. Package tests are separate from model accuracy.
 For `tests/check_native.py` under ARM64 QEMU, pass `--startup-timeout 120`; the default is
@@ -182,8 +195,11 @@ python tests/check_container.py --image openlocalasr:test
 
 Downloader regressions use local HTTP fixtures for target-specific tags/markers and offline
 locked closure, nested vendored wheel metadata, direct/proxy environment isolation and bounded
-transfers. The browser journey covers explicit target saving, adapter-family selection, four-step
-navigation, repeat tasks, distinct task directories and component details. Reuse cached wheels and
+transfers. Verify that one task completes verification before transfer, emits only one final result,
+and does not transfer/package after failed verification. The browser journey covers both hosts,
+explicit target saving, adapter selection, automatic continuation, retained verification results,
+model/environment SVG icons, task filtering, bilingual/mobile details and independent directories.
+Reuse cached wheels and
 models for native/package checks; these fixtures do not establish cross-platform model inference.
 
 - Failures nonzero; missing environments/dependencies/devices blocked, never passed.

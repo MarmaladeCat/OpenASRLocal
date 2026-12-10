@@ -4,6 +4,11 @@
 
 **0.15.1** · Local model download, loading, and inference service. Provides model-management HTTP, recognition HTTP, and a DashScope-compatible WebSocket subset. Portal adapts it to the unified client protocol. This is not a desktop recorder or notes application.
 
+Online: use **Downloads** in the service console to prepare models and complete environments,
+then import them directly into this service. Offline: run the standalone downloader on an online
+machine, copy its ZIP, and import/install it in **Offline packages**. The standalone downloader
+is an on-demand extraction of the same workflow; it does not require or register a service.
+
 ## Documentation
 
 - **Shared service:** [CPU/CUDA, multiple models/replicas, downloads and hotwords](docs/shared-service.md).

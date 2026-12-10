@@ -1,5 +1,6 @@
 /* Auth uses the HttpOnly startup session. Network credentials never enter storage. */
 const $ = id => document.getElementById(id);
+const embedded = location.pathname === '/admin/downloads/';
 const zh = Object.fromEntries([...document.querySelectorAll('[data-i]')].map(el => [el.dataset.i, el.textContent]));
 Object.assign(zh, {
   add:'加入清单', remove:'移除', empty:'尚未选择模型', cached:'本地缓存', noResults:'没有符合筛选条件的模型',
@@ -17,7 +18,7 @@ Object.assign(zh, {
   benchmarkHelp:'CER/WER 越低越好，包含失败与空转写。RTF 为整文件 HTTP 耗时，不含加载；首字/收尾来自单条等速 WebSocket 观测，不是语料集分位数。',
   dataset:'语料', testDate:'测试日期', hardware:'测试硬件', revision:'固定版本', modelCard:'上游模型说明',
   modelsCount:'个模型', envCount:'个独立环境', shared:'共享文件去重后只保存一份；安装占用不含 Python 基础环境、字节码和临时空间。',
-  planHelp:'核实依赖版本和文件元数据，确认后下载完整环境；小型源码依赖可能需要单独构建。',
+  planHelp:'自动核实依赖版本和文件元数据后下载完整环境；小型源码依赖可能需要单独构建。',
   total:'资源总大小（共享依赖去重）', preparingPlan:'正在核实版本与文件大小', prepared:'清单已核实',
   inventory:'核实模型文件', dependencies:'准备完整环境依赖', packaging:'校验并生成导入包',
   queued:'排队中', running:'执行中', ready:'已完成', error:'失败', cancelled:'已取消', starting:'准备中',
@@ -29,12 +30,22 @@ Object.assign(zh, {
   quitConfirm:'退出会取消未完成任务，并关闭下载器。确定退出？', closed:'下载器已关闭，可以关闭此页面。',
   audioBlocked:'浏览器未允许声音，请先点击“试听提示音”。', soundPlayed:'提示音已播放，下载完成会再次响一声。',
   completeLanguages:'语言列表', supplemental:'专用前端 / 原生组件', bytesPrepared:'完整依赖已缓存',
-  metadataReady:'版本与大小已核实；确认后下载文件', pending:'待核实', checking:'正在核实', building:'构建源码依赖', downloading:'正在下载',
+  metadataReady:'版本与大小已核实', pending:'等待中', checking:'正在核实', building:'构建源码依赖', downloading:'正在下载', retrying:'下载源限流，等待重试',
   verification:'清单核实', name:'模型 / 依赖', version:'版本', state:'核实状态',
   saved:'已保存并生效', unsaved:'有未保存修改；当前任务仍使用已保存设置',
   realtimeBadge:'Realtime · 原生实时', segmentedBadge:'非 Realtime · WS 分段预览', auxiliaryBadge:'非 Realtime · 标点',
   adapter:'运行适配器（评测、文件和依赖对应此选项）', taskDirectory:'本任务目录', componentProgress:'组件下载进度',
   selectTarget:'请先选择并保存目标 OpenLocalASR 系统 / 架构',
+  importLocal:'导入本机', importStarted:'正在后台导入；请到“离线导入包”查看结果并安装环境。',
+  returnAdmin:'返回环境安装', embeddedTitle:'模型与环境下载',
+  model:'模型', verifyStage:'核实清单', downloadStage:'下载资源', packageStage:'校验打包',
+  filterJobs:'筛选任务', allJobs:'全部任务', activeJobs:'进行中', resourceProgress:'资源进度',
+  verifiedItems:'已核实条目', downloadedItems:'已完成组件', currentItem:'当前操作',
+  verificationResult:'核实结果', verificationPending:'核实成功后自动继续下载',
+  verificationPassed:'核实通过，已自动进入下载', unknownSize:'大小待核实',
+  viewTask:'查看任务详情', noMatchingJobs:'没有符合筛选条件的任务', created:'创建时间',
+  verified:'已核实', transferPending:'等待下载', resourceTypes:'资源类型',
+  stageProgress:'当前阶段进度', transferProgress:'当前文件传输', stoppedProgress:'任务已停止',
 });
 const en = {
   title:'Offline resource downloader', sound:'Test notification sound', quit:'Quit downloader',
@@ -46,8 +57,8 @@ const en = {
   realtimeHelp:'Segmented models can preview WebSocket audio, but do not perform native streaming inference. Capabilities describe the current adapter.',
   cart:'Download cart', backend:'Target device', includeEnvironments:'Include complete environments',
   targetHelp:'Environments match the saved target OpenLocalASR OS / architecture. CPU-only models remain CPU. Model weights are portable.',
-  review:'Verify files and environment sizes', summary:'Inventory & verification results', submit:'Confirm download & export',
-  ordersHelp:'Each task has its own directory. Open a task for component progress, or arrange another task. Quit cancels unfinished work.',
+  review:'Start download', autoHelp:'Automatically verify models and dependencies, show the results, then download without another confirmation.',
+  ordersHelp:'Each task verifies, downloads and packages automatically. Open it for verification results and component progress. Quit cancels unfinished work.',
   pypi:'Python package mirror', official:'Official PyPI', tsinghua:'Tsinghua mirror', custom:'Custom',
   torchIndex:'PyTorch source', proxy:'HTTP(S) proxy',
   recipes:'Optional environment recipe JSON: requirements / constraints by engine',
@@ -86,20 +97,40 @@ const en = {
   quitConfirm:'Quit and cancel unfinished jobs?', closed:'Downloader closed. You may close this page.',
   audioBlocked:'Allow browser sound by clicking Test notification sound.', soundPlayed:'Sound played. It will play again when the download finishes.',
   completeLanguages:'Language list', supplemental:'Dedicated frontend / native component', bytesPrepared:'Complete dependencies cached',
-  metadataReady:'Versions and sizes verified; files download after confirmation', pending:'Pending', checking:'Verifying', building:'Building source dependency', downloading:'Downloading',
+  metadataReady:'Versions and sizes verified', pending:'Waiting', checking:'Verifying', building:'Building source dependency', downloading:'Downloading', retrying:'Source rate limited; waiting to retry',
   name:'Model / dependency', version:'Version', state:'Verification status',
   realtimeBadge:'Realtime · Native streaming', segmentedBadge:'Non-Realtime · WS segments', auxiliaryBadge:'Non-Realtime · Punctuation',
-  stepSettings:'Connection & settings', stepModels:'Model selection', stepVerify:'Pre-download resolution', stepDownload:'Download & export',
+  stepSettings:'Connection & settings', stepModels:'Model selection', stepDownload:'Download tasks',
   targetPlatform:'Target OpenLocalASR OS / architecture (not the downloader host)', selectTarget:'Select and save the target OpenLocalASR platform',
   connectionMode:'Connection mode', direct:'Direct (disable all proxies)', explicitProxy:'Explicit HTTP(S) proxy',
   environmentProxy:'Use process proxy environment', nextModels:'Next: select models', newTask:'Arrange another task',
   backJobs:'Back to tasks', adapter:'Runtime adapter (measurements, files and dependencies follow this choice)',
   taskDirectory:'Task directory', componentProgress:'Component download progress',
+  importLocal:'Import into this service', importStarted:'Import started. Open Offline packages to view results and install environments.',
+  returnAdmin:'Return to environment installation', embeddedTitle:'Model and environment downloads',
+  model:'Model', verifyStage:'Verify inventory', downloadStage:'Download resources', packageStage:'Check & package',
+  filterJobs:'Filter tasks', allJobs:'All tasks', activeJobs:'In progress', resourceProgress:'Resource progress',
+  verifiedItems:'Verified items', downloadedItems:'Completed components', currentItem:'Current operation',
+  verificationResult:'Verification results', verificationPending:'Downloads start automatically after successful verification',
+  verificationPassed:'Verification passed; download started automatically', unknownSize:'Size pending verification',
+  viewTask:'View task details', noMatchingJobs:'No matching tasks', created:'Created',
+  verified:'Verified', transferPending:'Waiting to download', resourceTypes:'Resource types',
+  stageProgress:'Current stage progress', transferProgress:'Current file transfer', stoppedProgress:'Task stopped',
 };
+if (embedded) {
+  Object.assign(zh, {title:zh.embeddedTitle, quit:zh.returnAdmin,
+    ordersHelp:'下载完成后直接导入本机，再安装并选择对应环境。关闭页面不会停止任务。',
+    footer:'LocalASR 内置下载 · 与独立下载器共用同一流程',
+    wheelMissing:'服务缺少匹配版本产品 wheel；请配置 OPENLOCALASR_WHEELHOUSE 或使用完整安装包。'});
+  Object.assign(en, {title:en.embeddedTitle, quit:en.returnAdmin,
+    ordersHelp:'Import completed downloads directly, then install and select the environment. Closing this page does not stop jobs.',
+    footer:'Built-in LocalASR downloads · Shared standalone workflow',
+    wheelMissing:'Service product wheel missing; configure OPENLOCALASR_WHEELHOUSE or use a complete installer.'});
+}
 let locale = navigator.language.startsWith('zh') ? 'zh' : 'en';
-let catalog = [], selected = new Set(), plan = null, preparation = null, jobs = [], reference = null;
+let catalog = [], selected = new Set(), jobs = [], reference = null;
 let audio = null, stopped = false, polling = false, hasWheel = false, savedSettings = null;
-let activeJobId = null, flowJobId = null;
+let activeJobId = null;
 const variants = new Map();
 const notified = new Set(), environmentSizes = new Map();
 const t = id => (locale === 'zh' ? zh : en)[id] || en[id] || id;
@@ -121,6 +152,7 @@ function lang(code) { try { return new Intl.DisplayNames([locale], {type:'langua
 function action(text, fn, cls) { const el = node('button', text, cls); el.type = 'button'; el.onclick = () => perform(el, fn); return el; }
 async function perform(el, fn) { el.disabled = true; try { await fn(); } catch (e) { notice(e.message, true); } finally { el.disabled = false; } }
 async function api(path, method = 'GET', body) {
+  if (embedded) return parent.localASRDownloads(path, method, body);
   const response = await fetch(path, {method, cache:'no-store', headers:body === undefined ? {} : {'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)});
   let data; try { data = await response.json(); } catch { throw Error(t('connection')); }
   if (!response.ok) throw Error(data.error || t('connection'));
@@ -132,8 +164,7 @@ function tab(name) {
   renderSteps();
 }
 function renderSteps() {
-  const complete = {network:!!savedSettings?.target, catalog:selected.size > 0,
-    verification:!!plan?.prepared, orders:jobs.some(job => job.id === flowJobId && job.status === 'ready')};
+  const complete = {network:!!savedSettings?.target, catalog:selected.size > 0};
   for (const button of document.querySelectorAll('[data-tab]')) button.classList.toggle('done', complete[button.dataset.tab]);
 }
 for (const button of document.querySelectorAll('[data-tab]')) button.onclick = () => tab(button.dataset.tab);
@@ -164,8 +195,7 @@ function benchmark(item) {
   ]);
 }
 function invalidate() {
-  if (preparation && ['queued','running'].includes(preparation.status)) api('/api/jobs/' + preparation.id + '/cancel', 'POST', {}).catch(e => notice(e.message, true));
-  plan = null; preparation = null; flowJobId = null; environmentSizes.clear(); $('plan').hidden = true; $('verifyEmpty').hidden = false; renderCatalog(); renderSteps();
+  environmentSizes.clear(); renderCatalog(); renderSteps();
 }
 function selection() {
   return {models:[...selected], device:$('backend').value, include_environments:$('includeEnvironments').checked, recipes:savedSettings?.recipes || {}, target:savedSettings?.target};
@@ -223,7 +253,8 @@ function renderCatalog() {
     const chosen = selected.has(item.id), card = node('article', undefined, 'card' + (chosen ? ' selected' : ''));
     card.dataset.model = item.id; card.dataset.category = item.category;
     const heading = node('div', undefined, 'model-heading'), identity = node('div');
-    identity.append(node('h3', item.title), node('p', item.id, 'model-id'));
+    const title = node('h3'); title.append(resourceLabel('model', item.title));
+    identity.append(title, node('p', item.id, 'model-id'));
     heading.append(identity, node('span', t(item.category + 'Badge'), 'tag realtime-' + item.category)); card.append(heading);
     if (adapters.length > 1) {
       const label = node('label', t('adapter'), 'adapter-choice'), control = node('select');
@@ -261,57 +292,16 @@ function renderCatalog() {
   $('cartCount').textContent = selected.size; $('cart').replaceChildren();
   for (const id of selected) {
     const item = catalog.find(m => m.id === id), row = node('article', undefined, 'cart-card');
-    row.append(node('h3', item?.title || id), node('p', id, 'model-id'),
+    const title = node('h3'); title.append(resourceLabel('model', item?.title || id));
+    row.append(title, node('p', id, 'model-id'),
       node('span', t(item.category + 'Badge'), 'tag realtime-' + item.category),
-      node('p', item.environment.title, 'small'), node('strong', size(item.inventory?.download_bytes)),
+      resourceLabel('environment', item.environment.title), node('strong', size(item.inventory?.download_bytes)),
       action(t('remove'), () => { selected.delete(id); invalidate(); }));
     row.lastChild.setAttribute('aria-label', t('remove') + ' ' + id); $('cart').append(row);
   }
   if (!selected.size) $('cart').append(node('p', t('empty')));
   $('review').disabled = !selected.size || !savedSettings?.target;
   renderSteps();
-}
-function renderPlan() {
-  renderSteps();
-  $('plan').hidden = !plan; $('verifyEmpty').hidden = !!plan; if (!plan) return;
-  const el = $('planBody');
-  el.replaceChildren(node('p', `${plan.models.length} ${t('modelsCount')} · ${plan.environments.length} ${t('envCount')}`),
-    node('p', `${plan.target.os} / ${plan.target.arch} · Python ${plan.target.python}`));
-  if (!plan.prepared) {
-    el.append(node('p', preparation && ['queued','running'].includes(preparation.status) ? t('preparingPlan') : t('planHelp'), 'small'));
-    if (preparation) {
-      el.append(node('p', `${t(preparation.phase)} · ${preparation.item || ''}`, 'small'));
-      if (preparation.error) el.append(node('p', `${preparation.error} · ${t('retry')}`, 'error'));
-      if (['queued','running'].includes(preparation.status)) el.append(action(t('cancel'), async () => {
-        preparation = await api('/api/jobs/' + preparation.id + '/cancel', 'POST', {}); renderPlan();
-      }));
-    }
-  } else {
-    el.append(node('p', t('prepared'), 'success'), facts([[t('modelBytes'), exact(plan.model_download_bytes)],
-      [t('environmentBytes'), exact(plan.environment_download_bytes)], [t('total'), exact(plan.download_bytes)]]));
-  }
-  const entries = Object.values(preparation?.verification || {});
-  if (entries.length) {
-    const wrap=node('div', undefined, 'verification-table'), table=node('table'), head=node('thead'), row=node('tr'), body=node('tbody');
-    for (const key of ['name','version','exactBytes','state']) row.append(node('th', t(key)));
-    head.append(row);
-    for (const item of entries) {
-      const tr=node('tr'); tr.dataset.state=item.state;
-      tr.append(node('td',item.name),node('td',item.version || '—'),node('td',size(item.bytes)),node('td',(item.state==='ready'?'✓ ':'')+t(item.state)));
-      body.append(tr);
-    }
-    table.append(head,body); wrap.append(table); el.append(wrap);
-  }
-  for (const group of plan.environments) {
-    const content = [node('p', `${group.recipe.device.toUpperCase()} · ${group.models.join(', ')}`, 'small')];
-    if (group.files) content.push(facts([[t('environmentBytes'), exact(group.download_bytes)],
-      ...(Number.isFinite(group.installed_bytes_estimate) ? [[t('installedEstimate'), exact(group.installed_bytes_estimate)]] : [])]), node('p', t(group.locked ? 'metadataReady' : 'bytesPrepared'), 'small'), filesTable(group.files));
-    el.append(details(group.title || group.recipe.engine, content));
-  }
-  for (const model of plan.models) if (model.inventory) el.append(details(model.title + ' · ' + size(model.inventory.download_bytes), [filesTable(model.inventory.files)]));
-  el.append(node('p', t('shared'), 'small'));
-  $('submit').disabled = !plan.prepared || !!plan.environments.length && !hasWheel;
-  if (plan.environments.length && !hasWheel) el.append(node('p', t('wheelMissing'), 'error'));
 }
 async function unlockAudio() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); await audio.resume(); return audio.state === 'running'; } catch { return false; } }
 function beep() {
@@ -322,80 +312,203 @@ function beep() {
   oscillator.connect(gain); gain.connect(audio.destination); oscillator.start(); oscillator.stop(audio.currentTime + .36); return true;
 }
 $('sound').onclick = async () => { const ok = await unlockAudio(); if (ok) beep(); notice(t(ok ? 'soundPlayed' : 'audioBlocked'), !ok); };
+function resourceIcon(kind) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'resource-icon ' + kind);
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', kind === 'model'
+    ? 'M12 3 3 8l9 5 9-5-9-5ZM3 8v9l9 5 9-5V8M12 13v9'
+    : 'M4 4h16v6H4zM4 14h16v6H4zM7 7h1M7 17h1M12 7h5M12 17h5');
+  svg.append(path); return svg;
+}
+function resourceLabel(kind, text) {
+  const el = node('span', undefined, 'resource-label');
+  el.dataset.kind = kind; el.append(resourceIcon(kind), node('span', text)); return el;
+}
+function stageOf(job) {
+  return job.stage || (job.status === 'ready' ? 'complete' : job.phase === 'packaging' ? 'packaging' : job.plan.prepared ? 'download' : 'verification');
+}
+function stageTrack(job) {
+  const track = node('ol', undefined, 'stage-track'), stage = stageOf(job);
+  const current = ['verification','download','packaging','complete'].indexOf(stage);
+  ['verifyStage','downloadStage','packageStage'].forEach((label, index) => {
+    const item = node('li', undefined, index < current ? 'done' : index === current ? 'current' : '');
+    if (index === current) item.setAttribute('aria-current', 'step');
+    item.append(node('span', index < current ? '✓' : String(index + 1), 'stage-dot'), node('span', t(label)));
+    track.append(item);
+  });
+  return track;
+}
+function componentRows(job) {
+  const components = new Map();
+  for (const model of job.plan.models) components.set('models:' + model.id,
+    {name:model.id, title:model.title, group:'models', state:'pending', bytes:model.inventory?.download_bytes});
+  for (const group of job.plan.environments) for (const file of group.files || []) components.set(group.id + ':' + file.name,
+    {name:file.name, group:group.id, version:file.version, state:'pending', bytes:file.bytes});
+  for (const [key, value] of Object.entries(job.components || {})) components.set(key, {...components.get(key), ...value});
+  return [...components.values()];
+}
+function componentState(job, component) {
+  if (job.status === 'ready') return 'ready';
+  if (['cancelled','error'].includes(job.status) && !['ready','cached','error'].includes(component.state)) return job.status;
+  return component.state;
+}
+function meter(state, received, total, label) {
+  const progress = node('progress'); progress.max = 100; progress.setAttribute('aria-label', label);
+  if (['ready','cached'].includes(state)) progress.value = 100;
+  else if (total > 0) progress.value = Math.min(100, (received || 0) / total * 100);
+  else if (!['running','checking','preparing','downloading','retrying','building','verifying'].includes(state)) progress.value = 0;
+  return progress;
+}
+function jobProgress(job) {
+  const wrap = node('div', undefined, 'job-progress'), stage = stageOf(job);
+  const verified = Object.values(job.verification || {}), components = componentRows(job);
+  const terminal = ['error','cancelled'].includes(job.status);
+  let text = t('queued');
+  if (job.status === 'ready') text = t('finished');
+  else if (job.status !== 'queued') {
+    if (stage === 'verification') text = `${t('verifiedItems')} · ${verified.filter(item => item.state === 'ready').length} / ${verified.length || '—'}`;
+    else if (stage === 'packaging') text = `${t('packageStage')} · ${size(job.received)} / ${size(job.total)}`;
+    else text = `${t('downloadedItems')} · ${components.filter(item => ['ready','cached'].includes(item.state)).length} / ${components.length}`;
+  }
+  wrap.append(node('p', text, 'progress-summary'));
+  // The byte counter describes the current operation, never a fictitious overall percentage.
+  if (job.status !== 'ready' && job.status !== 'queued') {
+    wrap.append(node('p', `${terminal ? t('stoppedProgress') : t(job.phase)}${job.item ? ' · ' + job.item : ''}`, 'small current-item'));
+    wrap.append(meter(terminal ? job.status : job.state || 'running', job.received, job.total, t('stageProgress')));
+    if (stage === 'download' && job.total > 0) wrap.append(node('p', `${t('transferProgress')} · ${size(job.received)} / ${size(job.total)}`, 'small'));
+  }
+  return wrap;
+}
+function resourceCounts(job) {
+  const row = node('div', undefined, 'resource-counts');
+  row.append(resourceLabel('model', `${job.plan.models.length} ${t('modelsCount')}`),
+    resourceLabel('environment', `${job.plan.environments.length} ${t('envCount')}`));
+  return row;
+}
+let renderedJobs = '';
 function renderJobs() {
   const downloads = jobs.filter(job => job.kind !== 'preparation');
+  const signature = JSON.stringify([downloads, locale, $('jobFilter').value]);
+  if (signature === renderedJobs) return;
+  renderedJobs = signature;
+  const focused = document.activeElement?.dataset.control;
   $('orderCount').textContent = downloads.length; $('jobs').replaceChildren();
+  $('jobStats').replaceChildren(facts([[t('allJobs'), downloads.length],
+    [t('activeJobs'), downloads.filter(job => ['queued','running'].includes(job.status)).length],
+    [t('ready'), downloads.filter(job => job.status === 'ready').length],
+    [t('error'), downloads.filter(job => job.status === 'error').length]], 'task-counts'));
+  const filter = $('jobFilter').value;
   for (const job of [...downloads].reverse()) {
+    if (filter === 'active' ? !['queued','running'].includes(job.status) : filter !== 'all' && job.status !== filter) continue;
     const el = node('article', undefined, 'job'); el.dataset.job = job.id; el.dataset.status = job.status;
     const head = action('', () => { activeJobId = job.id; renderJobDetail(); tab('jobDetail'); }, 'job-select job-head');
-    head.append(node('h3', job.plan.models.map(m => m.title).join(' · ')), node('span', t(job.status), job.status === 'ready' ? 'success' : job.status === 'error' ? 'error' : 'tag'));
-    el.append(head, node('p', t(job.phase) + (job.item ? ' · ' + job.item : ''), 'model-list'));
-    const progress = node('progress'); progress.max = 100; progress.setAttribute('aria-label', t(job.phase));
-    if (job.status === 'ready') progress.value = 100;
-    else if (job.total > 0) progress.value = Math.min(100, job.received / job.total * 100);
-    else if (job.status !== 'running') progress.value = 0;
-    el.append(progress, node('p', `${job.completed}/${job.steps} ${t('steps')}` + (job.total > 0 ? ` · ${size(job.received)} / ${size(job.total)}` : '')));
+    head.dataset.control = 'open-' + job.id;
+    head.setAttribute('aria-label', t('viewTask') + ' · ' + job.plan.models.map(m => m.title).join(' · '));
+    head.append(node('h3', job.plan.models.map(m => m.title).join(' · ')), node('span', t(job.status), 'status-badge ' + job.status));
+    el.append(head, resourceCounts(job), stageTrack(job), jobProgress(job));
     if (job.error) el.append(node('p', job.error, 'error'));
     el.append(node('p', `${job.id.slice(0,8)} · ${job.plan.target.os} / ${job.plan.target.arch}`, 'small'));
     jobActions(el, job);
     $('jobs').append(el);
   }
-  if (!downloads.length) $('jobs').append(node('p', t('noJobs')));
+  if (!$('jobs').children.length) $('jobs').append(node('p', t(downloads.length ? 'noMatchingJobs' : 'noJobs'), 'empty-state'));
   renderJobDetail(); renderSteps();
+  if (focused) document.querySelector(`[data-control="${focused}"]`)?.focus({preventScroll:true});
 }
 function jobActions(el, job) {
   if (job.status === 'ready') {
-    const link = node('a', t('download'), 'button'); link.href = '/api/jobs/' + job.id + '/export'; link.download = '';
-    el.append(link, node('p', exact(job.result.bytes)));
-  } else if (['queued','running'].includes(job.status)) el.append(action(t('cancel'), async () => { await api('/api/jobs/' + job.id + '/cancel', 'POST', {}); await refresh(); }));
+    if (embedded) {
+      el.append(action(t('importLocal'), async () => {
+        await api('/api/jobs/' + job.id + '/import', 'POST', {});
+        notice(t('importStarted'));
+      }));
+    } else {
+      const link = node('a', t('download'), 'button'); link.href = '/api/jobs/' + job.id + '/export'; link.download = '';
+      el.append(link);
+    }
+    el.append(node('p', exact(job.result.bytes)));
+  } else if (['queued','running'].includes(job.status)) {
+    const button = action(t('cancel'), async () => { await api('/api/jobs/' + job.id + '/cancel', 'POST', {}); await refresh(); });
+    button.dataset.control = 'cancel-' + el.id + job.id; el.append(button);
+  }
+}
+function verificationPanel(job) {
+  const passed = job.plan.prepared, panel = details(t('verificationResult'), []);
+  panel.className = 'verification-panel'; panel.dataset.detail = 'verification';
+  panel.open = !passed;
+  panel.append(node('p', t(passed ? 'verificationPassed' : 'verificationPending'), passed ? 'success' : 'small'));
+  if (passed) panel.append(facts([[t('modelBytes'), size(job.plan.model_download_bytes)],
+    [t('environmentBytes'), size(job.plan.environment_download_bytes)], [t('total'), size(job.plan.download_bytes)]]));
+  const entries = Object.values(job.verification || {});
+  if (entries.length) {
+    const wrap = node('div', undefined, 'verification-table'), table = node('table'), head = node('thead'), row = node('tr'), body = node('tbody');
+    for (const key of ['name','version','exactBytes','state']) row.append(node('th', t(key)));
+    head.append(row);
+    for (const item of entries) {
+      const tr = node('tr'), identity = node('td'); tr.dataset.state = item.state;
+      identity.append(resourceLabel(item.group === 'models' ? 'model' : 'environment', item.name));
+      tr.append(identity, node('td', item.version || '—'), node('td', size(item.bytes)), node('td', t(item.state === 'ready' ? 'verified' : item.state)));
+      body.append(tr);
+    }
+    table.append(head, body); wrap.append(table); panel.append(wrap);
+  }
+  for (const model of job.plan.models) if (model.inventory) {
+    const item = details(model.title, [filesTable(model.inventory.files)]); item.dataset.detail = 'files-' + model.id; panel.append(item);
+  }
+  for (const group of job.plan.environments) if (group.files) {
+    const item = details(group.title || group.recipe.engine, [filesTable(group.files)]); item.dataset.detail = 'files-' + group.id; panel.append(item);
+  }
+  panel.append(node('p', t('shared'), 'small')); return panel;
+}
+function componentCard(job, component) {
+  const item = node('div', undefined, 'component'), state = componentState(job, component), total = component.total || component.bytes;
+  item.dataset.component = `${component.group}:${component.name}`; item.dataset.state = state;
+  const head = node('div', undefined, 'component-head');
+  head.append(node('strong', component.title || component.name), node('span', t(state === 'pending' && job.plan.prepared ? 'transferPending' : state), 'status-badge ' + state));
+  item.append(head);
+  if (component.version) item.append(node('p', component.version, 'small'));
+  item.append(meter(state, component.received, total, component.name),
+    node('p', Number.isFinite(total) ? `${size(['ready','cached'].includes(state) ? total : component.received || 0)} / ${size(total)}` : t('unknownSize'), 'small'));
+  return item;
 }
 function renderJobDetail() {
   const job = jobs.find(item => item.id === activeJobId), el = $('jobBody');
   if (!job) { el.replaceChildren(); return; }
+  const expanded = new Map([...el.querySelectorAll('details[data-detail]')].map(item => [item.dataset.detail, item.open]));
+  const sameJob = el.dataset.job === job.id; el.dataset.job = job.id;
   el.replaceChildren(node('h2', job.plan.models.map(model => model.title).join(' · ')),
-    node('p', `${job.id} · ${t(job.status)} · ${job.plan.target.os} / ${job.plan.target.arch}`),
-    node('p', t('taskDirectory')), node('code', job.directory || '—'));
+    node('p', `${job.id.slice(0,8)} · ${t(job.status)} · ${job.plan.target.os} / ${job.plan.target.arch}`));
+  if (job.created_at) el.append(node('p', `${t('created')} · ${new Date(job.created_at * 1000).toLocaleString(locale)}`, 'small'));
+  el.append(resourceCounts(job), stageTrack(job), jobProgress(job));
   if (job.error) el.append(node('p', job.error, 'error'));
-  el.append(node('h3', t('componentProgress')));
-  const components = new Map();
-  for (const model of job.plan.models) components.set('models:' + model.id,
-    {name:model.id, group:'models', state:'pending', bytes:model.inventory?.download_bytes});
-  for (const group of job.plan.environments) for (const file of group.files || []) components.set(group.id + ':' + file.name,
-    {name:file.name, group:group.id, version:file.version, state:'pending', bytes:file.bytes});
-  for (const [key, value] of Object.entries(job.components || {})) components.set(key, {...components.get(key), ...value});
-  for (const [key, value] of Object.entries(job.verification || {})) components.set(key, {...components.get(key), ...value});
-  for (const component of components.values()) {
-    const item = node('div', undefined, 'component');
-    item.dataset.component = `${component.group}:${component.name}`;
-    const state = job.status === 'ready' ? 'ready' : ['cancelled','error'].includes(job.status) && ['pending','downloading','preparing','checking'].includes(component.state) ? job.status : component.state;
-    item.append(node('strong', component.name + (component.version ? ' · ' + component.version : '')), node('p', t(state), state === 'ready' || state === 'cached' ? 'success' : 'small'));
-    const progress = node('progress'), total = component.total || component.bytes;
-    progress.max = 100; progress.setAttribute('aria-label', component.name);
-    if (['ready','cached'].includes(state)) progress.value = 100;
-    else if (total > 0) progress.value = Math.min(100, (component.received || 0) / total * 100);
-    else if (state === 'pending' || state === 'cancelled' || state === 'error') progress.value = 0;
-    item.append(progress, node('p', `${size(component.received || (state === 'ready' ? total : 0))} / ${size(total)}`, 'small'));
-    el.append(item);
+  el.append(verificationPanel(job), node('h3', t('resourceProgress')));
+  const components = componentRows(job), models = node('section', undefined, 'resource-group');
+  models.append(resourceLabel('model', t('model')));
+  for (const component of components.filter(item => item.group === 'models')) models.append(componentCard(job, component));
+  el.append(models);
+  for (const group of job.plan.environments) {
+    const rows = components.filter(item => item.group === group.id), section = node('section', undefined, 'resource-group');
+    section.append(resourceLabel('environment', `${t('environment')} · ${group.title || group.recipe.engine}`),
+      node('p', `${group.recipe.device.toUpperCase()} · ${group.models.join(', ')}`, 'small'),
+      node('p', `${t('downloadedItems')} · ${rows.filter(item => ['ready','cached'].includes(componentState(job, item))).length} / ${rows.length || '—'}`));
+    if (!rows.length) section.append(node('p', t('unknownSize'), 'small'));
+    else {
+      const files = details(t('componentProgress'), rows.map(item => componentCard(job, item)));
+      files.dataset.detail = group.id; files.open = true; section.append(files);
+    }
+    el.append(section);
   }
   jobActions(el, job);
+  const directory = details(t('taskDirectory'), [node('code', job.directory || '—')]); directory.dataset.detail = 'directory'; el.append(directory);
   if (job.result?.sha256) el.append(node('code', 'SHA-256 ' + job.result.sha256));
+  if (sameJob) for (const item of el.querySelectorAll('details[data-detail]')) if (expanded.has(item.dataset.detail)) item.open = expanded.get(item.dataset.detail);
 }
 async function refresh(initial = false) {
   if (polling || stopped) return; polling = true;
   try {
     jobs = (await api('/api/jobs')).jobs;
-    if (preparation) {
-      const updated = jobs.find(job => job.id === preparation.id);
-      if (updated) {
-        const changed = preparation.status !== updated.status; preparation = updated;
-        if (updated.status === 'ready') {
-          plan = updated.result.plan;
-          for (const group of plan.environments) environmentSizes.set(group.recipe.engine + '-' + group.recipe.device, group);
-          if (changed) renderCatalog();
-        }
-        if (changed || updated.status !== 'ready') renderPlan();
-      }
-    }
     for (const job of jobs) if (job.kind !== 'preparation' && job.status === 'ready' && !notified.has(job.id)) {
       notified.add(job.id); if (!initial) { beep(); notice(t('finished')); }
     }
@@ -403,20 +516,14 @@ async function refresh(initial = false) {
   } finally { polling = false; }
 }
 $('review').onclick = () => perform($('review'), async () => {
-  if (preparation && ['queued','running'].includes(preparation.status)) await api('/api/jobs/' + preparation.id + '/cancel', 'POST', {});
-  plan = await api('/api/plan', 'POST', selection()); preparation = null; renderPlan(); tab('verification');
-  if (!plan.environments.length || hasWheel) {
-    preparation = await api('/api/preparations', 'POST', {selection:selection()});
-    renderPlan();
-  }
+  if ($('includeEnvironments').checked && !hasWheel) throw Error(t('wheelMissing'));
+  await unlockAudio();
+  const job = await api('/api/jobs', 'POST', {selection:selection()});
+  activeJobId = job.id; jobs.push(job); renderJobs(); renderJobDetail(); tab('jobDetail');
+  notice(t('submitted'));
 });
-$('submit').onclick = async () => { await unlockAudio(); perform($('submit'), async () => {
-  if (!plan?.prepared || preparation?.status !== 'ready') throw Error(t('changed'));
-   const job = await api('/api/jobs', 'POST', {selection:selection(), prepared_id:preparation.id});
-   flowJobId = job.id;
-  notice(t('submitted')); tab('orders'); await refresh();
-}); };
 $('quit').onclick = () => perform($('quit'), async () => {
+  if (embedded) { parent.document.getElementById('tab-offline').click(); return; }
   if (!confirm(t('quitConfirm'))) return;
   await api('/api/quit', 'POST', {}); stopped = true;
   for (const el of document.querySelectorAll('button,input,select,textarea')) el.disabled = true;
@@ -428,6 +535,7 @@ for (const id of ['recipes','hfEndpoint','indexUrl','torchIndex','proxy','target
 for (const id of ['mirror','hfSource','torchSource','connectionMode','targetPlatform']) $(id).onchange = () => { sourceControls(); settingsState(); };
 $('nextModels').onclick = () => tab('catalog');
 $('backJobs').onclick = () => tab('orders');
+$('jobFilter').onchange = renderJobs;
 $('newTask').onclick = () => { selected.clear(); invalidate(); tab('network'); };
 $('resetSettings').onclick = restoreSettings;
 $('saveSettings').onclick = () => perform($('saveSettings'), async () => {
@@ -447,7 +555,7 @@ function translate() {
   const selectedLanguage = $('languageFilter').value;
   $('languageFilter').replaceChildren(new Option(t('allLanguages'), ''));
   for (const code of [...new Set(catalog.flatMap(m => m.languages.codes))].sort((a,b) => lang(a).localeCompare(lang(b), locale))) $('languageFilter').append(new Option(lang(code), code));
-  $('languageFilter').value = selectedLanguage; renderCatalog(); renderPlan(); renderJobs(); settingsState();
+  $('languageFilter').value = selectedLanguage; renderCatalog(); renderJobs(); settingsState();
 }
 $('locale').onchange = () => { locale = $('locale').value; translate(); };
 translate();
