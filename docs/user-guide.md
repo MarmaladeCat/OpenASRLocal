@@ -51,17 +51,40 @@ Open `http://127.0.0.1:10095/admin` (or `/settings`), set and confirm a manageme
 hashed in the private SQLite database. Sessions last 30 minutes and are invalidated on logout/restart.
 Then:
 
-1. In **Model selection**, find a model and choose **Configure model**. Download its weights here
-   or import a complete artifact under `models/<catalog-id>`.
-2. In **Model settings**, configure its name, devices, supported precision and capacity. Engine and
-   environment are paired with the model and CPU/CUDA backend. Install the paired environment here
-   if it is not bundled; Qwen uses its own Transformers environment. Missing weights can download
-   automatically unless offline mode is enabled.
-3. Click **Deploy & activate** to save, select and actually load the model onto its configured hardware.
-4. Wait for `ready`; each replica first completes one warmup and three timed synthetic-audio inferences.
+1. **Service status** shows readiness, active model and hardware (CPU or a discovered CUDA index),
+   local available models and enabled downstream-key count; active recognition sessions are separate.
+2. **Available models** marks local models with a green edge and selected cards with an accent outline.
+   Task cards show their unique ID, actual stage, per-resource progress and terminal errors.
+   Open a stage or **Task details** for the shared downloader's full inventory and progress view.
+   Select multiple uninstalled cards and submit once to download models and
+   their environments as one FIFO task. Successful downloads import automatically. Offline users
+   can upload the downloader's tar.bz2 or a legacy ZIP; import results remain visible.
+   **Network & storage settings** opens the same settings used by the downloader: PyPI, Hugging Face,
+   PyTorch, direct/explicit/process proxy, shared work directory and package output directory.
+   Saved non-sensitive defaults survive restart; proxy credentials are session-only. New tasks take
+   their own snapshot; retry keeps the original snapshot. To use changed sources on a failed task,
+   choose **New task with current defaults** in its details.
+   Service downloads are fixed to the service host platform, checked by the API as well as the UI.
+   The standalone downloader retains cross-platform preparation. Installation and activation remain
+   separate operations. A container's proxy `localhost` refers to that container, not the browser.
+3. In **Model deployment**, select one local model card and a discovered device. Configure its name,
+   supported precision and capacity. Engine/environment follow the model and CPU/CUDA backend.
+   Install the paired or imported environment if needed; Qwen uses its own Transformers environment.
+   The default submits exactly one device. Historical multi-replica profiles are available only through
+   **Advanced replicas → Enable multiple replicas**. Download commands for missing or local models
+   remain available in a separate selector under **Available models → Download commands**.
+   GPU choices distinguish index (`cuda:0`) and stable UUID (`cuda:GPU-…`) bindings. Editing preserves
+   the saved form exactly; a UUID follows its discovered GPU when indices change. A missing device
+   stays selected and blocks saving until it returns or you explicitly select another device.
+4. Click **Deploy & activate** to save, select and actually load the model onto its configured hardware.
+5. Wait for `ready`; each replica first completes one warmup and three timed synthetic-audio inferences.
    **Evaluation results** shows load time, median inference, RTF and historical FLEURS references separately.
    Synthetic speed is not speech accuracy; historical results do not measure this computer.
-5. By default you can save several named deployments but only the selected one loads, including after restart. Recognition requests never download or switch models. To keep several models resident on one port, start with `--serving-mode shared` (or `OPENLOCALASR_SERVING_MODE=shared`).
+6. **Downstream management** creates, renames, disables, enables and revokes recognition keys.
+   **Evaluation results** keeps unknown metrics unknown and separates current synthetic probes
+   from dated corpus measurements.
+
+By default you can save several named deployments but only the selected one loads, including after restart. Recognition requests never download or switch models. To keep several models resident on one port, start with `--serving-mode shared` (or `OPENLOCALASR_SERVING_MODE=shared`).
 
 Changes persist atomically and restore on restart. Updating/removing a deployment waits for active
 sessions to drain. Closing the browser leaves service and inference running. An empty installation

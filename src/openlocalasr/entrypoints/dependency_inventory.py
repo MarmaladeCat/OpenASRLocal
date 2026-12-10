@@ -8,6 +8,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -526,7 +527,17 @@ def download_locked(files, destination, root, opener, progress):
             finally:
                 data.close()
             source = target
+            # Publish each complete approved wheel immediately. A later transfer
+            # or closure failure must not discard large, already verified files.
+            if expected:
+                cached.parent.mkdir(parents=True, exist_ok=True)
+                temporary = cached.with_suffix(".partial")
+                from .download_worker import link_or_copy
+                temporary.unlink(missing_ok=True)
+                link_or_copy(source, temporary)
+                os.replace(temporary, cached)
         if source != destination / filename:
             from .download_worker import link_or_copy
             link_or_copy(source, destination / filename)
-        progress(name=record["name"], version=record["version"], state="ready", bytes=record["bytes"])
+        progress(name=record["name"], version=record["version"], state="ready",
+                 bytes=record["bytes"], received=record["bytes"])

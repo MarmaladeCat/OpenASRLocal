@@ -15,6 +15,12 @@
 不接受任意本地文件路径，导出包保留以供复用。内置入口没有 `quit` API。
 静态页面和资源与 `/admin` 一样公开，但全部数据与操作都需要鉴权。
 
+内置设置始终返回当前服务宿主目标；设置、规划、预核实及任务提交对异平台目标返回 400，
+包括显式传入网络设置的请求；省略目标时固定使用宿主。新任务复制已保存默认值，之后修改
+设置不会改变活动/排队任务来源。重试保留原快照，要应用新来源应新建任务。服务两处 UI
+创建入口均请求 `auto_import:true`；API 仍可省略此字段创建仅导出任务。导入持续占用 FIFO，
+仅发布成功才出现 `import_result`；导出端点保留真实完成的归档。
+
 以下接口均要求管理会话，识别 Key 访问返回 403：
 
 - `GET /v1/models` 和 `POST /v1/models/refresh` 返回即时本地模型状态及
@@ -96,7 +102,7 @@ POST 使用 JSON，并检查同源。
   每个模型包含用于单卡适配器分组的 `family`、分类、语言、能力、运行环境、固定文件清单及准确模型 ID 对应的评测值；
   `benchmark_reference` 与设置页使用同一份人工维护的记录。
 - `GET /api/settings`：已生效的 `network`、`mirror`、`hf_source`、`torch_source`、
-  `recipes`、`work_directory`、`target`。目标接受 `windows-amd64`、`linux-amd64`、`linux-arm64`
+  `recipes`、`work_directory`、`export_directory`、`target`。目标接受 `windows-amd64`、`linux-amd64`、`linux-arm64`
   或返回的平台对象（CPython 3.12、Linux glibc 2.36）；null 表示尚未选择。
   `network.connection` 为 `direct`、`proxy` 或 `environment`；直连移除继承的全部代理变量。
   `POST /api/settings` 校验并保存同一对象，后续任务才使用新值。
@@ -111,12 +117,14 @@ POST 使用 JSON，并检查同源。
    文件和去重字节总量；`locked:true` 环境表示元数据已解析的 wheels，
    仅在已知时提供展开占用估计。该兼容接口不再用于单次提交的界面流程。
 - `POST /api/jobs`：`{selection:<计划输入>}` 使用已保存设置，
-  也兼容旧客户端显式单任务 `network` 对象；
+  或显式单任务 `network` 对象。可选绝对路径 `export_directory` 覆盖该任务的导出默认值，
+  不搬移缓存。内置调用方可设 `auto_import:true`，导出后在同一串行槽位中导入，
+  返回 `import_result`；
   返回 202 排队任务；最多八个排队/执行任务，依次执行。
    工作进程在同一任务 ID 下先核实完整清单，再自动下载和打包。
    可选 `prepared_id` 复用已核实的选择和来源，不一致时拒绝。仅核实的准备任务没有可下载的 ZIP。
-- `GET /api/jobs`：进度及保留结果，状态 `queued`、`running`、`ready`、`error`、`cancelled`，
-   `stage` 为 `verification`、`download`、`packaging` 或 `complete`；
+- `GET /api/jobs`：进度及保留结果，状态 `queued`、`running`、`paused`、`stopped`、
+   `ready`、`error` 或旧版 `cancelled`；`stage` 为 `verification`、`download`、`packaging`、`import` 或 `complete`；
    `phase` 及接收/总字节数表示当前操作，不代表整个任务的百分比。
    `verification` 保留 group/name/version/bytes/state 核实结果；
    `components` 独立保留模型及环境文件的传输状态和 received 字节，避免核实结果被下载覆盖。
@@ -124,10 +132,18 @@ POST 使用 JSON，并检查同源。
    `created_at` 为提交时间（Unix 秒）。`directory` 指向此任务唯一的 `tasks/<id>/` 目录；
   导出文件与其他任务及共享缓存分开存放。
 - `POST /api/jobs/{id}/cancel`：取消自有工作进程树。
-- `GET /api/jobs/{id}/export`：鉴权下载已完成 ZIP。
+- `POST /api/jobs/{id}/pause|stop`：回收工作进程树、保留可复用缓存，写为暂停/停止，不自动继续。
+- `POST /api/jobs/{id}/resume|retry`：同 ID 的暂停/停止/失败任务重新排队，保留来源和已核实文件；
+  导出失败后重试不重下有效内容。
+- `POST /api/jobs/{id}/delete`：等待执行停止，删除记录与专属缓存；保留共享模型/wheel 和导出产物。
+- `GET /api/jobs/{id}/export`：鉴权下载已完成 tar.bz2（旧任务仍可为 ZIP）。
 - `POST /api/quit`：关闭监听并取消未完成任务。
 
 这些下载器内部路由不改变识别协议 v1；详见[下载器及文件格式](offline-packages.zh-CN.md)。
+
+`POST /v1/offline/packages` 接受 `application/x-bzip2`、`application/zip` 或
+`application/octet-stream`，不依赖扩展名信任内容。tar 以 manifest 为首个成员，
+只允许普通非稀疏文件，沿用 v1/v2 清单和哈希契约。
 
 ## 当前服务发现
 

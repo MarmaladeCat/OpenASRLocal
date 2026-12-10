@@ -123,7 +123,7 @@ def file_url(spec, record, hf_endpoint):
             f"{quote(spec.revision, safe='')}/{quote(record['path'], safe='/')}")
 
 
-def transfer_files(spec, inventory, destination, opener, hf_endpoint, progress):
+def transfer_files(spec, inventory, destination, opener, hf_endpoint, progress, *, reuse=False, verify_only=False):
     """Transfer exactly the approved paths, lengths and digests; never re-resolve a branch."""
     destination = Path(destination)
     received = 0
@@ -133,6 +133,22 @@ def transfer_files(spec, inventory, destination, opener, hf_endpoint, progress):
         target.parent.mkdir(parents=True, exist_ok=True)
         digest = (hashlib.sha256() if verified["algorithm"] == "sha256" else
                   hashlib.sha1(f"blob {verified['bytes']}\0".encode()))
+        if target.is_symlink():
+            raise ValueError("model staging contains a link")
+        if reuse and target.is_file():
+            cached = digest.copy()
+            with target.open("rb") as existing:
+                for chunk in iter(lambda: existing.read(1024**2), b""):
+                    cached.update(chunk)
+            if target.stat().st_size == verified["bytes"] and cached.hexdigest() == verified["digest"]:
+                received += verified["bytes"]
+                progress(received, inventory["download_bytes"])
+                continue
+            if verify_only:
+                raise ValueError("cached model failed inventory validation")
+            target.unlink()
+        if verify_only:
+            raise ValueError("cached model file is missing")
         request = Request(file_url(spec, verified, hf_endpoint),
                           headers={"User-Agent": "OpenLocalASR/" + __version__})
         try:

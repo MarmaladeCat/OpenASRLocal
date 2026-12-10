@@ -44,6 +44,8 @@
           <article><span data-i="serviceState">Service state</span><strong id="status"></strong><small id="servingMode"></small></article>
           <article><span data-i="activeModel">Active model</span><strong id="activeModel"></strong><small id="activeArtifact"></small></article>
           <article><span data-i="sessions">Active sessions</span><strong id="sessions">0</strong><small id="queueStatus"></small></article>
+          <article><span data-i="availableModels">Available models</span><strong id="availableCount">0</strong></article>
+          <article><span data-i="downstreamCount">Enabled downstream keys</span><strong id="downstreamCount">0</strong></article>
         </div>
         <div class="info-card"><h3 data-i="activeSettings">Active model settings</h3><div id="activeDetails"></div><p id="serviceError" class="error"></p><button id="manageModels" data-i="manageModels">Manage models</button></div>
         <h3 data-i="hardware">Host devices</h3><p data-i="hardwareHelp">GPU discovery does not establish runtime availability or successful inference.</p><div id="devices" class="grid"></div>
@@ -53,7 +55,10 @@
         <label class="search"><span data-i="searchModels">Find a model</span><input id="modelSearch" type="search" autocomplete="off"></label>
         <div class="info-card"><p data-i="modelDirectoryHelp">Place complete model files under this server directory / model ID, then refresh. Directory discovery does not verify recognition quality.</p><code id="modelsDirectory"></code><div class="actions"><button id="refreshModels" data-i="refreshModels">Refresh local models</button></div></div>
         <details id="downloadInstructions" class="info-card" hidden><summary data-i="downloadCommands">Download commands</summary><p id="commandModel"></p><p data-i="commandsHelp">Run all commands for one tool on the machine holding the model directory. The product downloader verifies upstream hashes. Git clone alone may leave LFS pointers. Review the destination when downloading on another machine.</p><label><span data-i="commandShell">Command shell</span><select id="commandShell"><option value="posix">POSIX sh</option><option value="powershell">PowerShell</option><option value="cmd">Windows cmd</option></select></label><div id="commandList"></div></details>
-        <div id="modelList" class="grid"></div>
+        <div class="model-toolbar"><div><strong data-i="downloadWorkspace">Download workspace</strong><p id="downloadNetworkSummary"></p><p data-i="networkScope">These settings apply to download tasks; environment installation and model activation are separate.</p></div><div class="actions"><button id="downloadSettings" data-i="downloadSettings">Network & storage settings</button><button id="viewDownloads" data-i="viewDownloads">All tasks & progress</button></div></div>
+        <div class="actions"><button id="downloadSelected" class="primary" data-i="downloadSelected">Download selected models & environments</button><button id="importModels" data-i="importPackage">Import package</button></div>
+        <details class="info-card"><summary data-i="downloadCommands">Download commands</summary><label><span data-i="model">Model</span><select id="commandChoice"></select></label><button id="availableCommands" data-i="downloadCommands">Download commands</button></details>
+        <div id="modelBatches"></div><div id="modelList" class="grid"></div>
       </section>
       <section id="page-downloads" role="tabpanel" aria-labelledby="tab-downloads" hidden>
         <h2 data-i="onlineDownloads">Downloads</h2>
@@ -63,7 +68,7 @@
       <section id="page-offline" role="tabpanel" aria-labelledby="tab-offline" hidden>
         <div class="page-heading"><h2 data-i="offlinePackages">Offline packages</h2><p data-i="offlineHelp">Prepare models and dependencies with openlocalasr-downloader on an online machine. Import its ZIP here. Identical content is reused; conflicting models are rejected and custom environments remain isolated. Import only packages from trusted sources: dependency wheels contain executable code.</p></div>
         <form id="importForm" class="editor-card">
-          <label><span data-i="importFile">Downloader package (.zip, up to 32 GiB)</span><input id="importFile" type="file" accept=".zip,application/zip" required></label>
+          <label><span data-i="importFile">Downloader package (.tar.bz2 / .zip, up to 32 GiB)</span><input id="importFile" type="file" accept=".tar.bz2,.zip,application/zip,application/x-bzip2" required></label>
           <div class="actions"><button class="primary" data-i="importPackage">Import package</button></div>
           <progress id="uploadProgress" max="100" value="0" hidden aria-label="Upload"></progress><p id="uploadStatus" role="status"></p>
         </form>
@@ -73,11 +78,14 @@
       <section id="page-deployments" role="tabpanel" aria-labelledby="tab-deployments" hidden>
         <div class="page-heading"><h2 data-i="deployments">Model settings</h2><p data-i="persist">Profiles are saved on the server and restored at startup. Updating a deployment drains its current sessions first.</p></div>
         <div id="deploymentList" class="grid"></div>
+        <div id="deploymentModels" class="grid" role="radiogroup" aria-label="Local models"></div>
+        <button id="selectedCommands" data-i="downloadCommands">Download commands</button>
         <details id="editor" class="editor-card" open><summary data-i="editDeployment">Create / edit model profile</summary>
           <form id="deploymentForm" class="grid form">
             <label><span data-i="name">Profile / public model name</span><input id="name" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,99}" maxlength="100"></label>
             <label><span data-i="model">Model artifact</span><select id="model" required></select></label>
-            <label><span data-i="replicas">Replica devices (comma-separated)</span><input id="replicas" value="cpu" placeholder="cpu / cuda:0,cuda:1" required></label>
+            <label><span data-i="singleDevice">Device</span><select id="deviceChoice" required></select></label>
+            <details id="advancedDevices"><summary data-i="advancedDevices">Advanced replicas</summary><label><input id="multiDevice" type="checkbox"><span data-i="enableReplicas">Enable multiple replicas</span></label><label><span data-i="replicas">Replica devices</span><input id="replicas" value="cpu" placeholder="cpu / cuda:0,cuda:1" disabled required><small data-i="replicaHelp">Additional replicas must use discovered devices.</small></label></details>
             <label><span data-i="precision">Model precision</span><select id="precision"></select></label>
             <div class="info-card wide">
               <h3 data-i="runtime">Paired inference environment</h3><p id="runtimeSummary"></p><p data-i="runtimeHelp">The model determines its engine; replica devices determine CPU/CUDA. A matching managed environment is used when installed, otherwise the packaged or locally configured interpreter is used. Loading errors remain visible.</p>

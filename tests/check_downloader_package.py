@@ -1,11 +1,13 @@
 """Exercise the actual downloader launcher after relocation, without source imports."""
 import argparse
 import hashlib
+import io
 import json
 import os
 import platform
 import queue
 import subprocess
+import tarfile
 import tempfile
 import threading
 import time
@@ -61,8 +63,22 @@ def exercise(bundle, results, bind_host="127.0.0.1", connect_host=None):
     retained.write_bytes(b"retained fixture export")
     record = work / "jobs" / (interrupted_id + ".json")
     record.parent.mkdir()
-    record.write_text(json.dumps({"id": interrupted_id, "kind": "download", "status": "running",
-                                 "phase": "models", "state": "downloading"}), encoding="utf-8")
+    plan_probe = (
+        "import json,sys; from pathlib import Path; "
+        "from openlocalasr.application.download_plan import make_plan; "
+        "from openlocalasr.api.downloader import network_settings; "
+        "print(json.dumps({'plan':make_plan({'models':['whisper_small'],"
+        "'include_environments':False},Path(sys.argv[1])), 'network':network_settings({})}))"
+    )
+    prepared_fixture = subprocess.run([str(private_python), "-c", plan_probe, str(work / "models")],
+                                      env=clean, capture_output=True, text=True, check=True, timeout=30)
+    record.write_text(json.dumps({**json.loads(prepared_fixture.stdout),
+                                 "id": interrupted_id, "kind": "download", "status": "running",
+                                 "directory": str(interrupted_task), "export_directory": str(work / "exports"),
+                                 "phase": "models", "state": "downloading", "item": "", "error": ""}),
+                      encoding="utf-8")
+    cache_before = {p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
+                    for p in fixture.iterdir()}
     command += ["--host", bind_host, "--port", "0", "--work-dir", str(work)]
     opener = build_opener(ProxyHandler({}))
     with (results / "stderr.log").open("w") as log:
@@ -120,9 +136,20 @@ def exercise(bundle, results, bind_host="127.0.0.1", connect_host=None):
                 raise TimeoutError("Packaged child job did not complete")
 
             interrupted = next(j for j in request("/api/jobs")["jobs"] if j["id"] == interrupted_id)
-            assert interrupted["status"] == "cancelled"
-            assert json.loads(record.read_text(encoding="utf-8"))["status"] == "cancelled"
-            assert not stage.exists() and retained.is_file()
+            assert interrupted["status"] == "stopped"
+            assert json.loads(record.read_text(encoding="utf-8"))["status"] == "stopped"
+            assert (stage / "partial.bin").read_bytes() == b"interrupted fixture download"
+            assert retained.is_file()
+            # Poll again before any control action: recovery must not resume itself.
+            assert next(j for j in request("/api/jobs")["jobs"]
+                        if j["id"] == interrupted_id)["status"] == "stopped"
+            request("/api/jobs/" + interrupted_id + "/retry", {})
+            resumed = wait_job(interrupted_id)
+            assert resumed["id"] == interrupted_id
+            assert (work / "exports" / (interrupted_id + ".tar.bz2")).is_file()
+            assert {p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
+                    for p in fixture.iterdir()} == cache_before
+            assert retained.is_file()
             selection = {"models": ["whisper_small"], "include_environments": False}
             settings = request("/api/settings")
             settings.update(target="linux-arm64" if os.name == "nt" else "windows-amd64")
@@ -140,10 +167,60 @@ def exercise(bundle, results, bind_host="127.0.0.1", connect_host=None):
             assert job["directory"] != another["directory"]
             assert job["plan"]["target"] == saved["target"]
             with opener.open(Request(base + "/api/jobs/" + job["id"] + "/export", headers=headers)) as response:
-                exported = results / "fixture-export.zip"
+                exported = results / "fixture-export.tar.bz2"
                 exported.write_bytes(response.read())
-            with zipfile.ZipFile(exported) as archive:
-                assert any(n.endswith("/model.bin") for n in archive.namelist())
+            with tarfile.open(exported, "r:bz2") as archive:
+                members = archive.getmembers()
+                assert members[0].name == "manifest.json"
+                assert all(m.isfile() and not m.issparse() for m in members)
+                names = [m.name for m in members]
+                assert len(names) == len(set(names))
+                content = {m.name: archive.extractfile(m).read() for m in members}
+            manifest = json.loads(content["manifest.json"])
+            assert set(content) == {"manifest.json", *manifest["files"]}
+            assert any(n.endswith("/model.bin") for n in content)
+            for name, metadata in manifest["files"].items():
+                assert not Path(name).is_absolute() and ".." not in Path(name).parts
+                assert len(content[name]) == metadata["size"]
+                assert hashlib.sha256(content[name]).hexdigest() == metadata["sha256"]
+            legacy = results / "legacy-fixture.zip"
+            with zipfile.ZipFile(legacy, "w") as archive:
+                for name, data in content.items():
+                    archive.writestr(name, data)
+            corrupt = results / "corrupt-fixture.tar.bz2"
+            damaged = next(n for n in content if n.endswith("/model.bin"))
+            with tarfile.open(corrupt, "w:bz2") as archive:
+                for name, data in content.items():
+                    if name == damaged:
+                        data = bytes([data[0] ^ 1]) + data[1:]
+                    member = tarfile.TarInfo(name)
+                    member.size = len(data)
+                    archive.addfile(member, io.BytesIO(data))
+            import_probe = """
+import json,sys
+from pathlib import Path
+from openlocalasr.storage.model_catalog import ModelDownloads
+from openlocalasr.storage.offline_bundle import BundleStore
+root, archive, legacy, corrupt = map(Path, sys.argv[1:])
+store = BundleStore(root/'bundles', ModelDownloads(root/'models'))
+first = store.import_bundle(archive)
+assert first['models'][0]['status'] == 'imported', first
+assert store.import_bundle(archive)['models'][0]['status'] == 'reused'
+assert store.import_bundle(legacy)['models'][0]['status'] == 'reused'
+bad = BundleStore(root/'rejected-bundles', ModelDownloads(root/'rejected-models'))
+try:
+    bad.import_bundle(corrupt)
+except ValueError:
+    assert not (root/'rejected-models/whisper_small').exists()
+else:
+    raise AssertionError('corrupt tar accepted')
+print(json.dumps({'tar_import': first, 'repeat_and_legacy_zip': 'reused',
+                  'corrupt_tar': 'rejected before publication'}))
+"""
+            imported = subprocess.run([str(private_python), "-c", import_probe, str(results / "import"),
+                                       str(exported), str(legacy), str(corrupt)], env=clean,
+                                      capture_output=True, text=True, check=True, timeout=60)
+            (results / "import.json").write_text(imported.stdout)
             with opener.open(Request(base + "/api/quit", headers=headers, data=b"{}"), timeout=30) as response:
                 assert response.status == 200
             assert child.wait(timeout=60) == 0
@@ -162,7 +239,9 @@ def exercise(bundle, results, bind_host="127.0.0.1", connect_host=None):
                       "isolated-python-environment", "shared-code-child-preparation-export-fixture",
                       "single-submit-verification-export-fixture",
                        "explicit-foreign-target", "direct-mode", "independent-task-directories",
-                       "restart-persists-interruption", "owned-staging-cleanup-retains-exports",
+                        "restart-stopped-retains-cache", "same-id-manual-retry-reuses-cache",
+                        "tar-manifest-members-hashes", "tar-import-and-legacy-zip-reuse",
+                        "corrupt-tar-rejected-before-publication",
                         "trusted-HTTPS-without-host-CA-store", "clean-shutdown"]}, indent=2))
 
 

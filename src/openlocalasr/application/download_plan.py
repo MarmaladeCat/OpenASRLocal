@@ -61,15 +61,10 @@ def make_plan(body, models_dir, torch_index=""):
         raise ValueError("unknown recipe engine")
     catalog = load_catalog(models_dir)
     models, groups = [], {}
-    families = set()
     for name in sorted(set(selection)):
         spec = catalog.get(name)
         if spec is None:
             raise ValueError("unknown model: " + name)
-        family = MODEL_FAMILIES.get(name, name)
-        if family in families:
-            raise ValueError("select one adapter per model family: " + family)
-        families.add(family)
         profile = execution(spec)
         backend = device if device in profile["devices"] else "cpu"
         engine = profile["engine"]

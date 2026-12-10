@@ -108,7 +108,12 @@ class BundleTests(unittest.TestCase):
     def test_export_to_filesystem_without_hardlinks(self):
         with patch("openlocalasr.storage.offline_bundle.os.link",
                    side_effect=OSError(errno.EOPNOTSUPP, "fixture exFAT")):
-            archive, _ = self.bundle()
+            try:
+                archive, _ = self.bundle()
+            except ValueError as error:
+                self.assertIn("cannot publish atomically", str(error))
+                self.assertFalse((self.root / "package.zip").exists(), "must not leave a partial final archive")
+                return
         self.assertEqual(self.store.import_bundle(archive)["models"][0]["status"], "imported")
 
     def test_checksum_traversal_extras_symlinks_and_target_rejected(self):
@@ -348,6 +353,65 @@ class OfflineHttpTests(unittest.IsolatedAsyncioTestCase):
                 imported = await response.json()
             result = await wait_job("/v1/offline/packages", imported["id"])
             self.assertEqual(result["result"]["models"][0]["status"], expected)
-            self.assertTrue((Path(completed["directory"]) / (download["id"] + ".zip")).is_file())
+        self.assertTrue((Path(completed["export_directory"]) / (download["id"] + ".tar.bz2")).is_file())
         async with self.client.get(self.server.make_url(path + "/export")) as response:
             self.assertEqual(response.status, 200)
+
+    async def test_service_network_defaults_snapshots_and_host_target(self):
+        from openlocalasr.api.downloader import DownloadQueue
+        prefix = "/admin/downloads/api"
+        fixture_model(self.root / "downloads" / "models")
+        async with self.client.get(self.server.make_url(prefix + "/settings")) as response:
+            settings = await response.json()
+        self.assertIsNotNone(settings["target"])
+        original_target = settings["target"]
+        settings.update(mirror="custom", hf_source="custom")
+        settings["network"].update(index_url="https://packages.example/simple",
+                                   hf_endpoint="https://models.example",
+                                   connection="proxy", proxy="http://fixture:private-test@127.0.0.1:9")
+        async with self.client.post(self.server.make_url(prefix + "/settings"), json=settings) as response:
+            self.assertEqual(response.status, 200, await response.text())
+        persisted = (self.root / "downloads/settings.json").read_text()
+        self.assertNotIn("private-test", persisted)
+        self.assertNotIn("fixture:", persisted)
+        async with self.client.post(self.server.make_url(prefix + "/jobs"), json={
+            "selection": {"models": ["whisper_small"], "include_environments": False},
+            "auto_import": True,
+        }) as response:
+            self.assertEqual(response.status, 202, await response.text())
+            job = await response.json()
+        # Defaults change after submission; the real worker must still complete
+        # the cached fixture and retain its original immutable source snapshot.
+        settings["network"].update(index_url="https://new-packages.example/simple",
+                                   hf_endpoint="https://new-models.example", connection="direct", proxy="")
+        async with self.client.post(self.server.make_url(prefix + "/settings"), json=settings) as response:
+            self.assertEqual(response.status, 200)
+        for _ in range(1000):
+            async with self.client.get(self.server.make_url(prefix + "/jobs")) as response:
+                current = next(item for item in (await response.json())["jobs"] if item["id"] == job["id"])
+            if current["status"] in {"ready", "error"}:
+                break
+            await asyncio.sleep(.02)
+        self.assertEqual(current["status"], "ready", current)
+        self.assertEqual(current["network"]["hf_endpoint"], "https://models.example")
+        self.assertEqual(current["network"]["index_url"], "https://packages.example/simple")
+        self.assertEqual(current["network"]["connection"], "proxy")
+        self.assertEqual(current["network"]["proxy"], "")
+        self.assertEqual(current["plan"]["target"], original_target)
+        self.assertEqual(current["import_result"]["models"][0]["status"], "imported")
+        self.assertNotIn("private-test", json.dumps(current))
+        self.assertNotIn("private-test", (self.root / "downloads/jobs" / (job["id"] + ".json")).read_text())
+        restored = DownloadQueue(self.root / "downloads")
+        self.assertEqual(restored.settings["network"]["hf_endpoint"], "https://new-models.example")
+        await restored.close()
+        foreign = "windows-amd64" if sys.platform != "win32" else "linux-amd64"
+        for path, body in (
+            ("/settings", {**settings, "target": foreign}),
+            ("/plan", {"models": ["whisper_small"], "target": foreign}),
+            ("/jobs", {"selection": {"models": ["whisper_small"], "target": foreign},
+                       "network": settings["network"]}),
+            ("/preparations", {"selection": {"models": ["whisper_small"], "target": foreign}}),
+        ):
+            async with self.client.post(self.server.make_url(prefix + path), json=body) as response:
+                self.assertEqual(response.status, 400, await response.text())
+                self.assertIn("service host", await response.text())

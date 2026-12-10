@@ -1,6 +1,7 @@
 """Actionable transfer failures without upstream URLs, proxy credentials or signed queries."""
 
 import errno
+import re
 import socket
 from ssl import SSLCertVerificationError
 from urllib.error import HTTPError, URLError
@@ -24,4 +25,8 @@ def download_error_message(error):
         return "Download directory is not writable; check the backend directory permissions."
     if isinstance(error, URLError):
         return "Could not connect to the download source; check the backend network, proxy and source settings."
-    return str(error) if isinstance(error, ValueError) else "Download or extraction failed; check available space, network and permissions."
+    if isinstance(error, (ValueError, RuntimeError)):
+        # Validation/import failures are actionable, but arbitrary URL text may
+        # contain userinfo or signed query parameters.
+        return re.sub(r"https?://[^\s]+", "[source URL]", str(error))
+    return "Download or extraction failed; check available space, network and permissions."

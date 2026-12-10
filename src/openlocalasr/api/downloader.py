@@ -8,6 +8,7 @@ import ipaddress
 import json
 import os
 import secrets
+import shutil
 import signal
 import sys
 import time
@@ -20,11 +21,12 @@ from aiohttp import web
 
 from .. import __version__
 from ..application.download_plan import catalog_rows, make_plan
-from ..application.download_workspace import cleanup_task, work_lock
+from ..application.download_target import TARGETS, download_target
+from ..application.download_workspace import cleanup_task, linked, work_lock
 from ..application.downloader_settings import cache_environment, preferences
 from ..domain.benchmark_results import reference_results
 from ..entrypoints.offline_cli import endpoint
-from ..storage.offline_bundle import canonical
+from ..storage.offline_bundle import canonical, target_platform
 
 DEFAULT_PORT = 10096
 
@@ -53,6 +55,50 @@ def network_settings(body):
     return result
 
 
+def live_session_group(identifier):
+    """Only the session/group created for this worker; zombies cannot do work."""
+    for path in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = path.read_text().rsplit(") ", 1)[1].split()
+            if fields[0] not in {"Z", "X"} and int(fields[2]) == identifier and int(fields[3]) == identifier:
+                return True
+        except (OSError, ValueError, IndexError):
+            continue
+    return False
+
+
+async def terminate_worker(child):
+    if sys.platform == "linux":
+        # A prompt leader exit does not mean descendants exited. PGID/session ID
+        # remains reserved while group members exist; stop checking once empty.
+        if live_session_group(child.pid):
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            deadline = asyncio.get_running_loop().time() + 5
+            while live_session_group(child.pid):
+                if asyncio.get_running_loop().time() >= deadline:
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                await asyncio.sleep(.05)
+        await child.wait()
+    elif child.returncode is None:
+        if os.name == "nt":
+            killer = await asyncio.create_subprocess_exec("taskkill", "/PID", str(child.pid), "/T", "/F",
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+            await killer.wait()
+        else:
+            os.killpg(child.pid, signal.SIGTERM)
+        try:
+            await asyncio.wait_for(child.wait(), 5)
+        except asyncio.TimeoutError:
+            child.kill()
+            await child.wait()
+
+
 class DownloadQueue:
     def __init__(self, root, product_wheel=None, *, locator=None, own_lock=False):
         self.root = Path(root).resolve()
@@ -61,6 +107,9 @@ class DownloadQueue:
         self.jobs = {}
         self.tasks = {}
         self.children = {}
+        self.job_settings = {}
+        self.controls = {}
+        self.imports = None
         self.closed = False
         self.locator = Path(locator) if locator else None
         self.lock = work_lock(self.root) if own_lock else None
@@ -85,10 +134,11 @@ class DownloadQueue:
                     continue
                 interrupted = job["status"] in {"queued", "running"}
                 if interrupted:
-                    job.update(status="cancelled", state="cancelled",
-                               error="Downloader stopped before completion")
+                    job.update(status="stopped", state="stopped",
+                               error="Downloader stopped before completion", cleanup_pending=False)
                     self.finish_components(job)
-                if self.lock:
+                    self.save(job)
+                if self.lock and job["status"] not in {"stopped", "paused", "error"}:
                     pending = not cleanup_task(self.root, job["id"])
                     changed = job.get("cleanup_pending", False) != pending
                     job["cleanup_pending"] = pending
@@ -97,7 +147,6 @@ class DownloadQueue:
                 self.jobs[job["id"]] = job
             except (OSError, ValueError, KeyError, TypeError):
                 continue
-        self.jobs = dict(list(self.jobs.items())[-100:])
         self.semaphore = asyncio.Semaphore(1)
 
     def save_settings(self, body):
@@ -161,7 +210,8 @@ class DownloadQueue:
             if item.get("state") not in {"ready", "cached", "error"}:
                 item["state"] = job["status"]
 
-    def submit(self, selection, settings, *, preparation=False, prepared_id=None):
+    def submit(self, selection, settings, *, preparation=False, prepared_id=None, export_directory=None,
+               auto_import=False):
         if self.closed:
             raise RuntimeError("downloader is closing")
         if sum(not task.done() for task in self.tasks.values()) >= 8:
@@ -181,9 +231,20 @@ class DownloadQueue:
             plan = copy.deepcopy(previous["result"]["plan"])
         if plan["environments"] and (not self.product_wheel or not Path(self.product_wheel).is_file()):
             raise ValueError("Start with --product-wheel or a native release containing wheels/")
+        export_directory = Path(export_directory or self.settings["export_directory"]).expanduser()
+        if not export_directory.is_absolute():
+            raise ValueError("export directory must be absolute")
+        export_directory = export_directory.resolve()
+        protected = ("tasks", "models", "wheel-cache", "environment-cache", "resolution-cache",
+                     "frontend-cache", "pip-cache", "hub-cache", "torch-cache", "jobs")
+        if any(export_directory.is_relative_to(self.root / name) for name in protected):
+            raise ValueError("choose an export directory outside internal task/model/cache directories")
         identifier = uuid.uuid4().hex
         directory = self.root / "tasks" / identifier
         directory.mkdir(parents=True)
+        public_settings = {**settings, "proxy": ""}
+        if settings.get("proxy"):
+            public_settings["connection"] = "proxy"
         job = {"id": identifier, "status": "queued", "phase": "queued", "plan": plan,
                "stage": "verification", "created_at": time.time(),
                "directory": str(directory),
@@ -191,17 +252,27 @@ class DownloadQueue:
                "selection_id": selection_id, "settings_id": settings_id,
                "received": 0, "total": 0, "completed": 0,
                "steps": len(plan["models"]) + len(plan["environments"]) + 1,
-               "error": "", "item": ""}
+               "error": "", "item": "", "network": public_settings,
+               "export_directory": str(export_directory.resolve()), "auto_import": auto_import}
         self.jobs[identifier] = job
+        self.job_settings[identifier] = settings
         self.save(job)
         self.tasks[identifier] = asyncio.create_task(self._run(job, settings))
         return job
 
     async def _run(self, job, settings):
+        # Retain the FIFO slot through process-tree termination and atomic import.
+        async with self.semaphore:
+            await self._execute_job(job, settings)
+
+    async def _execute_job(self, job, settings):
         child = None
         spawning = None
+        importing = None
+        worker_ready = False
+        requested_status = None
         try:
-            async with self.semaphore:
+            if job["status"] == "queued":
                 job.update(status="running", phase="starting")
                 self.save(job)
                 spawning = asyncio.create_task(asyncio.create_subprocess_exec(
@@ -223,6 +294,11 @@ class DownloadQueue:
                     update = json.loads(line)
                     if not isinstance(update, dict):
                         raise ValueError("invalid worker progress")
+                    if "status" in update:
+                        worker_ready = update["status"] == "ready"
+                    if worker_ready and job.get("auto_import") and self.imports:
+                        update = {**update, "status": "running", "stage": "import",
+                                  "phase": "import", "state": "importing"}
                     if "verification_item" in update:
                         item = update["verification_item"]
                         job.setdefault("verification", {})[item["key"]] = item
@@ -255,48 +331,133 @@ class DownloadQueue:
                         self.save(job)
                         saved_at = now
                 code = await child.wait()
-                if code or job["status"] != "ready":
+                if code or not worker_ready:
                     job.update(status="error", error=job["error"] or "Downloader worker failed")
+                elif job.get("auto_import") and self.imports:
+                    # Keep the FIFO slot until transactional import finishes.
+                    job.update(status="running", stage="import", phase="import", state="importing")
+                    self.save(job)
+                    importing = asyncio.create_task(asyncio.to_thread(
+                        self.imports.store.import_bundle,
+                        Path(job["export_directory"]) / (job["id"] + ".tar.bz2")))
+                    result = await asyncio.shield(importing)
+                    job.update(status="ready", stage="complete", phase="complete", state="ready",
+                               import_result=result)
         except asyncio.CancelledError:
-            job.update(status="cancelled", error="Cancelled by user or downloader shutdown")
-        except Exception:
-            job.update(status="error", error="Downloader worker could not complete the job")
+            requested_status = job.pop("requested_status", "stopped")
+        except Exception as error:
+            from ..foundation.download_errors import download_error_message
+            job.update(status="error", error=download_error_message(error))
         finally:
+            if importing is not None and not importing.done():
+                # An atomic filesystem publication must finish before delete/stop returns.
+                await asyncio.gather(importing, return_exceptions=True)
             if child is None and spawning is not None:
                 try:
                     child = await spawning
                 except Exception:
                     pass
-            if child and child.returncode is None:
-                if os.name == "nt":
-                    killer = await asyncio.create_subprocess_exec("taskkill", "/PID", str(child.pid), "/T", "/F",
-                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-                    await killer.wait()
-                else:
-                    try:
-                        os.killpg(child.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
+            if child:
+                cleanup = asyncio.create_task(terminate_worker(child))
                 try:
-                    await asyncio.wait_for(child.wait(), 5)
-                except asyncio.TimeoutError:
-                    if os.name == "nt":
-                        child.kill()
-                    else:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    await child.wait()
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    await cleanup
             self.children.pop(job["id"], None)
-            if job["status"] in {"error", "cancelled"}:
+            if requested_status:
+                job.update(status=requested_status, error="")
+            if job["status"] in {"error", "cancelled", "stopped", "paused"}:
                 job["state"] = job["status"]
                 self.finish_components(job)
-            job["cleanup_pending"] = not cleanup_task(self.root, job["id"])
+            # Pausing/stopping/failure retain resumable task files. Only explicit
+            # legacy cancellation or successful completion cleans transient files.
+            job["cleanup_pending"] = (not cleanup_task(self.root, job["id"])
+                                      if job["status"] in {"ready", "cancelled"} else False)
             self.save(job)
 
+    async def control(self, identifier, operation):
+        async with self.controls.setdefault(identifier, asyncio.Lock()):
+            return await self._control(identifier, operation)
+
+    async def _control(self, identifier, operation):
+        job = self.jobs.get(identifier)
+        if job is None:
+            raise ValueError("unknown job")
+        task = self.tasks.get(identifier)
+        if operation in {"pause", "stop", "delete"}:
+            if task and not task.done():
+                job["requested_status"] = "paused" if operation == "pause" else "stopped"
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            if operation != "delete":
+                if job["status"] != "ready":
+                    state = "paused" if operation == "pause" else "stopped"
+                    job.pop("requested_status", None)
+                    job.update(status=state, state=state, error="")
+                    self.finish_components(job)
+                    self.save(job)
+                return job
+            directory = self.root / "tasks" / identifier
+            if linked(directory.parent) or linked(directory):
+                raise ValueError("unsafe task directory")
+            if directory.exists():
+                with work_lock(directory, ".worker.lock"):
+                    # Exports are user artifacts, even for legacy in-task ZIPs.
+                    for path in directory.iterdir():
+                        if path.name == ".worker.lock" or path.suffix == ".zip" or path.name.endswith(".tar.bz2"):
+                            continue
+                        if path.is_symlink():
+                            path.unlink()
+                        elif path.is_dir():
+                            shutil.rmtree(path)
+                        else:
+                            path.unlink()
+                (directory / ".worker.lock").unlink(missing_ok=True)
+                if not any(directory.iterdir()):
+                    directory.rmdir()
+            if job.get("export_directory"):
+                # The producer reserves this ID-specific temporary-file namespace.
+                for path in Path(job["export_directory"]).glob(".bundle-" + identifier + ".tar.bz2-*"):
+                    if path.is_file() or path.is_symlink():
+                        path.unlink()
+            (self.root / "jobs" / (identifier + ".json")).unlink(missing_ok=True)
+            self.jobs.pop(identifier)
+            self.tasks.pop(identifier, None)
+            self.job_settings.pop(identifier, None)
+            return {"id": identifier, "status": "deleted"}
+        if operation not in {"resume", "retry"}:
+            raise ValueError("unknown task action")
+        if job["status"] not in {"paused", "stopped", "error", "cancelled"}:
+            raise RuntimeError("task is not resumable")
+        if task and not task.done():
+            raise RuntimeError("wait for the current task execution to stop")
+        if self.closed:
+            raise RuntimeError("downloader is closing")
+        if sum(not task.done() for task in self.tasks.values()) >= 8:
+            raise RuntimeError("download queue is full")
+        settings = self.job_settings.get(identifier) or job.get("network")
+        if not settings:
+            raise ValueError("legacy task has no saved sources; create a new task")
+        if settings.get("connection") == "proxy" and not settings.get("proxy"):
+            if not self.settings["network"].get("proxy"):
+                raise ValueError("restore the session proxy in Settings before retrying")
+            settings = {**settings, "proxy": self.settings["network"]["proxy"]}
+        job.update(status="queued", error="", state="queued")
+        job.pop("requested_status", None)
+        self.save(job)
+        self.tasks[identifier] = asyncio.create_task(self._run(job, settings))
+        return job
+
     async def cancel(self, identifier):
+        async with self.controls.setdefault(identifier, asyncio.Lock()):
+            return await self._cancel(identifier)
+
+    async def _cancel(self, identifier):
         if identifier not in self.jobs:
             raise ValueError("unknown job")
         task = self.tasks.get(identifier)
         if task and not task.done():
+            self.jobs[identifier]["requested_status"] = "cancelled"
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
             self.jobs[identifier].update(status="cancelled", error="Cancelled by user")
@@ -305,7 +466,8 @@ class DownloadQueue:
 
     async def close(self):
         self.closed = True
-        await asyncio.gather(*(self.cancel(name) for name in self.tasks), return_exceptions=True)
+        await asyncio.gather(*(self.control(name, "stop") for name, task in self.tasks.items()
+                               if not task.done()), return_exceptions=True)
         if self.lock:
             self.lock.__exit__(None, None, None)
             self.lock = None
@@ -358,6 +520,27 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
     """Share the download workflow; the hosting application owns authentication."""
     assets = Path(__file__).with_name("downloader_web")
     embedded = imports is not None
+    queue.imports = imports
+    host = target_platform()
+    host_target = next((name for name, pair in TARGETS.items()
+                        if pair == (host["os"], host["arch"])), None)
+    service_target = download_target(host_target) if embedded and host_target else None
+    if embedded:
+        # Service downloads are for this host, never a previously saved foreign
+        # standalone target. Persist this default with the next explicit Save.
+        queue.settings["target"] = service_target
+
+    def local_selection(selection):
+        if not isinstance(selection, dict):
+            raise ValueError("expected a model selection object")
+        selection = copy.deepcopy(selection)
+        if embedded:
+            if not service_target:
+                raise ValueError("this service host has no supported download target")
+            if selection.get("target") and download_target(selection["target"]) != service_target:
+                raise ValueError("service downloads must target this service host")
+            selection["target"] = copy.deepcopy(service_target)
+        return selection
 
     async def page(request):
         filename = {prefix + "/": "index.html", prefix + "/app.js": "app.js",
@@ -373,11 +556,12 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
                                   "models": catalog_rows(queue.root / "models", queue.settings["network"]["torch_index"],
                                                          queue.settings["target"]),
                                   "benchmark_reference": reference_results(),
-                                  "product_wheel_available": bool(queue.product_wheel),
+                                   "product_wheel_available": bool(queue.product_wheel),
+                                   "host_target": host_target,
                                   "work_directory": str(queue.root), "embedded": embedded})
 
     async def plan(request):
-        selection = await request.json()
+        selection = local_selection(await request.json())
         if queue.settings["target"] and "target" not in selection:
             selection["target"] = queue.settings["target"]
         return web.json_response(make_plan(selection, queue.root / "models",
@@ -386,12 +570,17 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
     async def settings(request):
         if request.method == "GET":
             return web.json_response(queue.settings)
-        return web.json_response(queue.save_settings(await request.json()))
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("expected downloader settings")
+        if embedded:
+            body = {**body, "target": local_selection({"target": body.get("target")})["target"]}
+        return web.json_response(queue.save_settings(body))
 
     def task_settings(body):
-        selection = copy.deepcopy(body["selection"])
-        # Legacy API callers can still supply explicit per-task settings. The UI
-        # omits them and always consumes the last successful Save.
+        selection = local_selection(body["selection"])
+        # The standalone/shared wizard can supply a task-local draft. Model-page
+        # submissions omit it and consume the last successful Save instead.
         if "network" in body:
             return selection, network_settings(body["network"])
         selection["recipes"] = copy.deepcopy(queue.settings["recipes"])
@@ -412,20 +601,26 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
         if request.method == "GET":
             return web.json_response({"jobs": list(queue.jobs.values())})
         body = await request.json()
-        if not isinstance(body, dict) or set(body) - {"selection", "network", "prepared_id"} or "selection" not in body:
+        if not isinstance(body, dict) or set(body) - {"selection", "network", "prepared_id", "export_directory", "auto_import"} or "selection" not in body:
             raise ValueError("expected selection and network settings")
         selection, network = task_settings(body)
         return web.json_response(queue.submit(selection, network,
-                                             prepared_id=body.get("prepared_id")), status=202)
+                                             prepared_id=body.get("prepared_id"),
+                                             export_directory=body.get("export_directory"),
+                                             auto_import=embedded and body.get("auto_import") is True), status=202)
 
     async def cancel(request):
         return web.json_response(await queue.cancel(request.match_info["id"]))
+
+    async def control(request):
+        return web.json_response(await queue.control(request.match_info["id"], request.match_info["action"]))
 
     def export_path(identifier):
         job = queue.jobs.get(identifier)
         if not job or job["status"] != "ready" or job.get("kind") == "preparation":
             raise ValueError("package is not ready")
-        path = (queue.root / "tasks" / identifier / (identifier + ".zip") if job.get("directory")
+        path = (Path(job["export_directory"]) / (identifier + ".tar.bz2") if job.get("export_directory")
+                else queue.root / "tasks" / identifier / (identifier + ".zip") if job.get("directory")
                 else queue.root / "exports" / (identifier + ".zip"))
         if not path.is_file():
             raise ValueError("export was removed locally")
@@ -435,7 +630,7 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
         identifier = request.match_info["id"]
         path = export_path(identifier)
         return web.FileResponse(path, headers={"Content-Disposition":
-            f'attachment; filename="OpenLocalASR-offline-{identifier}.zip"'})
+            f'attachment; filename="OpenLocalASR-offline-{path.name}"'})
 
     async def import_local(request):
         # Only completed, queue-owned exports can be imported; never accept a browser path.
@@ -461,6 +656,7 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
     app.router.add_get(prefix + "/api/jobs", jobs)
     app.router.add_post(prefix + "/api/jobs", jobs)
     app.router.add_post(prefix + "/api/jobs/{id}/cancel", cancel)
+    app.router.add_post(prefix + "/api/jobs/{id}/{action:pause|resume|stop|retry|delete}", control)
     app.router.add_get(prefix + "/api/jobs/{id}/export", export)
     if embedded:
         app.router.add_post(prefix + "/api/jobs/{id}/import", import_local)

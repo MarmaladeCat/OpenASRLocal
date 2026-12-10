@@ -97,6 +97,14 @@ Arbitrary filesystem paths are not accepted, and completed exports remain reusab
 No embedded `quit` endpoint exists. The static embedded page/assets are public like `/admin`;
 all data and operations remain authenticated.
 
+Embedded settings always expose the current service host target. Settings, plan, preparation and
+job submissions reject foreign targets with 400, including explicit-network submissions; omitted
+targets resolve to the host. Saved defaults are copied into each new task. Subsequent settings
+changes cannot modify active/queued task sources. Retry retains that snapshot; create a new task
+to apply changed sources. Both service UI creation paths request `auto_import:true`; API clients
+can still create export-only tasks by omitting it. Import remains within FIFO ownership and only
+successful publication adds `import_result`. Export endpoints retain real completed archives.
+
 The downloader is a separate listener, default `127.0.0.1:10096`. Every resource requires its
 startup key via the keyed entry URL/browser cookie or `Authorization: Bearer <startup-key>`;
 LocalASR management and recognition keys cannot authorize it. POST bodies use JSON and same-origin checks.
@@ -105,7 +113,7 @@ LocalASR management and recognition keys cannot authorize it. POST bodies use JS
   Each model includes `family` for one-card adapter grouping, category, languages, capabilities, runtime profile, fixed file inventory and
   exact model-ID benchmark. `benchmark_reference` is the same authored record as Settings.
 - `GET /api/settings`: applied preferences: `network`, `mirror`, `hf_source`, `torch_source`,
-  `recipes`, `work_directory`, `target`. Target accepts `windows-amd64`, `linux-amd64`, `linux-arm64`
+  `recipes`, `work_directory`, `export_directory`, `target`. Target accepts `windows-amd64`, `linux-amd64`, `linux-arm64`
   or their returned platform objects (CPython 3.12, Linux glibc 2.36). Null means not yet selected.
   `network.connection` is `direct`, `proxy` or `environment`; direct removes all inherited proxy variables.
   `POST /api/settings` validates/saves the same object atomically for
@@ -122,13 +130,15 @@ LocalASR management and recognition keys cannot authorize it. POST bodies use JS
    metadata-resolved wheels; expanded estimates exist only when known. This compatibility endpoint
    is not used by the single-action UI.
 - `POST /api/jobs`: `{selection:<plan-input>}` uses saved settings,
-  or an explicit legacy per-task `network` object;
+  or an explicit per-task `network` object. Optional absolute `export_directory` overrides the
+  default without relocating caches. Embedded callers may set `auto_import:true`; export then
+  imports locally within the same FIFO slot, returning `import_result`;
   returns 202 with a queued job. At most eight queued/running jobs, processed sequentially.
    The worker verifies the full inventory and automatically transfers/packages under the same job ID.
    Optional `prepared_id` reuses a compatible verified selection and sources; mismatches fail.
    Preparation-only jobs have no downloadable ZIP.
-- `GET /api/jobs`: progress and retained results. Status is `queued`, `running`, `ready`, `error`
-   or `cancelled`. `stage` is `verification`, `download`, `packaging` or `complete`;
+- `GET /api/jobs`: progress and retained results. Status is `queued`, `running`, `paused`, `stopped`,
+   `ready`, `error` or legacy `cancelled`. `stage` is `verification`, `download`, `packaging`, `import` or `complete`;
    `phase` and received/total bytes describe the current operation, not overall task percentage.
    `verification` retains group/name/version/bytes/state results separately from `components`,
    which holds model and environment-file transfer states and received bytes.
@@ -137,11 +147,21 @@ LocalASR management and recognition keys cannot authorize it. POST bodies use JS
    `directory` identifies this task's unique
   `tasks/<id>/` directory; its export is separate from other jobs and the shared cache.
 - `POST /api/jobs/{id}/cancel`: cancels the owned worker tree.
-- `GET /api/jobs/{id}/export`: authenticated completed ZIP.
+- `POST /api/jobs/{id}/pause|stop`: terminate the owned worker tree and retain resumable caches.
+  Persist `paused`/`stopped`; neither resumes automatically.
+- `POST /api/jobs/{id}/resume|retry`: enqueue the same paused/stopped/failed task, retaining its ID,
+  sources and verified files. Export retries do not redownload valid content.
+- `POST /api/jobs/{id}/delete`: stop execution, remove the record and private cache, retaining shared
+  models/wheels and exported artifacts.
+- `GET /api/jobs/{id}/export`: authenticated completed tar.bz2 (legacy tasks retain ZIP).
 - `POST /api/quit`: stops the listener and unfinished jobs.
 
 These private downloader routes do not change the recognition protocol v1. See
 [downloader use and file schemas](offline-packages.md).
+
+`POST /v1/offline/packages` accepts `application/x-bzip2`, `application/zip` or
+`application/octet-stream`; content is validated independently of its extension. Tar archives use
+manifest-first regular files and the existing v1/v2 manifest/hash contract.
 
 ## Active-service discovery
 

@@ -15,7 +15,7 @@ TORCH_SOURCES = {"auto": "", **{key: "https://download.pytorch.org/whl/" + key
 
 
 def preferences(body, root, validate_network):
-    allowed = {"network", "mirror", "hf_source", "torch_source", "recipes", "work_directory", "target"}
+    allowed = {"network", "mirror", "hf_source", "torch_source", "recipes", "work_directory", "target", "export_directory"}
     if not isinstance(body, dict) or set(body) - allowed:
         raise ValueError("invalid downloader preferences")
     network = validate_network(body.get("network", {}))
@@ -48,8 +48,12 @@ def preferences(body, root, validate_network):
     target = body.get("target")
     if target is not None:
         target = download_target(target)
+    export = Path(body.get("export_directory") or path).expanduser()
+    if not export.is_absolute():
+        raise ValueError("export directory must be absolute")
     return {"mirror": mirror, "hf_source": hf_source, "torch_source": torch_source, "target": target,
-            "network": network, "recipes": recipes, "work_directory": str(path.resolve())}
+            "network": network, "recipes": recipes, "work_directory": str(path.resolve()),
+            "export_directory": str(export.resolve())}
 
 
 def cache_environment(root):

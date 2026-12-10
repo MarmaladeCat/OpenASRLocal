@@ -216,8 +216,10 @@ def runtime_context(python, env, options=()):
     )
 
 
-def run_case(directory, manifest, case, report_dir, env, ui_tool):
+def run_case(directory, manifest, case, report_dir, env, ui_tool, python_override=None):
     base, python = environment(directory)
+    if python_override:
+        python = python_override
     replacements = {
         "python": str(python),
         "electron": str(electron(directory) if manifest.get("nodeProject") else electron(ui_tool)),
@@ -275,6 +277,8 @@ def main():
     parser.add_argument("--product", choices=["all", *PRODUCTS], default="all")
     parser.add_argument("--suite", choices=["unit", "core", "ui", "windows-native"], default="core")
     parser.add_argument("--case", help="Run one stable case ID")
+    parser.add_argument("--python", type=Path,
+                        help="Run with an explicitly prepared product-owned interpreter; recorded in the report")
     parser.add_argument(
         "--execution-host",
         choices=["physical", "virtual-machine", "unspecified"],
@@ -287,6 +291,12 @@ def main():
         help="Allow an incomplete unit run; skipped cases remain incomplete in the report",
     )
     args = parser.parse_args()
+    if args.python:
+        if args.action != "run":
+            parser.error("--python is for run; prepare the selected interpreter independently")
+        args.python = args.python.expanduser().resolve()
+        if not args.python.is_relative_to(ROOT):
+            parser.error("--python must belong to this product directory")
     if args.suite == "windows-native" and os.name != "nt" and args.action != "list":
         parser.error("windows-native requires an interactive Windows desktop")
     manifests = read_manifests(PRODUCTS if args.product == "all" else [args.product])
@@ -357,7 +367,7 @@ def main():
         "cases": [],
     }
     for directory, manifest, case in selected:
-        report["cases"].append(run_case(directory, manifest, case, report_dir, env, ui_tool))
+        report["cases"].append(run_case(directory, manifest, case, report_dir, env, ui_tool, args.python))
         (report_dir / "report.json").write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
         )

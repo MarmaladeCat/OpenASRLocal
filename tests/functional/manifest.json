@@ -19,7 +19,7 @@
       "suite": "core",
       "title": "Keyed downloader, shopping cart and shared-wheel collections",
       "expected": "Authentication on all resources, environment deduplication, v2 import compatibility, owned child cancellation and restart-safe export; cached fixture weights, not real inference.",
-      "command": ["{python}", "-m", "unittest", "-v", "test_downloader", "test_download_inventory", "test_dependency_inventory"]
+      "command": ["{python}", "-m", "unittest", "-v", "test_downloader", "test_task_lifecycle", "test_download_inventory", "test_dependency_inventory"]
     },
     {
       "id": "offline-bundles",
@@ -41,6 +41,13 @@
       "title": "浏览器管理、双语、持久化与移动布局",
       "expected": "真实浏览器验证侧边栏/键盘导航、双语草稿、模型配套选项、主题持久化、独立识别 Key 生命周期、Qwen 配置、错误、响应式布局及退出；不代表模型推理验收。",
       "command": ["node", "tests/check_admin.cjs", "{python}"]
+    },
+    {
+      "id": "visual-workspace",
+      "suite": "ui",
+      "title": "Shared workspace, network snapshots and real browser zoom",
+      "expected": "Owned Chromium profile with real 80/100/125/150/200% page zoom, bilingual light/dark views, separately labelled 360px viewport emulation, service settings persistence and actual fixture auto-import; task-state metadata is simulated, not upstream downloads or inference.",
+      "command": ["node", "tests/check_visual_workspace.cjs", "{python}"]
     },
     {
       "id": "shared-service",

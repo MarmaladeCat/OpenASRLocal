@@ -15,9 +15,20 @@ async function main(){
   const address=process.env.OPENLOCALASR_TEST_URL||`http://127.0.0.1:${port}`;
   const key=process.env.OPENLOCALASR_TEST_PASSWORD||'browser-fixture-password';
   const logfile=fs.openSync(path.join(data,'service.log'),'w');
+  if (!process.env.OPENLOCALASR_TEST_URL) {
+    // Structurally complete fixtures exercise local-only selection; they cannot infer.
+    for (const [name, files] of Object.entries({
+      qwen3_asr_06b:['config.json','preprocessor_config.json','tokenizer_config.json','model.safetensors'],
+      funasr_sensevoice_small:['config.yaml','model.pt']
+    })) {
+      const directory=path.join(data,'models',name);fs.mkdirSync(directory,{recursive:true});
+      for(const file of files)fs.writeFileSync(path.join(directory,file),'fixture, not inference weights');
+    }
+  }
   const child=process.env.OPENLOCALASR_TEST_URL?null:spawn(process.argv[2],['-m','openlocalasr','--port',String(port)],{cwd:root,
-    env:{...process.env,PYTHONPATH:path.join(root,'src'),OPENLOCALASR_DATA:data,OPENLOCALASR_MODEL:''},stdio:['ignore',logfile,logfile]});
-  let browser;
+    env:{...process.env,PYTHONPATH:path.join(root,'src'),OPENLOCALASR_DATA:data,OPENLOCALASR_MODEL:'',
+      OPENLOCALASR_WHEELHOUSE:path.join(data,'missing-product-wheels')},stdio:['ignore',logfile,logfile]});
+  let browser, modelCardFields;
   try {
     for(let n=0;;n++){try{if((await fetch(address+'/health')).ok)break;}catch{}if(n>100||(child&&child.exitCode!==null))throw Error('service startup failed');await new Promise(resolve=>setTimeout(resolve,100));}
     browser=await chromium.launch({headless:true,channel:'chromium'});
@@ -41,10 +52,14 @@ async function main(){
     let adminToken=(await (await loginResponse).json()).token;
     await page.locator('#workspace').waitFor({state:'visible'});
     assert.equal(await page.locator('#status').textContent(),'Unconfigured');
+    const deviceEdit = await require('./check_device_edit.cjs')(page);
+    fs.writeFileSync(path.join(data,'device-edit.json'),JSON.stringify(deviceEdit,null,2));
+    await page.screenshot({path:path.join(data,'service-status.png'),fullPage:true});
     await page.locator('#tab-downloads').click();
     const downloads=page.frameLocator('#downloadFrame');
-    await downloads.locator('#targetPlatform').waitFor();
-    await downloads.locator('#locale').selectOption('en');
+    await downloads.locator('#orders').waitFor();
+    await downloads.locator('#newTask').click();
+    await page.waitForFunction(()=>document.querySelector('#downloadFrame').contentDocument.documentElement.lang==='en');
     await downloads.locator('#directory').filter({hasText:'downloads'}).waitFor();
     assert.equal(await downloads.locator('#quit').textContent(),'Return to environment installation');
     if(child){
@@ -53,21 +68,27 @@ async function main(){
         path.join(data,'downloads/models')],{cwd:root,env:{...process.env,
           PYTHONPATH:[path.join(root,'src'),path.join(root,'tests')].join(path.delimiter)},encoding:'utf8'});
       assert.equal(fixture.status,0,fixture.stderr);
-      await downloads.locator('#targetPlatform').selectOption('linux-amd64');
+      assert.equal(await downloads.locator('#targetPlatform').isDisabled(),true);
+      assert.equal(await downloads.locator('#targetPlatform').inputValue(),'linux-amd64');
       await downloads.locator('#saveSettings').click();
       await downloads.locator('#nextModels').click();
-      await downloads.locator('[data-model="whisper_small"] button').click();
+      await downloads.locator('[data-model="whisper_small"]').click();
+      modelCardFields=await downloads.locator('#products [data-model="whisper_small"] dt, #products [data-model="whisper_small"] dd').allTextContents();
       await downloads.locator('#includeEnvironments').uncheck();
       await downloads.locator('#review').click();
-      await downloads.locator('#jobBody .verification-panel').waitFor();
+      await downloads.locator('#confirmTask').click();
       await page.locator('#tab-offline').click();
       await page.locator('#tab-downloads').click();
       await downloads.locator('[data-tab="orders"]').click();
       await downloads.locator('.job[data-status="ready"]').waitFor({timeout:30000});
       await downloads.locator('.job-select').click();
+      await downloads.locator('#jobBody .stage-track button').filter({hasText:'Verify inventory'}).click();
       assert.match(await downloads.locator('#jobBody').textContent(),/Verification passed/);
       assert.equal(await downloads.locator('#submit').count(),0);
-      assert.equal(await downloads.locator('#jobBody .stage-track .done').count(),3);
+      assert.equal(await downloads.locator('#jobBody .stage-track .done').count(),5);
+      const frame = page.frames().find(item => item.url().endsWith('/admin/downloads/'));
+      const completed = await frame.evaluate(() => jobs.find(job => job.id === activeJobId));
+      await require('./check_task_focus.cjs')(page, frame, completed, path.join(data,'task-focus.json'), true);
     }
     for(const width of [1280,360]){
       await page.setViewportSize({width,height:900});
@@ -78,15 +99,16 @@ async function main(){
     await page.locator('#page-offline').waitFor({state:'visible'});
     // Only the locally owned service receives fixtures; external native acceptance retains its own data.
     if(child){
-      const packagePath=path.join(data,'offline-fixture.zip');
+      const packagePath=path.join(data,'offline-fixture.tar.bz2');
       const prepared=spawnSync(process.argv[2],['-c',
-        'import shutil,sys; from test_offline_bundles import BundleTests; f=BundleTests(); f.setUp(); p,_=f.bundle(environment=True); shutil.copyfile(p,sys.argv[1]); f.doCleanups()',
+        'import sys; from pathlib import Path; from test_offline_bundles import BundleTests; from openlocalasr.storage.offline_bundle import unpack_bundle,write_bundle; f=BundleTests(); f.setUp(); p,_=f.bundle(environment=True); stage=f.root/"tar-payload"; stage.mkdir(); manifest=unpack_bundle(p,stage,f.downloads.catalog); write_bundle(stage,Path(sys.argv[1]),manifest); f.doCleanups()',
         packagePath],{cwd:root,env:{...process.env,PYTHONPATH:[path.join(root,'src'),path.join(root,'tests')].join(path.delimiter)},encoding:'utf8'});
       assert.equal(prepared.status,0,prepared.stderr);
       await page.locator('#tab-offline').click();
       await page.locator('#importFile').setInputFiles(packagePath);
       await page.locator('#importForm button').click();
       await page.locator('#importedEnvironments .card').waitFor();
+      await page.locator('#importJobs').filter({hasText:'whisper_small'}).waitFor();
       assert.match(await page.locator('#importJobs').textContent(),/whisper_small/);
       await page.locator('#importedEnvironments button').click();
       await page.locator('#importedEnvironments .badge[data-state="ready"]').waitFor({timeout:60000});
@@ -94,17 +116,24 @@ async function main(){
       await page.locator('#tab-models').click();
       await page.locator('#modelSearch').fill('whisper_small');
       await page.locator('#refreshModels').click();
-      await page.locator('#modelList .badge[data-state="ready"]').waitFor();
-      await page.locator('#modelList button').filter({hasText:'Download commands'}).click();
+      await page.locator('#modelBatches .model-card.local[data-model="whisper_small"]').waitFor();
+      assert.deepEqual(await page.locator('#modelBatches [data-model="whisper_small"] dt, #modelBatches [data-model="whisper_small"] dd').allTextContents(),modelCardFields);
+      await page.locator('#tab-deployments').click();
+      await page.locator('#deploymentModels [data-model="whisper_small"]').click();
+      await page.locator('#selectedCommands').click();
       await page.locator('#downloadInstructions').waitFor({state:'visible'});
       assert.match(await page.locator('#commandList').textContent(),/hf download/);
       await page.locator('#commandShell').selectOption('powershell');
       assert.match(await page.locator('#commandList').textContent(),/\$env:HF_ENDPOINT/);
-      await page.locator('#modelList button.primary').click();
+      await page.locator('#tab-deployments').click();
       await page.locator('#runtimeSelection').selectOption(importedName);
+      assert.equal(await page.locator('#replicas').isDisabled(),true);
+      await page.locator('#advancedDevices > summary').click();
+      await page.locator('#multiDevice').check();
       await page.locator('#replicas').fill('cpu,cpu');
       assert.equal(await page.locator('#runtimeSelection').inputValue(),importedName);
       await page.locator('#replicas').fill('cpu');
+      await page.locator('#multiDevice').uncheck();
       assert.equal(await page.locator('#runtimeSelection').inputValue(),importedName);
       await page.locator('#runtimeSelection').selectOption('auto');
       assert.match(await page.locator('#runtimeSummary').textContent(),/select an imported environment explicitly/);
@@ -123,9 +152,38 @@ async function main(){
       await page.screenshot({path:path.join(data,'offline-packages.png'),fullPage:true});
     }
     await page.locator('#tab-models').click();
+    if(child){
+      await page.locator('#availableCommands').evaluate(el=>el.closest('details').open=true);
+      await page.locator('#commandChoice').selectOption('whisper_large_v3');
+      await page.locator('#availableCommands').click();
+      await page.waitForFunction(()=>document.querySelector('#commandModel').textContent.includes('whisper_large_v3'));
+      for(const model of ['whisper_large_v3','whisper_large_v3_turbo']){
+        await page.locator('#modelSearch').fill(model);
+        await page.locator(`#modelList [data-model="${model}"]`).focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.model),model);
+        await page.waitForResponse(response=>response.url().endsWith('/v1/models'));
+        await page.waitForFunction(model=>document.activeElement.dataset.model===model,model);
+      }
+      const submitted=page.waitForRequest(request=>request.url().endsWith('/admin/downloads/api/jobs')&&request.method()==='POST');
+      await page.locator('#downloadSelected').click();
+      const body=(await submitted).postDataJSON();
+      assert.deepEqual(body.selection.models,['whisper_large_v3','whisper_large_v3_turbo']);
+      assert.equal(body.selection.include_environments,true);
+      assert.equal(body.auto_import,true);
+      await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('product-wheel'));
+      await page.locator('#modelSearch').fill('');
+      assert.equal(await page.locator('#modelList .selected').count(),2,'failed submission preserves selection');
+      await page.locator('#modelBatches .model-card').first().scrollIntoViewIfNeeded();
+      await page.screenshot({path:path.join(data,'available-models.png'),fullPage:true});
+      await page.locator('#modelList .selected').first().scrollIntoViewIfNeeded();
+      await page.screenshot({path:path.join(data,'available-model-selection.png'),fullPage:true});
+      for(const model of ['whisper_large_v3','whisper_large_v3_turbo'])await page.locator(`#modelList [data-model="${model}"]`).click();
+    }
     await page.locator('#modelSearch').fill('qwen3_asr_06b');
-    assert.equal(await page.locator('#modelList .card').count(),1);
-    await page.locator('#modelList button.primary').click();
+    await page.locator('#modelBatches [data-model="qwen3_asr_06b"]').waitFor();
+    await page.locator('#tab-deployments').click();
+    await page.locator('#deploymentModels [data-model="qwen3_asr_06b"]').click();
     await page.locator('#model option[value="qwen3_asr_06b"]').waitFor({state:'attached'});
     await page.locator('#name').fill('browser-qwen');
     assert.match(await page.locator('#runtimeSummary').textContent(),/qwen-cpu/);
@@ -133,11 +191,16 @@ async function main(){
     await page.locator('#model').selectOption('funasr_sensevoice_small');
     assert.deepEqual(await page.locator('#precision option').evaluateAll(items=>items.map(item=>item.value)),['default','float32']);
     assert.equal(await page.locator('#hotwords').isDisabled(),true);
-    await page.locator('#model').selectOption('zipformer_zh_en');
-    await page.locator('#replicas').fill('cuda:0');
+    assert.equal(await page.locator('#model option[value="zipformer_zh_en"]').count(),0);
+    await page.locator('#advancedDevices').evaluate(el=>el.open=true);
+    await page.locator('#multiDevice').check();
+    await page.locator('#replicas').fill('cuda:9999');
     assert.equal(await page.locator('#runtimeInstall').isDisabled(),true);
     assert.equal(await page.locator('#replicas').evaluate(el=>el.checkValidity()),false);
     await page.locator('#replicas').fill('cpu');
+    await page.locator('#multiDevice').uncheck();
+    assert.equal(await page.locator('#deviceChoice').inputValue(),'cpu');
+    assert.equal(await page.locator('#replicas').isDisabled(),true);
     await page.locator('#model').selectOption('qwen3_asr_06b');
     await page.locator('#hotwords').fill('OpenLocalASR');
     await page.locator('#offline').check();
@@ -150,9 +213,11 @@ async function main(){
     assert.equal(await page.locator('html').getAttribute('data-mode'),'dark');
     await page.locator('#tab-deployments').click();
     assert.equal(await page.locator('#name').inputValue(),'browser-qwen');
+    const deploymentRequest=page.waitForRequest(request=>request.url().endsWith('/v1/deployments')&&request.method()==='POST');
     await page.locator('#deploymentForm button.primary').click();
+    assert.deepEqual((await deploymentRequest).postDataJSON().devices,['cpu']);
     await page.locator('#deploymentList .card h3').filter({hasText:'browser-qwen'}).waitFor();
-    await page.waitForFunction(()=>document.querySelector('#deploymentList').textContent.includes('model missing'));
+    await page.locator('#deploymentList .badge[data-state="error"]').waitFor({timeout:30000});
     const configuration=await (await fetch(address+'/v1/config',{headers:{Authorization:'Bearer '+adminToken}})).json();
     assert.equal(configuration.deployments[0].hotwords[0],'OpenLocalASR');
     assert.equal(configuration.deployments[0].runtime,'auto');

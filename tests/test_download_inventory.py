@@ -144,6 +144,38 @@ class InventoryTests(unittest.TestCase):
         self.assertGreater(group["installed_bytes_estimate"], 0)
         return job, product
 
+    def test_retry_reuses_only_hash_verified_files_after_transfer_failure(self):
+        spec = next(s for s in BUILTINS if s.name == "whisper_small")
+        data = b"verified file"
+        records = [file_record(name, len(data), hashlib.sha256(data).hexdigest())
+                   for name in ("config.json", "tokenizer.json")]
+        approved = summarize(spec, records)
+        destination = self.root / "resume"
+        destination.mkdir()
+        requests = []
+
+        def open_file(request, **kwargs):
+            requests.append(request.full_url)
+            if len(requests) == 2:
+                raise OSError("fixture connection interrupted")
+            return io.BytesIO(data)
+
+        with self.assertRaises(OSError):
+            transfer_files(spec, approved, destination, open_file, NETWORK["hf_endpoint"],
+                           lambda *a: None, reuse=True)
+        self.assertEqual((destination / "config.json").read_bytes(), data)
+        requests.clear()
+        transfer_files(spec, approved, destination, open_file, NETWORK["hf_endpoint"],
+                       lambda *a: None, reuse=True)
+        self.assertEqual(len(requests), 1)
+        self.assertIn("tokenizer.json", requests[0])
+        (destination / "config.json").write_bytes(b"x" * len(data))
+        requests.clear()
+        transfer_files(spec, approved, destination, open_file, NETWORK["hf_endpoint"],
+                       lambda *a: None, reuse=True)
+        self.assertEqual(len(requests), 1)
+        self.assertIn("config.json", requests[0])
+
     def test_mirror_redirect_keeps_product_agent_and_reports_http_error_without_secrets(self):
         data = b"verified mirror content"
         agents = []

@@ -6,6 +6,17 @@ Independent shared ASR service **0.15.1**, public protocol v1. Product versions 
 
 ## Downloader fixes
 
+The downloader opens on its task list, with a three-step creation wizard and four clickable
+detail stages. Pause/resume, stop, retry and task-private deletion retain valid shared resources.
+Tasks automatically export tar.bz2 to their own directories; ZIP imports remain compatible.
+Default settings, backend latency, bilingual light/dark controls and state-change audio are available.
+LocalASR groups compact available-model cards by local/download/import state, batches downloads
+serially with automatic import, and offers local-only model cards plus discovered devices for deployment.
+Both interfaces use coordinated light/dark workspaces with distinct navigation, toolbars and status
+sections. Service task cards open the full shared progress view, including actual automatic-import
+results. Network/storage settings are directly accessible from Available models; service targets
+are host-locked, while standalone cross-platform preparation remains available.
+
 Launcher `--help` exposes `--host` beside `--port`, including `--host 0.0.0.0` for all IPv4
 interfaces. Wildcard listeners print a usable local keyed URL and explain how to access it over LAN.
 

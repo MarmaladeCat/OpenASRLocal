@@ -155,8 +155,17 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
             if downloads.jobs[name]["state"] != "ready":
                 raise ValueError(downloads.jobs[name]["error"])
         else:
+            # A previous attempt may have finished this model before a later
+            # dependency/export failure. Validate and reuse that exact inventory.
             if plan.get("prepared") and approved["kind"] != "cached":
-                raise ValueError("model cache changed; prepare the download inventory again")
+                receipt = models_dir / name / "openlocalasr-model.json"
+                if not receipt.is_file() or json.loads(receipt.read_text()) != approved:
+                    raise ValueError("model cache changed; prepare the download inventory again")
+                from ..storage.model_inventory import transfer_files
+                def no_network(*args, **kwargs):
+                    raise ValueError("cached model failed inventory validation")
+                transfer_files(downloads.catalog[name], approved, models_dir / name,
+                               no_network, settings["hf_endpoint"], lambda *args: None, reuse=True, verify_only=True)
             if approved and approved["kind"] == "cached":
                 actual = model_files(models_dir / name)
                 expected = {f["path"]: {"size": f["bytes"], "sha256": f["digest"]} for f in approved["files"]}
@@ -164,6 +173,15 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
                     raise ValueError("cached model changed; prepare the download inventory again")
             event(phase="models", item=name, state="cached", received=0, total=0)
         event(phase="models", item=name, state="ready")
+        if approved and approved["kind"] != "cached":
+            local = model_files(models_dir / name)
+            model["inventory"] = {"kind": "cached", "files": [
+                {"path": path, "bytes": record["size"], "digest": record["sha256"], "algorithm": "sha256"}
+                for path, record in local.items()],
+                "download_bytes": sum(record["size"] for record in local.values())}
+            # Persist the verified local snapshot before later environments or export
+            # can fail, including archive-source models without individual file hashes.
+            event(verified_plan=plan)
         finished += 1
 
     environment_sets, wheel_sources = [], {}
@@ -271,14 +289,22 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
                             raise ValueError("shared wheel filename has different content: " + filename)
                     else:
                         link_or_copy(destination / filename, cache_target)
-                cached = {"environment": environment, "files": files}
+                from urllib.parse import urlsplit
+                sources = {}
+                for item in group.get("files", []):
+                    url = urlsplit(item.get("url", ""))
+                    sources[item["path"]] = ("file:" if url.scheme == "file" else
+                        url.scheme + "://" + (url.hostname or "") + (":" + str(url.port) if url.port else "")
+                        if url.scheme in {"http", "https"} else "cache")
+                cached = {"environment": environment, "files": files, "sources": sources}
                 receipt.parent.mkdir(exist_ok=True)
                 receipt.write_bytes(canonical(cached))
         event(phase="dependencies", state="cached" if reused else "ready",
                files=len(cached["files"]))
         group["fingerprint"] = hashlib.sha256(canonical(cached)).hexdigest()
         group["files"] = [{"path": name, "name": name.split("-")[0], "version": name.split("-")[1],
-                           "bytes": item["size"], "sha256": item["sha256"]}
+                           "bytes": item["size"], "sha256": item["sha256"],
+                           "source": cached.get("sources", {}).get(name, "cache")}
                           for name, item in sorted(cached["files"].items())]
         for item in group["files"]:
             verification(group["id"], name=item["name"], version=item["version"], state="ready",
@@ -339,8 +365,10 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
             received += size
             event(phase="packaging", item=name, received=received)
 
-        output = task_root / (job["id"] + ".zip")
-        manifest = create_collection(payload, output, models, downloads.catalog, environment_sets, progress)
+        output = (Path(job["export_directory"]) / (job["id"] + ".tar.bz2")
+                  if job.get("export_directory") else task_root / (job["id"] + ".zip"))
+        manifest = create_collection(payload, output, models, downloads.catalog, environment_sets, progress,
+                                     receipt=task_root / "export-receipt.json")
     event(status="ready", state="ready", stage="complete", phase="complete", completed=group_total, steps=group_total,
           received=output.stat().st_size, total=output.stat().st_size,
           result={"filename": output.name, "bytes": output.stat().st_size,
@@ -356,6 +384,24 @@ def failure_message(error):
 
 
 def run_job(job, settings, root, product_wheel):
+    output = Path(job.get("export_directory", Path(root) / "tasks" / job["id"])) / (
+        job["id"] + (".tar.bz2" if job.get("export_directory") else ".zip"))
+    receipt = Path(root) / "tasks" / job["id"] / "export-receipt.json"
+    if output.is_file() and not output.is_symlink() and receipt.is_file():
+        saved = json.loads(receipt.read_text())
+        if (saved["output"] == str(output.resolve()) and output.stat().st_size == saved["bytes"]
+                and digest_file(output) == saved["sha256"]):
+            manifest = saved["manifest"]
+            result = {"filename": output.name, "bytes": saved["bytes"], "sha256": saved["sha256"],
+                      "models": len(manifest["models"]), "environments": len(manifest["environments"]),
+                      "unique_wheels": sum(name.startswith("wheels/") for name in manifest["files"]),
+                      "schema_version": manifest["schema_version"]}
+            event(status="ready", state="ready", stage="complete", phase="complete", result=result)
+            return
+    if job.get("result", {}).get("sha256") and output.is_file():
+        if digest_file(output) == job["result"]["sha256"]:
+            event(status="ready", state="ready", stage="complete", phase="complete", result=job["result"])
+            return
     if job.get("kind") != "preparation" and not job["plan"].get("prepared"):
         event(stage="verification", phase="inventory", state="checking")
         job["plan"] = prepare({**job, "kind": "preparation"}, settings, root,

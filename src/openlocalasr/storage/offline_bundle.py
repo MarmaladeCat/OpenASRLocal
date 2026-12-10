@@ -2,6 +2,7 @@
 
 import errno
 import hashlib
+import io
 import json
 import os
 import platform
@@ -9,6 +10,7 @@ import re
 import shutil
 import stat
 import sys
+import tarfile
 import tempfile
 import zipfile
 from datetime import datetime, timezone
@@ -258,7 +260,7 @@ def create_bundle(payload, output, models, catalog, environment=None):
     return write_bundle(payload, output, manifest)
 
 
-def create_collection(payload, output, models, catalog, environments, progress=None):
+def create_collection(payload, output, models, catalog, environments, progress=None, receipt=None):
     payload, output = Path(payload), Path(output)
     manifest = {"format": FORMAT, "schema_version": 2, "product_version": __version__,
                 "created_at": datetime.now(timezone.utc).isoformat(), "models": models,
@@ -267,46 +269,92 @@ def create_collection(payload, output, models, catalog, environments, progress=N
     for model in models:
         if not valid_weights(payload / "models" / model["id"], model["runtime"]):
             raise ValueError("incomplete model: " + model["id"])
-    return write_bundle(payload, output, manifest, progress)
+    return write_bundle(payload, output, manifest, progress, receipt)
 
 
-def write_bundle(payload, output, manifest, progress=None):
+def publish_bundle(temporary, output):
+    """Publish on the destination filesystem, atomically and without clobbering."""
+    try:
+        os.link(temporary, output)
+    except OSError as error:
+        if error.errno not in {errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS}:
+            raise
+        if os.name == "nt":
+            os.rename(temporary, output)  # Windows rename refuses an existing target.
+        else:
+            import ctypes
+            libc = ctypes.CDLL(None, use_errno=True)
+            rename = getattr(libc, "renameat2", None)
+            if rename is None:
+                # Ubuntu 18.04 libc lacks the wrapper; its Linux kernel may still
+                # provide renameat2. Only the two shipped Linux targets are used.
+                number = {"x86_64": 316, "aarch64": 276}.get(platform.machine())
+                if number is None:
+                    raise ValueError("Export filesystem cannot publish atomically; choose another export directory") from error
+                result = libc.syscall(ctypes.c_long(number), ctypes.c_int(-100),
+                                      ctypes.c_char_p(os.fsencode(temporary)), ctypes.c_int(-100),
+                                      ctypes.c_char_p(os.fsencode(output)), ctypes.c_uint(1))
+            else:
+                rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+                result = rename(-100, os.fsencode(temporary), -100, os.fsencode(output), 1)
+            if result:
+                code = ctypes.get_errno()
+                if code in {errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP}:
+                    raise ValueError("Export filesystem cannot publish atomically without replacing existing files; choose another export directory") from error
+                raise OSError(code, os.strerror(code), str(output))
+
+
+def write_bundle(payload, output, manifest, progress=None, receipt=None):
     if output.exists():
         raise ValueError("output package already exists")
     output.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(prefix=".bundle-", dir=output.parent)
+    handle, temporary = tempfile.mkstemp(prefix=".bundle-" + output.name + "-", dir=output.parent)
     os.close(handle)
     try:
-        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
-            archive.writestr("manifest.json", canonical(manifest))
-            for name in manifest["files"]:
-                archive.write(payload / name, name)
-                if progress:
-                    progress(name, manifest["files"][name]["size"])
+        if output.name.endswith(".tar.bz2"):
+            with tarfile.open(temporary, "w:bz2", dereference=True) as archive:
+                data = canonical(manifest)
+                info = tarfile.TarInfo("manifest.json")
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+                for name in manifest["files"]:
+                    archive.add(payload / name, arcname=name, recursive=False)
+                    if progress:
+                        progress(name, manifest["files"][name]["size"])
+        else:
+            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
+                archive.writestr("manifest.json", canonical(manifest))
+                for name in manifest["files"]:
+                    archive.write(payload / name, name)
+                    if progress:
+                        progress(name, manifest["files"][name]["size"])
         if Path(temporary).stat().st_size > MAX_UPLOAD:
             raise ValueError("bundle exceeds upload limit; split models and dependencies")
-        # Link publication is no-clobber even if another producer chose the same output.
-        try:
-            os.link(temporary, output)
-        except OSError as error:
-            if error.errno not in {errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS}:
-                raise
-            # FAT/exFAT removable disks cannot create hardlinks. Exclusive creation
-            # still protects existing packages; remove only our partial output on failure.
-            with output.open("xb") as target:
-                try:
-                    with open(temporary, "rb") as source:
-                        shutil.copyfileobj(source, target, 1024 * 1024)
-                except BaseException:
-                    target.close()
-                    output.unlink()
-                    raise
+        # Persist a verifiable receipt BEFORE publication, so interruption after
+        # publication (including final progress/hash delivery) is recoverable.
+        with open(temporary, "rb") as stream:
+            os.fsync(stream.fileno())
+        if receipt is not None:
+            receipt = Path(receipt)
+            pending = receipt.with_suffix(".tmp")
+            with pending.open("wb") as stream:
+                stream.write(canonical({"output": str(output.resolve()), "manifest": manifest,
+                                        "bytes": Path(temporary).stat().st_size,
+                                        "sha256": digest_file(Path(temporary))}))
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(pending, receipt)
+        # No copy into the final name: even FAT/EXDEV fallback cannot expose a
+        # partial archive. The temporary lives beside the final file.
+        publish_bundle(temporary, output)
     finally:
         Path(temporary).unlink(missing_ok=True)
     return manifest
 
 
-def unpack_bundle(archive, destination, catalog):
+def unpack_bundle(archive, destination, catalog, on_manifest=None):
+    if not zipfile.is_zipfile(archive):
+        return unpack_tar_bundle(archive, destination, catalog, on_manifest)
     try:
         with zipfile.ZipFile(archive) as bundle:
             entries = bundle.infolist()
@@ -317,6 +365,8 @@ def unpack_bundle(archive, destination, catalog):
             if info.file_size > MAX_MANIFEST:
                 raise ValueError("bundle manifest exceeds limit")
             manifest = validate_manifest(json.loads(bundle.read(info)), catalog)
+            if on_manifest:
+                on_manifest(manifest)
             if set(names) != {"manifest.json", *manifest["files"]}:
                 raise ValueError("bundle contents differ from manifest")
             for entry in entries:
@@ -345,6 +395,54 @@ def unpack_bundle(archive, destination, catalog):
         raise ValueError("invalid or damaged offline bundle") from error
 
 
+def unpack_tar_bundle(archive, destination, catalog, on_manifest=None):
+    """Read only bounded regular members; never invoke tar extraction/link handling."""
+    try:
+        with tarfile.open(archive, "r|bz2") as bundle:
+            entries = iter(bundle)
+            info = next(entries, None)
+            if info is None or not info.isfile() or info.issparse():
+                raise ValueError("bundle links and special files are unsupported")
+            if info.name != "manifest.json":
+                raise ValueError("tar bundle must start with manifest.json")
+            if not 0 <= info.size <= MAX_MANIFEST:
+                raise ValueError("bundle manifest exceeds limit")
+            with bundle.extractfile(info) as source:
+                manifest = validate_manifest(json.loads(source.read(MAX_MANIFEST + 1)), catalog)
+            if on_manifest:
+                on_manifest(manifest)
+            names = {"manifest.json"}
+            for entry in entries:
+                if entry.name in names or len(names) >= MAX_FILES + 1:
+                    raise ValueError("duplicate or excessive bundle entries")
+                if not entry.isfile() or entry.issparse():
+                    raise ValueError("bundle links and special files are unsupported")
+                safe_path(entry.name)
+                if entry.name not in manifest["files"]:
+                    raise ValueError("bundle contents differ from manifest")
+                names.add(entry.name)
+                record = manifest["files"][entry.name]
+                if entry.size != record["size"]:
+                    raise ValueError("bundle file size mismatch")
+                target = Path(destination) / entry.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                digest, length = hashlib.sha256(), 0
+                with bundle.extractfile(entry) as source, target.open("xb") as output:
+                    while chunk := source.read(1024 * 1024):
+                        length += len(chunk)
+                        if length > record["size"]:
+                            raise ValueError("expanded bundle exceeds declared size")
+                        digest.update(chunk)
+                        output.write(chunk)
+                if length != record["size"] or digest.hexdigest() != record["sha256"]:
+                    raise ValueError("bundle checksum mismatch: " + entry.name)
+            if names != {"manifest.json", *manifest["files"]}:
+                raise ValueError("bundle contents differ from manifest")
+            return manifest
+    except (tarfile.TarError, EOFError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError("invalid or damaged offline bundle") from error
+
+
 class BundleStore:
     def __init__(self, root, downloads):
         self.root = Path(root)
@@ -361,13 +459,13 @@ class BundleStore:
                 continue
         return result
 
-    def import_bundle(self, archive):
+    def import_bundle(self, archive, on_manifest=None):
         self.root.mkdir(parents=True, exist_ok=True)
         models_root = self.downloads.root
         models_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".import-", dir=self.root) as temporary:
             stage = Path(temporary)
-            manifest = unpack_bundle(archive, stage, self.downloads.catalog)
+            manifest = unpack_bundle(archive, stage, self.downloads.catalog, on_manifest)
             submanifests = environment_manifests(manifest)
             # Reserve admission, but never hold a threading lock during multi-GB disk work:
             # model-list HTTP requests briefly take this same lock on the event loop.

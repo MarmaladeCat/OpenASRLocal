@@ -3,11 +3,11 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OpenLocalASR · Downloader</title><link rel="stylesheet" href="./style.css"><script defer src="./app.js"></script></head>
 <body>
-<header><div><span class="eyebrow">OpenLocalASR</span><h1 data-i="title">离线资源下载器</h1></div>
-<div class="actions"><select id="locale" aria-label="Language"><option value="zh">简体中文</option><option value="en">English</option></select><button id="sound" data-i="sound">试听提示音</button><button id="quit" data-i="quit">退出下载器</button></div></header>
+<header><div class="brand"><span class="brand-mark" aria-hidden="true">≋</span><div><span class="eyebrow">OpenLocalASR · 0.15.1</span><h1 data-i="title">离线资源下载器</h1></div></div>
+<div class="actions"><select id="locale" aria-label="Language"><option value="zh">简体中文</option><option value="en">English</option></select><select id="colorMode" aria-label="Light / dark"><option value="light" data-i="light">浅色</option><option value="dark" data-i="dark">深色</option></select><button id="sound" data-i="sound">试听提示音</button><button id="quit" data-i="quit">退出下载器</button></div></header>
 <p id="notice" role="status" aria-live="polite"></p>
 <div class="workspace">
-<nav aria-label="Download navigation"><button data-tab="network" aria-pressed="true"><span class="step-number">1</span><span data-i="stepSettings">连接与设置</span></button><button data-tab="catalog" aria-pressed="false"><span class="step-number">2</span><span data-i="stepModels">模型选择</span></button><button data-tab="orders" aria-pressed="false"><span class="step-number">3</span><span data-i="stepDownload">下载任务</span> <span id="orderCount" class="count">0</span></button></nav>
+<nav aria-label="Download navigation"><button data-tab="orders" aria-pressed="true"><span data-i="stepDownload">下载任务</span> <span id="orderCount" class="count">0</span></button><div id="wizardNav" hidden><button data-tab="network"><span data-i="stepSettings">1 基本设置</span></button><button data-tab="catalog"><span data-i="stepModels">2 模型选择</span></button><button data-tab="confirmation"><span data-i="confirmModels">3 确认模型</span></button></div><div class="nav-bottom"><p id="latency" aria-live="off">— ms</p><button id="defaults" data-i="defaults">默认设置</button></div></nav>
 <main>
 <section id="catalog" hidden>
 <div class="shopping">
@@ -30,20 +30,29 @@
 </aside>
 </div>
 </section>
-<section id="orders" hidden><div class="heading"><div><h2 data-i="orders">下载任务</h2><p data-i="ordersHelp">每个任务自动完成核实、下载和打包。点击查看核实结果与各组件进度。退出下载器会取消未完成任务。</p></div><button id="newTask" data-i="newTask">新建下载任务</button></div><div id="jobStats" class="task-stats"></div><label class="job-filter"><span data-i="filterJobs">筛选任务</span><select id="jobFilter"><option value="all" data-i="allJobs">全部任务</option><option value="active" data-i="activeJobs">进行中</option><option value="ready" data-i="ready">已完成</option><option value="error" data-i="error">失败</option><option value="cancelled" data-i="cancelled">已取消</option></select></label><div id="jobs"></div></section>
+<section id="orders"><div class="heading"><div><h2 data-i="orders">下载任务</h2><p data-i="ordersHelp">每个任务自动完成核实、下载和导出。</p></div><button id="newTask" data-i="newTask">新建下载任务</button></div><div id="jobStats" class="task-stats"></div><label class="job-filter"><span data-i="filterJobs">筛选任务</span><select id="jobFilter"><option value="all" data-i="allJobs">全部任务</option><option value="active" data-i="activeJobs">进行中</option><option value="ready" data-i="ready">已完成</option><option value="error" data-i="error">出错中断</option><option value="paused" data-i="paused">已暂停</option><option value="stopped" data-i="stopped">已停止</option></select></label><div id="jobs"></div></section>
+<section id="confirmation" hidden><h2 data-i="confirmModels">确认所有所选模型</h2><div id="confirmationBody"></div><button id="confirmTask" class="primary" data-i="confirmTask">确认并创建任务</button></section>
 <section id="jobDetail" hidden><button id="backJobs" data-i="backJobs">返回任务列表</button><div id="jobBody"></div></section>
-<section id="network"><h2 data-i="network">下载设置</h2><div class="settings">
+<section id="network" hidden><div class="heading"><div><span class="eyebrow" data-i="settingsEyebrow">连接与存储</span><h2 data-i="network">下载设置</h2><p data-i="settingsIntro">明确下载来源与连接方式，设置只影响新任务。</p></div></div><div class="settings">
+<h3 class="wide section-label" data-i="targetSection">运行目标</h3>
 <label class="wide"><span data-i="targetPlatform">目标 OpenLocalASR 系统 / 架构（不是下载器主机）</span><select id="targetPlatform"><option value="" data-i="selectTarget">请选择目标平台</option><option value="windows-amd64">Windows · amd64 (x86_64)</option><option value="linux-amd64">Linux · amd64 (x86_64) · glibc ≥ 2.36</option><option value="linux-arm64">Linux · arm64 (aarch64) · glibc ≥ 2.36</option></select></label>
+<p class="wide small" id="hostTargetHelp" data-i="hostTargetHelp" hidden>服务下载固定匹配当前服务宿主；跨平台准备请使用独立下载器。</p>
+<h3 class="wide section-label" data-i="sourcesSection">下载来源</h3>
 <label><span data-i="pypi">Python 包镜像</span><select id="mirror"><option value="official" data-i="official">官方 PyPI</option><option value="tsinghua" data-i="tsinghua">清华镜像</option><option value="custom" data-i="custom">自定义</option></select></label>
 <label><span>PyPI index URL</span><input id="indexUrl" type="url" value="https://pypi.org/simple" disabled></label>
 <label><span data-i="hfSource">Hugging Face 来源</span><select id="hfSource"><option value="official" data-i="hfOfficial">官方 Hugging Face</option><option value="custom" data-i="custom">自定义</option></select></label>
 <label><span>Hugging Face endpoint</span><input id="hfEndpoint" type="url" value="https://huggingface.co" disabled></label>
 <label><span data-i="torchIndex">PyTorch 来源</span><select id="torchSource"><option value="auto" data-i="automatic">自动匹配 CPU / cu128</option><option value="cpu">CPU</option><option value="cu124">CUDA 12.4 · cu124</option><option value="cu128">CUDA 12.8 · cu128</option><option value="custom" data-i="custom">自定义</option></select></label>
 <label><span>PyTorch index URL</span><input id="torchIndex" type="url" disabled></label>
+<h3 class="wide section-label" data-i="connectionSection">网络连接</h3>
 <label><span data-i="connectionMode">连接方式</span><select id="connectionMode"><option value="direct" data-i="direct">直连（不使用任何代理）</option><option value="proxy" data-i="explicitProxy">指定 HTTP(S) 代理</option><option value="environment" data-i="environmentProxy">使用启动环境的代理</option></select></label>
 <label><span data-i="proxy">HTTP(S) 代理</span><input id="proxy" type="password" autocomplete="off" placeholder="http://127.0.0.1:7890"></label>
-<label class="wide"><span data-i="recipes">可选依赖定制 JSON，按引擎填写 requirements / constraints</span><textarea id="recipes" rows="7" spellcheck="false" placeholder='{"whisper":{"constraints":["numpy==2.2.6"]}}'>{}</textarea></label>
+<p class="wide small" data-i="proxyHelp">地址由下载进程连接：容器中的 localhost 指向容器。代理地址及凭据仅保留在当前运行会话，重启后需重新填写。</p>
+<h3 class="wide section-label" data-i="storageSection">存储位置</h3>
+<label class="wide"><span data-i="workDirectory">工作与共享缓存目录（绝对路径）</span><input id="workDirectory" type="text" spellcheck="false"></label>
+<p class="wide small" data-i="workHelp">共享缓存使用工作目录，仅在没有活动任务时可更改；输出目录可按任务指定。</p>
 <label class="wide"><span data-i="targetDirectory">下载目标目录（绝对路径）</span><input id="targetDirectory" type="text" spellcheck="false"></label>
+<details class="wide"><summary data-i="advancedRecipes">高级依赖约束</summary><label><span data-i="recipes">可选依赖定制 JSON，按引擎填写 requirements / constraints</span><textarea id="recipes" rows="5" spellcheck="false" placeholder='{"whisper":{"constraints":["numpy==2.2.6"]}}'>{}</textarea></label></details>
 <p class="wide" data-i="networkHelp">点击保存后才生效。模型、依赖、元数据和临时缓存统一放在目标目录。非敏感设置跨重启保留；代理仅在本次运行中生效。正在执行的任务保持启动时的设置，切换目录需等待任务结束。</p>
 <p class="wide small" data-i="torchHelp">cu124 选用配套的 PyTorch/Torchaudio 2.6.0；CPU/cu128 选用 2.9.1。核实会检查各模型依赖兼容性，不会静默改用 CPU。</p>
 <div class="wide actions"><button id="saveSettings" class="primary" data-i="saveSettings">保存设置</button><button id="resetSettings" data-i="resetSettings">恢复已保存值</button><button id="nextModels" data-i="nextModels">下一步：模型选择</button><span id="settingsState" role="status" aria-live="polite"></span></div>

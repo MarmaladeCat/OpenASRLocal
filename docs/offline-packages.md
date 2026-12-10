@@ -14,17 +14,29 @@ The installed CLI is `openlocalasr-downloader`; source users run `python scripts
 
 ## Downloader WebUI (Windows / Linux)
 
-For online preparation inside LocalASR, sign into `/admin` and open **Downloads**. Save the target
-platform and network settings, select models with complete environments, and click **Start download**.
-The task verifies its inventory and then downloads automatically. **Import into this service** imports the completed server-local ZIP without browser
-download/re-upload. Open **Offline packages** to follow import results and install environments.
-Select the compatible installed environment in Model settings before deploying.
+For online preparation inside LocalASR, sign into `/admin` and multiselect grey cards in
+**Available models**. One submission queues the models with their complete environments and
+automatically imports the successful export. **Downloads** provides the full shared task list,
+settings and wizard, with the target fixed to this service host. New embedded tasks automatically
+import after packaging; a separate fifth stage shows actual import state/results, not export readiness.
+Legacy completed exports still offer **Import into this service**, without download/re-upload.
+Open **Offline packages** to
+follow import results and install environments, then choose one in **Model deployment**.
 
 The embedded and standalone interfaces share the queue, resolver, transfer verification and assets.
 Embedded APIs use management authentication; recognition keys cannot download or import.
 Closing the page does not cancel tasks. The return button opens environment installation and never
 stops recognition. Downloads default to `<service-data>/downloads/`; saved directory changes persist.
 Packaged services supply their product wheel through `OPENLOCALASR_WHEELHOUSE`.
+
+The task's Details stage shows its source snapshot (origins only, no URL secrets). Verification,
+per-model/environment transfer and package/import stages are individually selectable. Import progress
+is indeterminate until actual publication completes; transfer byte counters are not import percentages.
+Terminal errors retain their stage and cause. Retry preserves original settings; a replacement task
+uses current defaults. **Default settings** separates shared work/cache storage from package output;
+changing work storage is blocked during active jobs. Light/dark and language follow the parent console
+when embedded. Browser page zoom uses responsive layout and document scrolling; wide file tables
+have their own horizontal scroll region.
 
 Online downloads require outbound DNS/HTTPS. Docker `--network none` prevents them regardless of
 browser reachability. A model's offline-loading setting concerns inference weights, not explicit
@@ -98,21 +110,23 @@ can reopen the clean URL until the downloader stops. The key is not persisted an
 on restart. API clients can use `Authorization: Bearer <startup-key>`.
 
 Filter models by **Native realtime**, **Non-realtime · segmented**, punctuation or supported language.
-WebSocket preview alone does not make a model realtime. Cards show the runtime name/version, complete
-language list, device/precision and hotword capabilities. FLEURS details reuse Settings' exact model-ID
-records, including date, hardware, corpus identity and missing observations.
+WebSocket preview alone does not make a model realtime. Compact cards show model name, realtime
+support, inference engine, main languages, total model-file size and exact-adapter FLEURS metrics.
+Unknown observations stay unknown. Click a card (or press Space/Enter) to toggle selection;
+selected cards are green and unselected cards grey.
 Qwen3-ASR 1.7B offers one download choice: the Transformers adapter (`qwen3_asr_1_7b`),
 which shares its environment with Voxtral. Existing toolkit-based deployments/imports remain supported.
-Qwen 0.6B and SenseVoice adapter variants share one model card. Select the runtime adapter
-on the card; its exact model ID, measurements, inventory and dependencies remain distinct.
-Changing adapters clears that family's cart selection; add the chosen adapter explicitly.
+Adapter variants have separate cards; exact model IDs, measurements and dependencies remain distinct.
 
-The sidebar contains **Connection & settings**, **Model selection**, and **Download tasks**.
-Each task shows its own three-stage track: **Verify inventory**, **Download resources**,
-and **Check & package**. Verification is part of the task, not a separate confirmation page.
+The home page is the task list. **New task** opens three steps: basic target/network/export settings,
+model multiselection, then confirmation of all selected models. Confirming returns to the list.
+The lower-left **Default settings** prefill future tasks; the latency above it measures an authenticated
+backend round-trip. Language and light/dark controls are in the upper-right.
 
-Add cards to the **Download cart**, select CPU/CUDA, and click **Start download** once.
-The task detail shows verification results and automatically continues after success, even when
+Select CPU/CUDA and whether to include environments before confirmation.
+Task details start with the full unique ID and four clickable stages: **Details**, **Verify inventory**,
+**Download resources**, **Complete export**. Completed stages turn green; opening a task follows its
+current execution stage. Verification results automatically continue after success, even when
 you leave the page. Failure stops that task before transfer. Verification resolves versions and file sizes using package-index/core metadata
 and bounded wheel ZIP ranges. It does not download complete large binary dependencies. Small source-only
 dependencies may need an individual online build; the row reports that stage. An index lacking metadata
@@ -137,15 +151,22 @@ PyTorch offers automatic, CPU, cu124, cu128 and custom sources. cu124 selects th
 2.6.0 pair; automatic CPU/cu128 use 2.9.1. Each model's transitive constraints and platform wheels
 must still resolve; selecting a source does not guarantee model or GPU compatibility.
 Optional JSON customizes recipes by engine, for example `{"whisper":{"constraints":["numpy==2.2.6"]}}`.
-Edits are drafts until **Save settings** succeeds; restoring saved values discards the draft.
+Wizard edits belong to that new task. **Save defaults** stores them for future tasks;
+restoring saved values discards the draft.
 Non-sensitive settings survive restart. Proxy values apply only to the current downloader session;
 an explicit proxy resets to Direct after restart and must be entered again.
-Running jobs retain their original settings. A directory change waits for active jobs to finish,
-locks the new directory, and retains old data without automatically moving it.
+Running jobs retain their original settings. Each task has its own absolute export directory;
+internal task/model/cache directories cannot be used as export destinations.
+Export publication is atomic and does not overwrite an existing user file. A destination must
+support hardlinks or atomic no-replace rename; otherwise choose another directory after the explicit
+filesystem error. Interrupted publication reuses a complete archive only after checking its saved
+receipt and hash. Individually verified wheels survive failures of later files in the same environment.
+Verification shows actual artifact origins (including local cache/files and Torch/PyPI hosts) and
+the configured HF endpoint; credentials and URL queries are not displayed.
 
-The target contains models, shared wheels, metadata/resolution caches, frontend wheels, pip/Hub/Torch
-caches, temporary files, job records and exports. The original startup directory retains only a
-locator when the target changes. Browser refresh never saves a draft.
+The launch-time work directory contains models, shared wheels, metadata, frontend and tool caches,
+task-private temporary files and job records. Changing the wizard's export directory does not relocate
+these caches or hide earlier tasks. Browser refresh never saves a draft.
 
 After verification, the same worker transfers the approved wheel files, verifies hashes, checks resolution
 without network access and exports the collection. Metadata and complete caches are reused.
@@ -156,28 +177,27 @@ selections share one environment; CPU-only models remain CPU. Preparation progre
 inventory/dependency stages; no percentage is invented during dependency resolution. Shared wheel and
 pip caches avoid repeated transfers. Metadata resolution can still contact the configured index.
 
-Submission opens that task's details. **Back to tasks** shows counts and filters for active, completed,
-failed and cancelled tasks. Cube icons identify models; server-stack icons identify environments,
-with text labels as well. Each task has a separate `<work-dir>/tasks/<task-id>/` directory
-for temporary work and its ZIP. Click its heading to see retained verification results, model and
+Submission returns to the task list, with counts and state filters. Each task has a separate
+`<work-dir>/tasks/<task-id>/` cache directory. Click its heading to see retained verification results, model and
 environment dependency progress, target, directory, errors and checksum. Verification success does
 not mark a component as downloaded. Byte progress is labelled for the current operation; unknown totals
-remain indeterminate. **Arrange another task** starts a new selection while
-existing tasks continue in the queue. Verified shared caches remain under the work root; cancelling
-one task does not cancel another or replace its export.
+remain indeterminate. **New task** starts a new selection while existing tasks continue in FIFO order.
+**Pause/Resume** share one control. **Stop** terminates the owned process tree and retains caches without
+automatically continuing. **Retry** reuses verified complete files and wheels; an incomplete individual
+file is fetched again. **Delete task & private cache** removes only that task's record/cache,
+retaining shared models, shared wheels and exported user artifacts.
 
 Model transfers stage under `tasks/<task-id>/.openlocalasr-download-*` on the same volume
 as `models/`, and publish only complete verified models. These are temporary files, not another
-model installation. Cancellation reaps the worker before removing its staging files; on restart,
-the downloader persists interrupted jobs as cancelled and retries cleanup of their inactive
-task-owned model/wheel/package staging. A worker lock protects a still-running transfer.
+model installation. Pause/stop waits for the worker tree to exit before returning. Restart persists
+interrupted jobs as stopped, retaining resumable staging. A worker lock protects a still-running transfer.
 Completed exports and shared caches are retained. Progress is checkpointed at phase changes
 and at most once every two seconds between changes.
 
 Older releases may leave `models/.opennotes-download-*` after a forced exit; this is a legacy
 temporary-directory name. Such directories have no reliable task ownership and are not deleted
 automatically. After stopping the originating download, verify the completed model/export before
-removing the redundant partial directory. Partial model files are not resumed automatically.
+removing the redundant partial directory. Legacy unowned partial files are not reused automatically.
 New model receipts use `openlocalasr-model.json`; existing `opennotes-model.json` receipts
 and completed bundles remain usable.
 
@@ -186,14 +206,16 @@ through the configured mirror. HTTP failures show the status code and model-rela
 without exposing signed URLs. Inventory resolution alone does not establish file accessibility;
 transfers still verify each approved size and checksum.
 
-When packaging finishes, the browser plays a short beep and displays **Save import package** with
-the ZIP's SHA-256. Click **Test notification sound** to enable/check browser sound; tab muting or
-browser audio policy can suppress it. Keep the tab open for the completion sound.
+The task automatically exports `<task-id>.tar.bz2` to its chosen directory. Only successful export
+marks completion; export failure can retry without downloading valid resources again. The page shows
+the artifact and SHA-256. Task-state/stage changes schedule a short beep, never every byte refresh.
+A first click/keypress attempts audio unlock; **Test notification sound** checks it explicitly.
+Browser policies and muted tabs may still suppress sound.
 
-**Quit downloader** shuts down the server and cancels unfinished jobs and their child processes.
+**Quit downloader** shuts down the server and stops unfinished jobs and their child processes.
 Ctrl+C does the same. Closing a browser tab alone leaves transfers running; reopen the keyed URL.
-Completed exports and job records remain in `<work-dir>/tasks/<task-id>` and `<work-dir>/jobs`; interrupted
-jobs become cancelled after restart. Only one downloader can own a work directory. Network/proxy
+Completed exports remain in the chosen export directory, and records in `<work-dir>/jobs`; interrupted
+jobs become stopped after restart. Only one downloader can own a work directory. Network/proxy
 credentials are not stored in job records or transfer packages.
 
 Dependencies are prepared for the saved destination platform, independently of the downloader host.
@@ -215,7 +237,7 @@ pointers are rejected. Discovery is not a complete hash audit or inference test.
 FunASR IDs must first be registered in the server's local `catalog.json`; an import never rewrites
 that file. Unknown directories are not guessed to be models.
 
-Each model retains **Download weights** and adds **Download commands**, with POSIX sh, PowerShell
+Available models support batched downloads. Deployment provides **Download commands** for the selected local model, with POSIX sh, PowerShell
 and Windows cmd formatting. For Hugging Face artifacts, choose `hf download` or run every `curl`
 or `wget` command in that tool's group. Commands include the catalog revision and destination.
 The HF command sets `HF_ENDPOINT`; the product downloader also checks upstream file hashes.
@@ -318,7 +340,7 @@ proxy credentials are not written into the bundle manifest. An explicit proxy ov
 
 ## Import and install in Settings
 
-1. Open **Offline packages**, select the downloader ZIP and click **Import package**. Upload is
+1. Open **Offline packages**, select the downloader tar.bz2 (or legacy ZIP) and click **Import package**. Upload is
    streamed with progress; server-side validation/import continues as a background job.
 2. The result lists imported/reused models and the dependency environment identity. Invalid packages
    report an error. Models become visible immediately through refresh.
@@ -339,7 +361,10 @@ Imported models and dependency sets survive restart. Imports do not activate dep
 
 ## Manifest, conflict policy and trust
 
-The ZIP contains `manifest.json`, `models/<id>/...` and optional `wheels/*.whl`. The manifest records:
+ZIP and tar.bz2 share `manifest.json`, `models/<id>/...` and optional `wheels/*.whl`.
+For streaming tar.bz2 import, `manifest.json` is the first member. Only regular, non-sparse files
+are accepted; links, duplicate paths, extras, unsafe names and hash/size mismatches fail before publication.
+The manifest records:
 
 - format `openlocalasr-offline`, schema version `1` (CLI) or `2` (WebUI collection), product version
   and UTC creation time; these file schema versions do not change public HTTP protocol v1;

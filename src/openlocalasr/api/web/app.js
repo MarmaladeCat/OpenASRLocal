@@ -136,12 +136,65 @@ Object.assign(chinese, {
   benchmarkOpen:'查看评估结果', measuredAt:'测量时间', samples:'计时轮次', duration:'音频长度（秒）'
 });
 const t = id => (locale === 'zh' ? chinese[id] : null) || english[id] || id;
+Object.assign(english, {models:'Available models', deployments:'Model deployment', access:'Downstream management',
+  availableModels:'Local available models', downstreamCount:'Enabled downstream keys', modelBytes:'Model files',
+  downloadSelected:'Download selected models & environments', localModelsGroup:'Local models', queued:'Queued',
+  downloading:'Downloading', importing:'Importing', stopped:'Stopped', paused:'Paused', unknown:'Unknown',
+  languages:'Main languages', engine:'Inference engine', realtime:'Realtime', yes:'Yes', no:'No',
+  replicaHelp:'Additional replicas must use discovered devices.', retry:'Retry', stop:'Stop',
+  importFile:'Downloader package (.tar.bz2 / .zip, up to 32 GiB)',
+  modelHelp:'Select uninstalled models to create a queued task. Green edges mark local models; each task shows its actual stage and result.',
+  offlineHelp:'Import a downloader tar.bz2 or legacy ZIP. Models and environments are verified together; identical content is reused and conflicting content is rejected.'});
+Object.assign(chinese, {models:'可用模型', deployments:'模型部署', access:'下游管理',
+  availableModels:'本地可用模型', downstreamCount:'启用的下游 Key 数', modelBytes:'模型文件',
+  downloadSelected:'下载所选模型与环境', localModelsGroup:'本地已有模型', queued:'排队中',
+  downloading:'下载中', importing:'导入中', stopped:'已停止', paused:'已暂停', unknown:'未知',
+  languages:'主要语言', engine:'推理引擎', realtime:'Realtime', yes:'是', no:'否',
+  replicaHelp:'额外副本只能使用实际探测到的设备。', retry:'重试', stop:'停止',
+  importFile:'下载器导入包（.tar.bz2 / .zip，最大 32 GiB）',
+  modelHelp:'多选未安装模型后提交队列任务。绿色边线标记本地模型；每项任务显示实际阶段与结果。',
+  offlineHelp:'导入下载器 tar.bz2 或旧版 ZIP。批量核实模型与环境，复用相同内容并拒绝冲突覆盖。'});
+let downloadCatalog = null, downloadSettings = null, downloadJobs = [];
+Object.assign(english, {singleDevice:'Device', advancedDevices:'Advanced replicas', enableReplicas:'Enable multiple replicas',
+  deviceUnavailable:'Device not discovered; reconnect it or explicitly choose another device',
+  environment:'Runtime environment', languages:'Supported languages', modelBytes:'Complete model files', realtimeBadge:'Realtime · Native streaming', segmentedBadge:'Non-Realtime · WS segments', auxiliaryBadge:'Non-Realtime · Punctuation'});
+Object.assign(chinese, {singleDevice:'设备', advancedDevices:'高级副本设置', enableReplicas:'启用多个副本',
+  deviceUnavailable:'未探测到设备；请重新连接或明确选择其他设备',
+  environment:'运行环境', languages:'支持语言', modelBytes:'模型全部文件', realtimeBadge:'Realtime · 原生实时', segmentedBadge:'非 Realtime · WS 分段预览', auxiliaryBadge:'非 Realtime · 标点'});
+const downloadSelection = new Set();
+let requestedDownloadView = null;
+Object.assign(english, {downloadWorkspace:'Download workspace', downloadSettings:'Network & storage settings', viewDownloads:'All tasks & progress',
+  taskDetails:'Task details', taskVerify:'Verify', taskTransfer:'Download', taskPackage:'Package', taskImport:'Import locally',
+  taskComplete:'Imported locally', taskProgress:'Completed components', taskUnknown:'Waiting for verified inventory',
+  taskSources:'New task sources', taskConnection:'Connection', directConnection:'Direct', proxyConnection:'Explicit proxy', environmentConnection:'Process proxy',
+  networkScope:'These settings apply to download tasks; environment installation and model activation are separate.',
+  resume:'Resume', imported:'Imported', reused:'Reused'});
+Object.assign(chinese, {downloadWorkspace:'下载工作区', downloadSettings:'网络与存储设置', viewDownloads:'全部任务与进度',
+  taskDetails:'任务详情', taskVerify:'核实', taskTransfer:'下载', taskPackage:'打包', taskImport:'导入本机',
+  taskComplete:'已导入本机', taskProgress:'已完成组件', taskUnknown:'等待核实文件清单',
+  taskSources:'新任务来源', taskConnection:'连接方式', directConnection:'直连', proxyConnection:'指定代理', environmentConnection:'启动环境代理',
+  networkScope:'这些设置用于下载任务；安装环境和激活模型是独立操作。',
+  resume:'恢复', imported:'已导入', reused:'已复用'});
+function syncDownloadView(view = null) {
+  $('downloadFrame').contentWindow?.postMessage({type:'localasr-download-view', locale,
+    theme:$('theme').value, mode:document.documentElement.dataset.mode, ...view}, location.origin);
+}
+function openDownloadView(view, id = null, stage = null) {
+  requestedDownloadView = {view, id, stage}; page('downloads'); syncDownloadView(requestedDownloadView);
+}
+window.localASRDownloadReady = () => syncDownloadView(requestedDownloadView);
+window.addEventListener('message', event => {
+  if (event.origin !== location.origin || event.source !== $('downloadFrame').contentWindow) return;
+  if (event.data?.type === 'localasr-download-height' && Number.isFinite(event.data.height))
+    $('downloadFrame').style.height = Math.max(320, Math.min(100000, event.data.height + 4)) + 'px';
+});
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function appearance() {
   const theme = $('theme').value, mode = $('colorMode').value;
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.mode = mode === 'system' ? (systemDark.matches ? 'dark' : 'light') : mode;
   remember('openlocalasr-theme', theme); remember('openlocalasr-color-mode', mode);
+  syncDownloadView();
 }
 $('theme').value = preference('openlocalasr-theme', 'material');
 if (!$('theme').value) $('theme').value = 'material';
@@ -157,6 +210,7 @@ function translate() {
   renderAuth();
   if (snapshot) render(snapshot);
   if (commandData) renderCommands();
+  syncDownloadView();
 }
 function notice(text, error = false) { $('notice').textContent = text; $('notice').classList.toggle('error', error); }
 async function api(path, method = 'GET', body) {
@@ -195,7 +249,7 @@ function referenceHardware() {
   return typeof hardware === 'string' ? hardware : hardware?.[locale] || hardware?.en || t('unknownHardware');
 }
 function metric(value, digits, percent = false) {
-  return Number.isFinite(value) ? (value * (percent ? 100 : 1)).toFixed(digits) + (percent ? '%' : '') : '—';
+  return Number.isFinite(value) ? (value * (percent ? 100 : 1)).toFixed(digits) + (percent ? '%' : '') : t('unknown');
 }
 function page(name, focus = false) {
   if (name === 'downloads' && !$('downloadFrame').getAttribute('src')) $('downloadFrame').src = '/admin/downloads/';
@@ -223,15 +277,34 @@ for (const tab of tabs) {
   };
 }
 function selectedModel() { return snapshot?.[0].models.find(item => item.name === $('model').value); }
-function selectedBackend() { return $('replicas').value.split(',').some(value => value.trim().startsWith('cuda:')) ? 'cuda' : 'cpu'; }
+function discoveredDeviceOptions() {
+  return [['cpu', 'CPU'], ...snapshot[1].gpus.flatMap(gpu => [
+    ['cuda:' + gpu.index, `CUDA:${gpu.index} · ${gpu.name}`],
+    ...(gpu.uuid ? [['cuda:' + gpu.uuid, `${gpu.uuid} · CUDA:${gpu.index} · ${gpu.name}`]] : [])
+  ])];
+}
+function deviceChoices(value = $('deviceChoice').value || 'cpu') {
+  const choices = discoveredDeviceOptions();
+  // Keep the exact binding, including unavailable devices; never substitute CPU
+  // or the current occupant of a UUID's former index during editing/polling.
+  if (!choices.some(([key]) => key === value)) choices.push([value, `${value} · ${t('deviceUnavailable')}`]);
+  options('deviceChoice', choices); $('deviceChoice').value = value;
+}
+function selectedDevices() { return $('multiDevice').checked ? $('replicas').value.split(',').map(value => value.trim()) : [$('deviceChoice').value]; }
+function selectedBackend() { return selectedDevices().some(value => value.startsWith('cuda:')) ? 'cuda' : 'cpu'; }
 function pairedRuntime(model) { return model?.execution.engine ? model.execution.engine + '-' + selectedBackend() : ''; }
 function modelControls() {
-  const model = selectedModel(); if (!model) return;
+  const model = selectedModel(); $('selectedCommands').disabled = !model; if (!model) return;
   const backend = selectedBackend(), profile = model.execution;
-  const devices = $('replicas').value.split(',').map(value => value.trim());
-  const validDevices = devices.length <= 32 && devices.every(value => value === 'cpu' || /^cuda:(\d+|GPU-[A-Za-z0-9-]+|MIG-[A-Za-z0-9/-]+)$/.test(value));
+  const devices = selectedDevices();
+  const discovered = new Set(discoveredDeviceOptions().map(([value]) => value));
+  const validDevices = devices.length <= 32 && devices.every(value => discovered.has(value));
   const supported = validDevices && (backend !== 'cuda' || profile.devices.includes('cuda'));
-  $('replicas').setCustomValidity(supported ? '' : t('devicePolicy') + ': ' + profile.devices.join(', '));
+  $('replicas').disabled = !$('multiDevice').checked;
+  $('deviceChoice').disabled = $('multiDevice').checked;
+  const deviceError = !validDevices ? t('deviceUnavailable') : !supported ? t('devicePolicy') + ': ' + profile.devices.join(', ') : '';
+  $('replicas').setCustomValidity($('multiDevice').checked ? deviceError : '');
+  $('deviceChoice').setCustomValidity(!$('multiDevice').checked ? deviceError : '');
   const precisions = (profile.precisions[backend] || ['default']).filter(value => !devices.includes('cpu') || profile.precisions.cpu.includes(value));
   options('precision', precisions.map(value => [value, value === 'default' ? t('defaultPrecision') : value]));
   $('language').disabled = !model.capabilities.language;
@@ -272,27 +345,111 @@ function modelControls() {
 english.defaultPrecision = 'Model default'; chinese.defaultPrecision = '模型默认';
 english.retrying = 'Source rate limited; waiting to retry'; chinese.retrying = '下载源限流，等待重试';
 function renderModels() {
-  const query = $('modelSearch').value.trim().toLowerCase(); $('modelList').replaceChildren();
-  for (const item of snapshot[0].models.filter(item => `${item.title} ${item.name} ${item.runtime}`.toLowerCase().includes(query))) {
-    const el = card(item.title, item.name);
-    el.append(badge(item.installed ? 'ready' : item.download?.state || 'missing', item.installed ? t('installed') : t(item.download?.state || 'missing')));
-    el.append(node('p', `${item.runtime} · ${item.execution.devices.join(' / ').toUpperCase()} · ${t(item.capabilities.inference)}`));
-    if (item.download) {
-      el.append(node('p', `${item.download.received} / ${item.download.total || '?'} bytes`));
-      if (item.download.error) el.append(node('p', item.download.error, 'error'));
-    }
-    const actions = node('div', undefined, 'actions');
-    const download = button(t('download'), async () => { await api('/v1/models/download', 'POST', {model: item.name}); notice(t('downloadStarted')); });
-    download.disabled = item.installed || ['queued', 'downloading', 'retrying'].includes(item.download?.state);
-    actions.append(button(t('configure'), () => newProfile(item.name), 'primary'), download,
-      button(t('downloadCommands'), async () => {
-        commandData = await api('/v1/models/' + encodeURIComponent(item.name) + '/download-commands');
-        renderCommands(); $('downloadInstructions').hidden = false; $('downloadInstructions').open = true;
-        $('downloadInstructions').scrollIntoView({block:'nearest'});
-      }));
-    el.append(actions); $('modelList').append(el);
+   const focusRoot = ['modelList','modelBatches','deploymentModels'].find(id => $(id).contains(document.activeElement));
+   const focused = focusRoot && document.activeElement.closest('[data-model]')?.dataset.model;
+   const focusedJob = focusRoot && document.activeElement.closest('[data-job]')?.dataset.job;
+   const focusedAction = document.activeElement?.dataset.action;
+  const query = $('modelSearch').value.trim().toLowerCase();
+  $('modelList').replaceChildren(); $('modelBatches').replaceChildren(); $('deploymentModels').replaceChildren();
+  const all = snapshot[0].models;
+  const visible = item => `${item.title} ${item.name} ${item.runtime}`.toLowerCase().includes(query);
+  const active = downloadJobs.filter(job => job.kind !== 'preparation').slice().reverse();
+  const busy = new Set(active.filter(job => ['queued','running','paused'].includes(job.status)).flatMap(job => job.plan.models.map(item => item.id)));
+  const imports = snapshot[5].jobs.filter(job => ['verifying','importing'].includes(job.status));
+  for (const job of imports) for (const name of job.models || []) busy.add(name);
+  for (const item of all.filter(item => item.installed)) {
+    downloadSelection.delete(item.name);
+    if (visible(item)) $('modelBatches').append(modelCard(item, 'local'));
+    const el = modelCard(item, 'local', () => { $('model').value = item.name; $('name').value = item.name; editingRuntime = 'auto'; modelControls(); renderModels(); });
+    el.setAttribute('role', 'radio'); el.setAttribute('aria-checked', String($('model').value === item.name));
+    el.removeAttribute('aria-pressed'); el.classList.toggle('selected', $('model').value === item.name);
+    $('deploymentModels').append(el);
   }
-  if (!$('modelList').children.length) $('modelList').append(node('p', t('noModels')));
+  for (const job of active) {
+    const batch = card(job.plan.models.map(model => model.title).join(' · '), '');
+    batch.classList.add('download-batch'); batch.dataset.job = job.id; batch.dataset.status = job.status;
+    batch.append(node('code', job.id), badge(job.status, t(job.import_result ? 'taskComplete' : job.status)));
+    const stages = ['taskDetails','taskVerify','taskTransfer','taskPackage', ...(job.auto_import ? ['taskImport'] : [])];
+    const current = {verification:1,download:2,packaging:3,import:4,complete:stages.length}[job.stage] ?? 1;
+    const track = node('ol', undefined, 'batch-stages');
+    stages.forEach((label,index) => {
+      const step = node('li', undefined, index < current ? 'done' : index === current ? 'current' : '');
+      const control = button(`${index < current ? '✓' : index + 1} · ${t(label)}`, () => openDownloadView('task',job.id,index));
+      control.dataset.action = 'stage-' + index;
+      if (index === current) step.setAttribute('aria-current','step');
+      step.append(control); track.append(step);
+    });
+    batch.append(track);
+    const components = Object.values(job.components || {});
+    batch.append(node('p', `${t('taskProgress')} · ${components.filter(item => ['ready','cached'].includes(item.state)).length} / ${components.length || '—'}`, 'task-summary'));
+    if (job.status === 'running') batch.append(node('p', `${t(stages[current] || 'taskTransfer')}${job.item ? ' · ' + job.item : ''}`, 'task-summary'));
+    if (job.error) batch.append(node('p', job.error, 'error'));
+    for (const model of job.plan.models) {
+      const item = all.find(item => item.name === model.id);
+      if (item && visible(item)) {
+        const component = job.components?.['models:' + model.id];
+        const line = node('div', undefined, 'task-resource');
+        line.append(node('strong', item.title), badge(component?.state || 'queued'));
+        if (component?.total > 0) {
+          const progress = node('progress'); progress.max = component.total;
+          progress.value = ['ready','cached'].includes(component.state) ? component.total : component.received || 0;
+          progress.setAttribute('aria-label', item.title); line.append(progress);
+        }
+        batch.append(line);
+      }
+    }
+    for (const group of job.plan.environments) {
+      const parts = components.filter(item => item.group === group.id);
+      batch.append(node('p', `${group.title || group.recipe.engine} · ${parts.filter(item => ['ready','cached'].includes(item.state)).length} / ${parts.length || '—'}`, 'task-summary'));
+    }
+    const controls = node('div', undefined, 'actions');
+    const detail = button(t('taskDetails'), () => openDownloadView('task',job.id)); detail.dataset.action='details'; controls.append(detail);
+    if (['error','stopped','cancelled','paused'].includes(job.status)) { const retry = button(t(job.status === 'paused' ? 'resume' : 'retry'), () => api('/admin/downloads/api/jobs/' + job.id + (job.status === 'paused' ? '/resume' : '/retry'), 'POST', {})); retry.dataset.action = 'retry'; controls.append(retry); }
+    if (['running','queued'].includes(job.status)) { const stop = button(t('stop'), () => api('/admin/downloads/api/jobs/' + job.id + '/stop', 'POST', {})); stop.dataset.action = 'stop'; controls.append(stop); }
+    if (job.status === 'ready' && !job.import_result) { const start = button(t('importPackage'), () => api('/admin/downloads/api/jobs/' + job.id + '/import', 'POST', {})); start.dataset.action = 'import'; controls.append(start); }
+    batch.append(controls); $('modelBatches').append(batch);
+  }
+  for (const job of imports) {
+    const batch = card(job.id, t('importing')); batch.classList.add('download-batch');
+    for (const name of job.models || []) {
+      const item = all.find(item => item.name === name);
+      if (item) batch.append(modelCard(item, 'busy'));
+    }
+    $('modelBatches').append(batch);
+  }
+  for (const item of all.filter(item => !item.installed && !busy.has(item.name) && visible(item))) {
+    $('modelList').append(modelCard(item, 'missing', () => {
+      if (downloadSelection.has(item.name)) downloadSelection.delete(item.name);
+      else downloadSelection.add(item.name);
+      renderModels();
+    }));
+  }
+  $('downloadSelected').disabled = !downloadSelection.size;
+  options('commandChoice', all.map(item => [item.name, item.title]));
+  if (focused) $(focusRoot).querySelector(`[data-model="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
+  else if (focusedJob && focusedAction) $(focusRoot).querySelector(`[data-job="${CSS.escape(focusedJob)}"] [data-action="${CSS.escape(focusedAction)}"]`)?.focus({preventScroll:true});
+}
+function modelCard(item, state, select) {
+  const info = downloadCatalog?.models.find(model => model.id === item.name);
+  const el = card(item.title, '');
+  el.classList.add('model-card', state);
+  el.dataset.model = item.name;
+   const language = code => { try { return new Intl.DisplayNames([locale], {type:'language'}).of(code); } catch { return code; } };
+   const bytes = info?.inventory?.download_bytes, codes = info?.languages.codes || [];
+   const size = !Number.isFinite(bytes) ? '—' : bytes > 0 && bytes < 1000 ? '< 0.000001 GB' : `${(bytes/1e9).toFixed(bytes < 1e7 ? 6 : 3)} GB`;
+   el.append(node('span', t((info?.category || 'segmented') + 'Badge'), 'badge'));
+   el.append(detailList([[t('environment'), info?.environment.title || item.runtime],
+    [t('languages'), codes.slice(0,5).map(language).join(' / ') + (codes.length > 5 ? ` · ${codes.length}` : '')],
+    [t('modelBytes'), size]]));
+   if (info?.benchmark) el.append(detailList([['CER · 中文', metric(info.benchmark.CER, 2, true)], ['WER · English', metric(info.benchmark.WER, 2, true)], ['RTF', metric(info.benchmark.RTF, 3)]]));
+   else el.append(detailList([['CER / WER / RTF', t('unknown')]]));
+  if (select) {
+    el.tabIndex = 0; el.setAttribute('role','button');
+    el.setAttribute('aria-pressed', String(downloadSelection.has(item.name)));
+    el.classList.toggle('selected', downloadSelection.has(item.name)); el.onclick = select;
+    el.onkeydown = event => { if (['Enter',' '].includes(event.key)) { event.preventDefault(); select(); } };
+  }
+  return el;
 }
 function renderKeys(records) {
   // Keep a name being edited intact across polling and language changes.
@@ -323,6 +480,8 @@ function render(data) {
   $('activeModel').textContent = models.active || t('none'); $('sessions').textContent = models.sessions;
   const active = models.deployments.find(item => item.name === models.active);
   $('activeArtifact').textContent = active?.model || '';
+  $('availableCount').textContent = models.models.filter(item => item.installed).length;
+  $('downstreamCount').textContent = keys.keys.filter(item => item.enabled && !item.revoked_at).length;
   $('queueStatus').textContent = `${t('queued')}: ${models.deployments.reduce((n, item) => n + item.waiting, 0)}`;
   $('activeDetails').replaceChildren(detailList([
     [t('profileCount'), config.deployments.length], [t('replicas'), active?.devices.join(', ') || t('none')],
@@ -332,7 +491,8 @@ function render(data) {
   $('devices').replaceChildren(card('CPU', `${t('cpuCores')}: ${devices.cpu.logical_cores ?? '?'}`));
   for (const gpu of devices.gpus) $('devices').append(card(gpu.name, `GPU ${gpu.index} · ${gpu.memory_mib} MiB · ${gpu.uuid}`));
   if (!devices.gpus.length) $('devices').append(card('GPU', t('noGPU')));
-  options('model', models.models.map(item => [item.name, item.title + ' · ' + item.runtime]));
+  options('model', models.models.filter(item => item.installed).map(item => [item.name, item.title + ' · ' + item.runtime]));
+  deviceChoices();
   $('deploymentList').replaceChildren();
   for (const saved of config.deployments) {
     const item = models.deployments.find(item => item.name === saved.name) || {...saved, status: 'standby', waiting: 0, replicas: [], capabilities: {}};
@@ -358,6 +518,11 @@ async function refresh() {
   const current = generation;
   const task = (async () => {
     if (!referenceCache) referenceCache = await api('/v1/benchmarks/reference');
+    if (!downloadCatalog) downloadCatalog = await api('/admin/downloads/api/catalog');
+    downloadSettings = await api('/admin/downloads/api/settings');
+    const origin = value => { try { return new URL(value).origin; } catch { return '—'; } };
+    $('downloadNetworkSummary').textContent = `${t('taskSources')} · PyPI ${origin(downloadSettings.network.index_url)} · HF ${origin(downloadSettings.network.hf_endpoint)} · ${t({proxy:'proxyConnection',environment:'environmentConnection'}[downloadSettings.network.connection] || 'directConnection')}`;
+    downloadJobs = (await api('/admin/downloads/api/jobs')).jobs;
     const data = await Promise.all(['/v1/models', '/v1/devices', '/v1/runtimes', '/v1/config', '/v1/keys', '/v1/offline/packages'].map(path => api(path)));
     if (current !== generation) return;
     snapshot = data; render(data);
@@ -376,8 +541,8 @@ function renderBenchmarks() {
         [t('loadSeconds'), replica.load_seconds?.toFixed(3) ?? '—'],
         [t('medianSeconds'), result.median_seconds?.toFixed(3) ?? '—'],
         ['RTF', result.rtf?.toFixed(3) ?? '—'], [t('speedFactor'), result.speed_factor?.toFixed(2) ?? '—'],
-        [t('samples'), `${result.completed_runs || 0} / ${result.runs || 3}`],
-        [t('duration'), result.audio_seconds ?? 3], [t('measuredAt'), result.measured_at ? new Date(result.measured_at).toLocaleString() : '—']
+        [t('samples'), `${result.completed_runs ?? t('unknown')} / ${result.runs ?? t('unknown')}`],
+        [t('duration'), result.audio_seconds ?? t('unknown')], [t('measuredAt'), result.measured_at ? new Date(result.measured_at).toLocaleString() : t('unknown')]
       ]));
       if (result.error) el.append(node('p', result.error, 'error'));
       $('benchmarkList').append(el);
@@ -416,7 +581,8 @@ async function loadAuthStatus() {
 }
 function edit(item) {
   $('name').value = item.name; $('model').value = item.model; editingRuntime = item.runtime || '';
-  $('replicas').value = item.devices.join(','); modelControls(); $('precision').value = item.compute_type;
+  $('multiDevice').checked = item.devices.length > 1; $('advancedDevices').open = item.devices.length > 1;
+  $('replicas').value = item.devices.join(','); deviceChoices(item.devices[0]); modelControls(); $('precision').value = item.compute_type;
   for (const [id, field] of [['threads', 'threads'], ['queue', 'queue_size'], ['queueTime', 'queue_timeout'], ['loadTime', 'load_timeout']]) $(id).value = item[field];
   $('language').value = item.language || ''; $('hotwords').value = (item.hotwords || []).join('\n');
   $('offline').checked = item.offline; $('autoDownload').checked = item.auto_download;
@@ -470,6 +636,27 @@ $('locale').onchange = () => { locale = $('locale').value; remember('openlocalas
 $('clear').onclick = () => newProfile();
 $('manageModels').onclick = () => page('deployments');
 $('modelSearch').oninput = renderModels;
+$('importModels').onclick = () => page('offline');
+$('downloadSettings').onclick = () => openDownloadView('settings');
+$('viewDownloads').onclick = () => openDownloadView('tasks');
+$('selectedCommands').onclick = () => perform($('selectedCommands'), async () => {
+  commandData = await api('/v1/models/' + encodeURIComponent($('model').value) + '/download-commands');
+  renderCommands(); $('downloadInstructions').hidden = false; $('downloadInstructions').open = true; page('models');
+});
+$('deviceChoice').onchange = () => { $('replicas').value = $('deviceChoice').value; editingRuntime = 'auto'; modelControls(); };
+$('multiDevice').onchange = () => { if (!$('multiDevice').checked) $('deviceChoice').value = 'cpu'; modelControls(); };
+$('availableCommands').onclick = () => perform($('availableCommands'), async () => {
+  commandData = await api('/v1/models/' + encodeURIComponent($('commandChoice').value) + '/download-commands');
+  renderCommands(); $('downloadInstructions').hidden = false; $('downloadInstructions').open = true;
+});
+$('downloadSelected').onclick = () => perform($('downloadSelected'), async () => {
+  if (!downloadCatalog.host_target) throw new Error(t('deviceMissing'));
+  downloadSettings = await api('/admin/downloads/api/settings');
+  await api('/admin/downloads/api/jobs', 'POST', {selection:{models:[...downloadSelection], device:'cpu',
+    include_environments:true, target:downloadCatalog.host_target, recipes:downloadSettings.recipes},
+    network:downloadSettings.network, export_directory:downloadSettings.export_directory, auto_import:true});
+  downloadSelection.clear(); notice(t('downloadStarted'));
+});
 $('model').onchange = () => { editingRuntime = 'auto'; modelControls(); };
 $('runtimeSelection').onchange = () => { editingRuntime = $('runtimeSelection').value; modelControls(); };
 $('replicas').oninput = () => {
@@ -481,7 +668,7 @@ $('replicas').oninput = () => {
 $('deploymentForm').onsubmit = event => {
   event.preventDefault(); perform(event.submitter, async () => {
     await api('/v1/deployments', 'POST', {name: $('name').value.trim(), model: $('model').value, runtime: editingRuntime, activate:true,
-      devices: $('replicas').value.split(',').map(value => value.trim()), compute_type: $('precision').value,
+      devices: selectedDevices(), compute_type: $('precision').value,
       threads: Number($('threads').value), queue_size: Number($('queue').value), queue_timeout: Number($('queueTime').value), load_timeout: Number($('loadTime').value),
       language: $('language').disabled ? null : $('language').value.trim() || null,
       hotwords: $('hotwords').disabled ? [] : $('hotwords').value.split('\n').map(value => value.trim()).filter(Boolean),
@@ -601,7 +788,7 @@ $('importForm').onsubmit = event => {
     await new Promise((resolve, reject) => {
       const request = new XMLHttpRequest(); uploadRequest = request;
       request.open('POST', '/v1/offline/packages'); request.timeout = 3600000;
-      request.setRequestHeader('Authorization', 'Bearer ' + key); request.setRequestHeader('Content-Type', 'application/zip');
+       request.setRequestHeader('Authorization', 'Bearer ' + key); request.setRequestHeader('Content-Type', file.name.endsWith('.zip') ? 'application/zip' : 'application/x-bzip2');
       request.upload.onprogress = e => {
         if (current !== generation) return;
         $('uploadProgress').value = e.lengthComputable ? e.loaded / e.total * 100 : 0;

@@ -20,12 +20,50 @@ setup creates protocol environment under .cache/functional/. Prepare real depend
 
 ## Required coverage
 
+`test_task_lifecycle` exercises real child pause/stop, FIFO ownership, same-ID resume,
+export-failure retry without network, automatic local import and deletion retaining exports/shared
+models. Tar.bz2 round-trips include model/environment fixtures and reject links.
+Inventory tests verify hash-based complete-file reuse and refetch of corrupted files.
+Browser checks include the task-list home, three-step wizard, compact multiselection,
+four clickable stages, independent export directory, defaults and light/dark persistence.
+Lifecycle regressions interrupt an already-published export before result delivery, restart and
+retry the same ID, and check Linux TERM-resistant descendants with both live and exited leaders
+while another FIFO job waits. Wheel failure checks preserve individually verified files.
+Tar-specific tests cover two distinct environments sharing wheels, duplicates, traversal, extras,
+missing members, modified hashes, sparse headers, truncation and manifest bounds.
+Keyboard browser checks preserve selected-card focus through rerender/polling. Default deployment
+submits one discovered device; multiple replicas require an explicit advanced opt-in.
+Admin Chromium also edits CPU/index/UUID profiles with simulated GPU discovery and intercepted saves,
+checking exact binding preservation, index reorder, missing/reconnected devices and bilingual errors.
+The same regression runs against packaged admin assets; it does not establish GPU inference.
+
+The standalone and owned-service browser journeys also run `check_task_focus.cjs`: controlled HTTP
+progress responses drive the real polling timer and replace actual DOM nodes. Assert stage focus,
+stage activation, pause/resume, stop/retry, action/task disappearance, list/detail hidden duplicates,
+and that settings/parent controls retain focus while progress changes. A changed progress value
+must be observed; unchanged-response no-op rendering is not a focus regression check. These
+responses are fixtures, not real model transfers. Each journey writes `task-focus.json`.
+
+`scripts/test.py run --python <product-owned-interpreter>` selects an independently prepared runtime
+and records its actual version/path. This supports older hosts that cannot execute a container-created
+test venv. It does not install missing dependencies or establish native package acceptance.
+
 Built-in downloads: `core/offline-bundles` exercises management-protected preparation/export,
 server-local import and identical-content reuse with a real child worker and cached fixture weights.
 Exports must survive import, and the embedded API must not offer service shutdown.
 `ui/web-administration` checks the embedded page, bilingual navigation, responsive layout,
 return to installation, recognition-key denial and cross-origin rejection.
 These fixtures do not establish genuine model downloads or inference.
+
+`ui/visual-workspace` exercises the shared settings entry, persisted source defaults, memory-only
+proxy credentials, host-locked service target and a real worker's cached-model automatic import
+while defaults change. The task source snapshot must remain unchanged. Labelled state fixtures
+exercise failed transfer and in-progress import, with indeterminate import progress and five
+selectable stages. An isolated Chromium extension calls `chrome.tabs.setZoom` at 80%, 100%, 125%,
+150% and 200%, verifies the actual zoom and device pixel ratio, and captures English/Chinese in
+light/dark mode. The 360px check uses viewport emulation and is explicitly not browser zoom.
+Original screenshots and machine-readable measurements live under `test-results/visual-workspace-*/`.
+The check uses its own browser profile and stops its own services; it does not touch a user browser.
 
 Downloader: `core/downloader-workflow` covers cart grouping, shared-wheel v2 import/reuse,
 authentication on all resources, cross-origin rejection, cache ownership and child cancellation.
@@ -93,6 +131,10 @@ Check one-submit automatic verification/export and retained verification results
 in child jobs, stale PYTHONHOME/PYTHONPATH isolation, wheel discovery,
 unsupported architectures and missing runtimes. Native asset validation rejects mismatched PE/ELF
 architectures and invalid wheel RECORDs. Package tests are separate from model accuracy.
+Restarted interrupted tasks must remain stopped with their private staging retained; an explicit
+same-ID retry must complete using unchanged cached fixture files in the network-disabled container.
+The package check validates manifest-first tar.bz2 membership, lengths and hashes, imports it with
+the packaged library, verifies repeat/legacy-ZIP reuse and rejects corrupted tar before publication.
 For `tests/check_native.py` under ARM64 QEMU, pass `--startup-timeout 120`; the default is
 10 seconds. Record this emulation allowance with the result rather than treating it as native latency.
 For real HTTP/WS smoke tests under slow emulation, `tests/check_engines.py --inference-timeout 600`

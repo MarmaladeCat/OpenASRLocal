@@ -310,13 +310,19 @@ class ModelDownloads:
             if destination.exists():
                 raise ValueError("模型目录已存在但不完整，请移走该目录后重试")
             self.staging_root.mkdir(parents=True, exist_ok=True)
-            temporary = Path(tempfile.mkdtemp(prefix=".openlocalasr-download-", dir=self.staging_root))
             approved = self.inventories.get(name)
+            resumable = self.staging_root != self.root and approved and approved["kind"] == "files"
+            if resumable:
+                temporary = self.staging_root / (".openlocalasr-download-" + name)
+                temporary.mkdir(exist_ok=True)
+            else:
+                temporary = Path(tempfile.mkdtemp(prefix=".openlocalasr-download-", dir=self.staging_root))
             if approved and approved["kind"] == "files":
                 from .model_inventory import transfer_files
                 self._update(name, state="downloading", total=approved["download_bytes"])
                 transfer_files(spec, approved, temporary, self._open, self.hf_endpoint,
-                               lambda received, total: self._update(name, received=received, total=total))
+                               lambda received, total: self._update(name, received=received, total=total),
+                               reuse=resumable)
                 if not valid_weights(temporary, spec.runtime):
                     raise ValueError("approved file inventory does not contain a complete model")
                 (temporary / "openlocalasr-model.json").write_text(json.dumps(approved), encoding="utf-8")
@@ -406,7 +412,8 @@ class ModelDownloads:
             # 不向界面暴露可能含签名参数的上游 URL。
             self._update(name, state="error", error=download_error_message(error))
         finally:
-            if temporary is not None:
+            if temporary is not None and not (self.staging_root != self.root and
+                    (self.inventories.get(name) or {}).get("kind") == "files"):
                 shutil.rmtree(temporary, ignore_errors=True)
             with self.lock:
                 self.active = None

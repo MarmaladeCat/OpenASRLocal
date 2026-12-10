@@ -16,6 +16,44 @@ Set a product-owned OPENLOCALASR_MODELS_DIR and initialize the management passwo
 
 ## Implementation and checks
 
+The task-first UI submits a per-task target/network/export snapshot after its three-step wizard.
+Defaults retain the work directory; `export_directory` is independent. `DownloadQueue.control`
+owns pause/resume, stop/retry and task-private deletion. The serial slot remains held through
+child-tree termination and atomic auto-import. Restarted interrupted tasks are stopped.
+Proxy secrets remain memory-only; retries after restart may require re-entry.
+
+Export receipts are fsynced before no-clobber publication; a same-ID retry checks the saved
+destination, length and SHA-256 before recovering a published archive. Temporary archives live on
+the destination filesystem. Hardlink publication or atomic no-replace rename prevents partially
+published finals; filesystems supporting neither fail without overwriting user files.
+Linux FIFO ownership includes the whole session/process group, even after the leader exits;
+TERM-resistant descendants are killed and live group members must disappear before release.
+Each locked wheel is hash-verified and published into the content-addressed cache immediately,
+independently of later wheel/closure success. Import failures retain sanitized actionable causes.
+
+File-inventory transfers reuse only files matching approved lengths and hashes. Partial individual
+files restart; complete models and wheels survive export failures. The worker checkpoints the local
+model inventory before later stages. `write_bundle` writes manifest-first tar.bz2 for task exports;
+CLI ZIP and both manifest versions remain readable. The streaming tar importer shares validation
+and transactional publication with ZIP, rejecting links, sparse files, extra members and traversal.
+Deleting tasks must retain shared models and user exports.
+
+Service cards consume the same catalog metadata as the downloader. Grey-card selection submits
+one auto-import task; imports expose validated model IDs while publishing. Deployment selection
+admits local models and discovered devices. Authentication, permission boundaries, environment
+installation and appearance retain their existing owners.
+
+Embedded downloads pin the canonical target to the service host at route registration and reject
+foreign targets at settings, planning and task/preparation submission boundaries. Both hosts share
+the same network preferences and immutable task snapshots. The admin model page links into shared
+task detail/settings via a same-origin frame bridge; messages verify origin and frame identity.
+Embedded frame height follows its content so the outer document owns vertical scrolling.
+Automatic import is its own fifth stage; only an actual `import_result` marks local publication done.
+Task controls carry stable task/stage/action identities. Each renderer restores keyboard focus only
+inside its previously focused visible list/detail context; hidden duplicates and parent editors are
+excluded. Pause/resume and stop/retry follow their replacement actions; disappearing controls fall
+back to the selected stage (or the task opener in the list), and removed tasks to back/new-task.
+
 `api/downloader.py:register_download_routes` mounts the shared workflow into both hosts.
 The UI submits one download job. `download_worker.run_job` verifies the complete inventory,
 publishes `verified_plan`, then transfers and packages without a browser callback. Keep verification
@@ -24,7 +62,7 @@ The shared dashboard renders per-job stages, resource-type SVG icons and filtera
 The service uses management Bearer authentication at `/admin/downloads/api`; the embedded page
 delegates requests to its same-origin parent without storing credentials. Standalone hosting retains
 its ephemeral keyed session and quit action. Service-local import admits only completed queue exports
-and uses `OfflineImports.start_local`, retaining the original ZIP. Both hosts close their owned queue.
+and uses `OfflineImports.start_local`, retaining the original package. Both hosts close their owned queue.
 
 Standalone downloader builds use `python scripts/build.py --deployment downloader-linux --arch amd64`
 in the pinned Linux container, or `--deployment downloader-windows --arch amd64` in the isolated

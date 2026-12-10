@@ -150,13 +150,20 @@ async def inside(args):
                             job = await response.json()
                             assert response.status == 202, job
                     deadline = time.monotonic() + 60
+                    result = job
                     while True:
-                        state = await request("/v1/offline/packages")
+                        remaining = deadline - time.monotonic()
+                        assert remaining > 0, ("import timed out", result)
+                        try:
+                            state = await asyncio.wait_for(request("/v1/offline/packages"), remaining)
+                        except asyncio.TimeoutError as error:
+                            raise AssertionError(("import timed out", result)) from error
                         result = next(j for j in state["jobs"] if j["id"] == job["id"])
-                        if result["status"] != "verifying":
-                            assert result["status"] == "ready", result
+                        if result["status"] == "ready":
                             return result
-                        assert time.monotonic() < deadline, "import timed out"
+                        assert result["status"] != "error", result
+                        assert result["status"] in {"verifying", "importing"}, result
+                        assert time.monotonic() < deadline, ("import timed out", result)
                         await asyncio.sleep(.1)
 
                 await import_archive(archive)

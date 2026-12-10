@@ -87,7 +87,7 @@ class CollectionTests(unittest.TestCase):
                 with work_lock(self.root):
                     self.fail("two downloaders acquired the same cache")
 
-    def test_restart_persists_interruption_and_cleans_only_owned_transients(self):
+    def test_restart_persists_stop_and_retains_resumable_transients(self):
         identifier = "a" * 32
         directory = self.root / "tasks" / identifier
         directory.mkdir(parents=True)
@@ -114,14 +114,13 @@ class CollectionTests(unittest.TestCase):
         restored = DownloadQueue(self.root, own_lock=True)
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(saved["status"], "cancelled")
-            self.assertEqual(saved["state"], "cancelled")
-            self.assertEqual(saved["verification"]["file"]["state"], "cancelled")
-            self.assertEqual(saved["components"]["partial"]["state"], "cancelled")
+            self.assertEqual(saved["status"], "stopped")
+            self.assertEqual(saved["state"], "stopped")
+            self.assertEqual(saved["verification"]["file"]["state"], "stopped")
+            self.assertEqual(saved["components"]["partial"]["state"], "stopped")
             self.assertEqual(saved["components"]["done"]["state"], "ready")
             self.assertFalse(saved["cleanup_pending"])
-            self.assertEqual({p.name for p in directory.iterdir()},
-                             {".worker.lock", identifier + ".zip", "pip-cache"})
+            self.assertTrue((directory / ".openlocalasr-download-fixture/partial.bin").is_file())
             self.assertTrue((cached / "retained").is_file())
             self.assertTrue((legacy / "retain").is_file())
         finally:
@@ -294,7 +293,7 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(first["directory"], second["directory"])
         for job in (self.queue.jobs[first["id"]], second):
             self.assertEqual(job["status"], "ready", job.get("error"))
-            self.assertTrue((Path(job["directory"]) / (job["id"] + ".zip")).is_file())
+            self.assertTrue((Path(job["export_directory"]) / (job["id"] + ".tar.bz2")).is_file())
             self.assertEqual(job["components"]["models:whisper_small"]["state"], "ready")
 
     async def test_saved_settings_relocation_lock_and_credentials(self):

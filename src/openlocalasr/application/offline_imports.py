@@ -23,8 +23,8 @@ class OfflineImports:
     async def upload(self, request):
         if self.uploading or self.tasks:
             raise RuntimeError("another bundle upload/import is running")
-        if request.content_type != "application/zip":
-            raise ValueError("upload an application/zip body")
+        if request.content_type not in {"application/zip", "application/x-bzip2", "application/octet-stream"}:
+            raise ValueError("upload a ZIP or tar.bz2 package")
         if request.content_length is not None and request.content_length > MAX_UPLOAD:
             raise ValueError("offline package exceeds upload limit")
         self.uploading = True
@@ -75,7 +75,10 @@ class OfflineImports:
 
     async def _import(self, path, job, *, remove=True):
         try:
-            result = await asyncio.to_thread(self.store.import_bundle, path)
+            result = await asyncio.to_thread(self.store.import_bundle, path,
+                                            lambda manifest: job.update(
+                                                models=[item["id"] for item in manifest["models"]],
+                                                status="importing"))
             job.update(status="ready", result=result)
         except Exception as error:
             job.update(status="error", error=str(error) if isinstance(error, (ValueError, RuntimeError))
