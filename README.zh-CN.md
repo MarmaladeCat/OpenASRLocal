@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-联网时，在“可用模型”多选灰卡，一次提交模型与完整环境的串行任务，完成后自动导入本机。
+联网时，在“可用模型”多选灰卡，先确认可编辑的网络/存储设置，再提交模型与完整环境的串行任务，完成后自动导入本机。
 离线时，在联网机器运行以任务列表为首页的独立下载器，将生成的 tar.bz2 拷贝到目标机器，
 在“离线导入包”导入、安装；仍兼容旧版 ZIP。
 独立下载器是同一下载流程的独立运行入口，无需安装或注册常驻服务。
@@ -14,6 +14,7 @@
 - **共享服务**：[CPU/CUDA、多模型副本、自动下载与会话热词](docs/shared-service.zh-CN.md)。
 - **网页管理**：[无桌面管理与自包含运行环境包](docs/administration.zh-CN.md)。
 - **离线使用**：[Windows/Linux 带 key 下载器 WebUI、模型购物车与防冲突依赖包](docs/offline-packages.zh-CN.md)。
+- **下载来源**：[镜像预置、后端 RTT 及 WeNet 完整性](docs/download-sources.zh-CN.md)。
 - **无人值守**：[Windows 服务、Linux systemd 与 Docker](docs/service-hosting.zh-CN.md)。
 
 - **部署和使用**：[Windows / Linux 手册](docs/user-guide.zh-CN.md)，包含真实健康查询截图。

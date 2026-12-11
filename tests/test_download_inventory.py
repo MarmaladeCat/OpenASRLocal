@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import io
+import json
 import shutil
 import tempfile
 import threading
@@ -69,6 +70,65 @@ class InventoryTests(unittest.TestCase):
                 self.assertTrue(row["languages"]["codes"])
         self.assertNotEqual(rows["qwen3_asr_06b"]["runtime"], rows["qwen3_asr_0_6b"]["runtime"])
         self.assertNotEqual(rows["qwen3_asr_06b"]["benchmark"], rows["qwen3_asr_0_6b"]["benchmark"])
+
+    def test_archive_atomic_publication_recovers_before_worker_checkpoint(self):
+        from test_model_catalog import NAME, TREE_URL, Response, archive_bytes, manifest
+
+        from openlocalasr.storage.model_catalog import ModelDownloads
+        from openlocalasr.storage.model_inventory import wenet_inventory
+        archive = archive_bytes({"model/units.txt": b"a 1", "model/final.zip": b"fixture"})
+        def opener(url, **kwargs):
+            return (manifest(NAME, archive) if getattr(url, "full_url", url) == TREE_URL else Response(archive))
+        downloads = ModelDownloads(self.root / "models", opener)
+        spec = downloads.catalog[NAME]
+        approved = wenet_inventory(spec, opener)
+        downloads.inventories[NAME] = approved
+        downloads.jobs[NAME] = {}
+        downloads._download(NAME)
+        self.assertEqual(downloads.jobs[NAME]["state"], "ready")
+        plan = make_plan({"models": [NAME], "include_environments": False}, self.root / "models")
+        plan["prepared"] = True
+        plan["models"][0]["inventory"] = approved
+        job = {"id": "b" * 32, "plan": plan, "export_directory": str(self.root / "exports")}
+        (self.root / "exports").mkdir()
+        with patch("openlocalasr.entrypoints.download_worker.event"), patch(
+            "openlocalasr.storage.model_catalog.ModelDownloads._open", side_effect=AssertionError("unexpected network")
+        ):
+            prepare(copy.deepcopy(job), NETWORK, self.root, None)
+            self.assertTrue((self.root / "exports" / (job["id"] + ".tar.bz2")).is_file())
+            (self.root / "models" / NAME / "final.zip").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "archive model failed"):
+                prepare(copy.deepcopy(job), NETWORK, self.root, None)
+
+    def test_unknown_archive_size_prepares_transfers_and_exports_without_inventing_total(self):
+        from types import SimpleNamespace
+
+        from test_model_catalog import NAME, TREE_URL, Response, archive_bytes, manifest
+
+        archive = archive_bytes({"model/units.txt": b"a 1", "model/final.zip": b"fixture"})
+        def opener(url, **kwargs):
+            if getattr(url, "full_url", url) == TREE_URL:
+                return manifest(NAME, archive, Size=None)
+            response = Response(archive)
+            response.headers.clear()
+            return response
+        plan = make_plan({"models": [NAME], "include_environments": False}, self.root / "models")
+        job = {"id": "e" * 32, "kind": "preparation", "plan": plan,
+               "export_directory": str(self.root / "exports")}
+        (self.root / "exports").mkdir()
+        with patch("openlocalasr.entrypoints.download_worker.event"), patch(
+            "openlocalasr.entrypoints.download_worker.build_opener", return_value=SimpleNamespace(open=opener)
+        ):
+            prepared = prepare(job, NETWORK, self.root, None)
+            self.assertTrue(prepared["prepared"])
+            self.assertIsNone(prepared["model_download_bytes"])
+            self.assertIsNone(prepared["download_bytes"])
+            job.pop("kind")
+            prepare(job, NETWORK, self.root, None)
+        self.assertTrue((self.root / "exports" / (job["id"] + ".tar.bz2")).is_file())
+        receipt = json.loads((self.root / "models" / NAME / "openlocalasr-model.json").read_text())
+        self.assertEqual(receipt["size"], len(archive))
+        self.assertEqual(receipt["sha256"], hashlib.sha256(archive).hexdigest())
 
     def test_qwen_17b_has_one_download_choice_and_shares_transformers_environment(self):
         rows = [r for r in catalog_rows(self.root) if r["family"] == "qwen3_asr_17b"]

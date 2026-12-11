@@ -8,8 +8,8 @@
 <body>
 <div class="shell">
   <header>
-    <div class="brand-icon" aria-hidden="true">≋</div>
-    <div class="brand"><h1>OpenLocalASR <span data-i="settings">Settings</span></h1><p data-i="subtitle">Local models · Shared inference service</p></div>
+    <button id="home" class="brand-icon" aria-label="Home / 主页">≋</button>
+    <div class="brand"><h1>OpenLocalASR <span data-i="settings">Settings</span></h1></div>
     <div class="header-actions">
       <select id="locale" aria-label="Language / 语言"><option value="en">English</option><option value="zh">简体中文</option></select>
       <button id="refresh" data-i="refresh" hidden>Refresh</button><button id="logout" data-i="logout" hidden>Disconnect</button>
@@ -27,6 +27,7 @@
   </section>
   <div id="workspace" class="layout" hidden>
     <nav id="admin-nav" role="tablist" aria-label="Settings / 设置" aria-orientation="vertical">
+      <div class="nav-links">
       <button id="tab-overview" role="tab" data-page="overview" aria-controls="page-overview" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span data-i="overview">Service status</span></button>
       <button id="tab-models" role="tab" data-page="models" aria-controls="page-models" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span data-i="models">Model selection</span></button>
       <button id="tab-downloads" role="tab" data-page="downloads" aria-controls="page-downloads" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span data-i="onlineDownloads">Downloads</span></button>
@@ -35,11 +36,12 @@
       <button id="tab-access" role="tab" data-page="access" aria-controls="page-access" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="9" r="5"/><path d="m12 13 8 8m-3-3 3-3m-6 0 3-3"/></svg><span data-i="access">Access & keys</span></button>
       <button id="tab-benchmarks" role="tab" data-page="benchmarks" aria-controls="page-benchmarks" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18M7 17v-5m5 5V7m5 10V4"/></svg><span data-i="benchmarks">Evaluation results</span></button>
       <button id="tab-appearance" role="tab" data-page="appearance" aria-controls="page-appearance" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor"/></svg><span data-i="appearance">Appearance</span></button>
-      <div class="nav-note">OpenLocalASR · 0.15.1<br>HTTP / WebSocket v1</div>
+      </div>
+      <div class="nav-note"><p><span data-i="backendRtt">Backend RTT</span> <span id="backendLatency">— ms</span></p>OpenLocalASR · 0.15.1<br>HTTP / WebSocket v1</div>
     </nav>
     <main>
       <section id="page-overview" role="tabpanel" aria-labelledby="tab-overview">
-        <div class="page-heading"><h2 data-i="overview">Service status</h2><p data-i="headless">Closing this browser leaves recognition running. Readiness, environment checks and hardware discovery are shown separately.</p></div>
+        <div class="page-heading"><h2 data-i="overview">Service status</h2></div>
         <div class="stats">
           <article><span data-i="serviceState">Service state</span><strong id="status"></strong><small id="servingMode"></small></article>
           <article><span data-i="activeModel">Active model</span><strong id="activeModel"></strong><small id="activeArtifact"></small></article>
@@ -51,18 +53,17 @@
         <h3 data-i="hardware">Host devices</h3><p data-i="hardwareHelp">GPU discovery does not establish runtime availability or successful inference.</p><div id="devices" class="grid"></div>
       </section>
       <section id="page-models" role="tabpanel" aria-labelledby="tab-models" hidden>
-        <div class="page-heading"><h2 data-i="models">Model selection</h2><p data-i="modelHelp">Select a model to configure it. Its engine, environment and supported settings follow the model. Downloaded weights alone do not mean it is ready to serve.</p></div>
+        <div class="page-heading"><h2 data-i="models">Model selection</h2></div>
         <label class="search"><span data-i="searchModels">Find a model</span><input id="modelSearch" type="search" autocomplete="off"></label>
         <div class="info-card"><p data-i="modelDirectoryHelp">Place complete model files under this server directory / model ID, then refresh. Directory discovery does not verify recognition quality.</p><code id="modelsDirectory"></code><div class="actions"><button id="refreshModels" data-i="refreshModels">Refresh local models</button></div></div>
         <details id="downloadInstructions" class="info-card" hidden><summary data-i="downloadCommands">Download commands</summary><p id="commandModel"></p><p data-i="commandsHelp">Run all commands for one tool on the machine holding the model directory. The product downloader verifies upstream hashes. Git clone alone may leave LFS pointers. Review the destination when downloading on another machine.</p><label><span data-i="commandShell">Command shell</span><select id="commandShell"><option value="posix">POSIX sh</option><option value="powershell">PowerShell</option><option value="cmd">Windows cmd</option></select></label><div id="commandList"></div></details>
-        <div class="model-toolbar"><div><strong data-i="downloadWorkspace">Download workspace</strong><p id="downloadNetworkSummary"></p><p data-i="networkScope">These settings apply to download tasks; environment installation and model activation are separate.</p></div><div class="actions"><button id="downloadSettings" data-i="downloadSettings">Network & storage settings</button><button id="viewDownloads" data-i="viewDownloads">All tasks & progress</button></div></div>
+        <div class="model-toolbar"><div><strong data-i="downloadWorkspace">Download workspace</strong><p id="downloadNetworkSummary"></p></div><div class="actions"><button id="downloadSettings" data-i="downloadSettings">Network & storage settings</button><button id="viewDownloads" data-i="viewDownloads">All tasks & progress</button></div></div>
         <div class="actions"><button id="downloadSelected" class="primary" data-i="downloadSelected">Download selected models & environments</button><button id="importModels" data-i="importPackage">Import package</button></div>
         <details class="info-card"><summary data-i="downloadCommands">Download commands</summary><label><span data-i="model">Model</span><select id="commandChoice"></select></label><button id="availableCommands" data-i="downloadCommands">Download commands</button></details>
         <div id="modelBatches"></div><div id="modelList" class="grid"></div>
       </section>
       <section id="page-downloads" role="tabpanel" aria-labelledby="tab-downloads" hidden>
         <h2 data-i="onlineDownloads">Downloads</h2>
-        <p data-i="onlineHelp">Download models and complete environments here, then import directly into this service. Install imported environments in Offline packages and select one before deployment.</p>
         <iframe id="downloadFrame" title="Models and environments / 模型与环境下载"></iframe>
       </section>
       <section id="page-offline" role="tabpanel" aria-labelledby="tab-offline" hidden>
@@ -136,7 +137,7 @@
           <label><span data-i="theme">Theme</span><select id="theme"><option value="material">Material</option><option value="github">GitHub</option><option value="nord">Nord</option><option value="rose-pine">Rosé Pine</option></select></label>
           <label><span data-i="colorMode">Color mode</span><select id="colorMode"><option value="system" data-i="system">Follow system</option><option value="light" data-i="light">Light</option><option value="dark" data-i="dark">Dark</option></select></label>
         </div>
-        <div class="info-card"><h3 data-i="preview">Preview</h3><p data-i="previewHelp">A familiar sidebar, clear status cards and model-specific controls.</p><span class="badge" data-i="ready">Ready</span></div>
+        <div class="info-card"><h3 data-i="preview">Preview</h3><span class="badge" data-i="ready">Ready</span></div>
       </section>
     </main>
   </div>

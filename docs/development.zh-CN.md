@@ -36,6 +36,11 @@ Linux 串行槽包含整个 session/进程组，leader 已退出也要清理拒�
 文件或依赖闭包失败影响；导入失败保留脱敏后的可操作原因。
 
 `api/downloader.py:register_download_routes` 将同一下载流程挂载到两种宿主。
+服务模型卡先打开共享可编辑设置向导，最后确认才提交自动导入任务。
+`application/download_sources.py` 维护预置来源，`source_latency.py` 按任务代理策略执行
+固定目的地址的可取消 HEAD 探测并检查公共 DNS。选择器关闭、隐藏或切换页面时取消请求，
+通过代次编号丢弃迟到结果。WeNet 使用迁移后的 ModelScope Git LFS 清单，解包前校验归档
+SHA-256；未知长度保留 null。发布文件回执支持检查点前中断后的校验恢复。
 界面只提交一个下载任务。`download_worker.run_job` 核实完整清单、发布 `verified_plan`，
 然后自动传输和打包，不依赖浏览器回调。核实记录和传输组件分别保留，元数据就绪不代表文件已下载。
 共享任务界面显示各任务阶段、资源类型 SVG 图标及可筛选的任务状态。

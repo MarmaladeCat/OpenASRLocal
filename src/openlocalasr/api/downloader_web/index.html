@@ -3,29 +3,28 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OpenLocalASR · Downloader</title><link rel="stylesheet" href="./style.css"><script defer src="./app.js"></script></head>
 <body>
-<header><div class="brand"><span class="brand-mark" aria-hidden="true">≋</span><div><span class="eyebrow">OpenLocalASR · 0.15.1</span><h1 data-i="title">离线资源下载器</h1></div></div>
+<header><div class="brand"><button id="home" class="brand-mark" aria-label="Home / 主页">≋</button><div><span class="eyebrow">OpenLocalASR · 0.15.1</span><h1 data-i="title">离线资源下载器</h1></div></div>
 <div class="actions"><select id="locale" aria-label="Language"><option value="zh">简体中文</option><option value="en">English</option></select><select id="colorMode" aria-label="Light / dark"><option value="light" data-i="light">浅色</option><option value="dark" data-i="dark">深色</option></select><button id="sound" data-i="sound">试听提示音</button><button id="quit" data-i="quit">退出下载器</button></div></header>
 <p id="notice" role="status" aria-live="polite"></p>
 <div class="workspace">
-<nav aria-label="Download navigation"><button data-tab="orders" aria-pressed="true"><span data-i="stepDownload">下载任务</span> <span id="orderCount" class="count">0</span></button><div id="wizardNav" hidden><button data-tab="network"><span data-i="stepSettings">1 基本设置</span></button><button data-tab="catalog"><span data-i="stepModels">2 模型选择</span></button><button data-tab="confirmation"><span data-i="confirmModels">3 确认模型</span></button></div><div class="nav-bottom"><p id="latency" aria-live="off">— ms</p><button id="defaults" data-i="defaults">默认设置</button></div></nav>
+<nav aria-label="Download navigation"><button data-tab="orders" aria-pressed="true"><span data-i="stepDownload">下载任务</span> <span id="orderCount" class="count">0</span></button><div class="nav-bottom"><p><span data-i="backendRtt">后端 RTT</span> <span id="latency" aria-live="off">— ms</span></p><button id="defaults" data-i="defaults">默认设置</button></div></nav>
 <main>
+<div id="wizardNav" hidden><h2 data-i="newTask">新增任务</h2><div class="wizard-steps" aria-label="New task / 新任务"><button data-tab="network"><span data-i="stepSettings">1 基本设置</span></button><button data-tab="catalog"><span data-i="stepModels">2 模型选择</span></button><button data-tab="confirmation"><span data-i="confirmModels">3 确认模型</span></button></div></div>
 <section id="catalog" hidden>
 <div class="shopping">
 <div class="products">
-<div class="heading"><div><h2 data-i="choose">选择模型与完整运行环境</h2><p data-i="chooseHelp">按实际推理能力分类；评测数据与设置页使用同一份记录。环境在联网端准备完整，导入后离线安装。</p></div></div>
+<div class="heading"><div><h2 data-i="choose">选择模型</h2></div></div>
 <div class="filters">
 <label class="search"><span data-i="search">搜索模型 / 环境</span><input id="search" type="search" placeholder="SenseVoice / Whisper / Qwen"></label>
 <label><span data-i="inferenceType">推理方式</span><select id="category"><option value="all" data-i="allModels">全部模型</option><option value="realtime" data-i="realtime">原生 realtime</option><option value="segmented" data-i="segmented">非 realtime · 分段识别</option><option value="auxiliary" data-i="auxiliary">标点辅助</option></select></label>
 <label><span data-i="languageFilter">支持语言</span><select id="languageFilter"><option value="" data-i="allLanguages">全部语言</option></select></label>
 </div>
-<p class="small" data-i="realtimeHelp">非 realtime 模型可通过 WebSocket 分段预览，但不是原生流式推理。页面展示的是当前适配器的能力。</p>
 <div id="products" class="grid"></div>
 </div>
 <aside><h2><span data-i="cart">下载清单</span> <span id="cartCount" class="count">0</span></h2><div id="cart"></div>
 <label><span data-i="backend">目标设备</span><select id="backend"><option value="cpu">CPU</option><option value="cuda">CUDA</option></select></label>
 <label class="check"><input id="includeEnvironments" type="checkbox" checked><span data-i="includeEnvironments">包含完整运行环境</span></label>
-<p class="small" data-i="targetHelp">依赖按已保存的目标 OpenLocalASR 系统 / 架构准备；纯 CPU 模型保持 CPU 环境。权重可跨平台使用。</p><p id="selectedTarget" class="small"></p>
-<p class="small" data-i="autoHelp">提交后自动核实模型与环境依赖，展示结果后继续下载，无需再次确认。</p>
+<p id="selectedTarget" class="small"></p>
 <button id="review" class="primary" data-i="review">开始下载</button>
 </aside>
 </div>
@@ -33,14 +32,14 @@
 <section id="orders"><div class="heading"><div><h2 data-i="orders">下载任务</h2><p data-i="ordersHelp">每个任务自动完成核实、下载和导出。</p></div><button id="newTask" data-i="newTask">新建下载任务</button></div><div id="jobStats" class="task-stats"></div><label class="job-filter"><span data-i="filterJobs">筛选任务</span><select id="jobFilter"><option value="all" data-i="allJobs">全部任务</option><option value="active" data-i="activeJobs">进行中</option><option value="ready" data-i="ready">已完成</option><option value="error" data-i="error">出错中断</option><option value="paused" data-i="paused">已暂停</option><option value="stopped" data-i="stopped">已停止</option></select></label><div id="jobs"></div></section>
 <section id="confirmation" hidden><h2 data-i="confirmModels">确认所有所选模型</h2><div id="confirmationBody"></div><button id="confirmTask" class="primary" data-i="confirmTask">确认并创建任务</button></section>
 <section id="jobDetail" hidden><button id="backJobs" data-i="backJobs">返回任务列表</button><div id="jobBody"></div></section>
-<section id="network" hidden><div class="heading"><div><span class="eyebrow" data-i="settingsEyebrow">连接与存储</span><h2 data-i="network">下载设置</h2><p data-i="settingsIntro">明确下载来源与连接方式，设置只影响新任务。</p></div></div><div class="settings">
+<section id="network" hidden><div class="heading"><div><h2 data-i="network">下载设置</h2></div></div><div class="settings">
 <h3 class="wide section-label" data-i="targetSection">运行目标</h3>
 <label class="wide"><span data-i="targetPlatform">目标 OpenLocalASR 系统 / 架构（不是下载器主机）</span><select id="targetPlatform"><option value="" data-i="selectTarget">请选择目标平台</option><option value="windows-amd64">Windows · amd64 (x86_64)</option><option value="linux-amd64">Linux · amd64 (x86_64) · glibc ≥ 2.36</option><option value="linux-arm64">Linux · arm64 (aarch64) · glibc ≥ 2.36</option></select></label>
 <p class="wide small" id="hostTargetHelp" data-i="hostTargetHelp" hidden>服务下载固定匹配当前服务宿主；跨平台准备请使用独立下载器。</p>
 <h3 class="wide section-label" data-i="sourcesSection">下载来源</h3>
-<label><span data-i="pypi">Python 包镜像</span><select id="mirror"><option value="official" data-i="official">官方 PyPI</option><option value="tsinghua" data-i="tsinghua">清华镜像</option><option value="custom" data-i="custom">自定义</option></select></label>
+<div class="source-picker"><span data-i="pypi" id="mirrorLabel">Python 包镜像</span><details id="pypiPicker"><summary><span id="mirrorValue">PyPI</span></summary><p class="small" data-i="sourceRtt">后端访问 RTT（ms）· 每 5 秒更新</p><select id="mirror" size="8" aria-labelledby="mirrorLabel"></select></details></div>
 <label><span>PyPI index URL</span><input id="indexUrl" type="url" value="https://pypi.org/simple" disabled></label>
-<label><span data-i="hfSource">Hugging Face 来源</span><select id="hfSource"><option value="official" data-i="hfOfficial">官方 Hugging Face</option><option value="custom" data-i="custom">自定义</option></select></label>
+<div class="source-picker"><span data-i="hfSource" id="hfSourceLabel">Hugging Face 来源</span><details id="hfPicker"><summary><span id="hfSourceValue">Hugging Face</span></summary><p class="small" data-i="sourceRtt">后端访问 RTT（ms）· 每 5 秒更新</p><select id="hfSource" size="4" aria-labelledby="hfSourceLabel"></select></details></div>
 <label><span>Hugging Face endpoint</span><input id="hfEndpoint" type="url" value="https://huggingface.co" disabled></label>
 <label><span data-i="torchIndex">PyTorch 来源</span><select id="torchSource"><option value="auto" data-i="automatic">自动匹配 CPU / cu128</option><option value="cpu">CPU</option><option value="cu124">CUDA 12.4 · cu124</option><option value="cu128">CUDA 12.8 · cu128</option><option value="custom" data-i="custom">自定义</option></select></label>
 <label><span>PyTorch index URL</span><input id="torchIndex" type="url" disabled></label>
@@ -60,5 +59,5 @@
 </div></section>
 </main>
 </div>
-<footer><span data-i="footer">模型权重、配置与依赖一并准备 · 完成后导入 LocalASR 设置页</span><span id="version"></span></footer>
+<footer><span id="version"></span></footer>
 </body></html>

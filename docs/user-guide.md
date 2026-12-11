@@ -56,7 +56,7 @@ Then:
 2. **Available models** marks local models with a green edge and selected cards with an accent outline.
    Task cards show their unique ID, actual stage, per-resource progress and terminal errors.
    Open a stage or **Task details** for the shared downloader's full inventory and progress view.
-   Select multiple uninstalled cards and submit once to download models and
+    Select multiple uninstalled cards, review editable basic/network settings and confirm to download models and
    their environments as one FIFO task. Successful downloads import automatically. Offline users
    can upload the downloader's tar.bz2 or a legacy ZIP; import results remain visible.
    **Network & storage settings** opens the same settings used by the downloader: PyPI, Hugging Face,
@@ -66,7 +66,10 @@ Then:
    choose **New task with current defaults** in its details.
    Service downloads are fixed to the service host platform, checked by the API as well as the UI.
    The standalone downloader retains cross-platform preparation. Installation and activation remain
-   separate operations. A container's proxy `localhost` refers to that container, not the browser.
+    separate operations. A container's proxy `localhost` refers to that container, not the browser.
+    See [download sources](download-sources.md) for presets and backend RTT. New installations
+    default to Direct. The logo returns to service status; version/protocol and backend RTT stay
+    at the lower left.
 3. In **Model deployment**, select one local model card and a discovered device. Configure its name,
    supported precision and capacity. Engine/environment follow the model and CPU/CUDA backend.
    Install the paired or imported environment if needed; Qwen uses its own Transformers environment.

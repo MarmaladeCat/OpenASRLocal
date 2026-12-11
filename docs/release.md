@@ -6,6 +6,13 @@ Independent shared ASR service **0.15.1**, public protocol v1. Product versions 
 
 ## Downloader fixes
 
+Model-card downloads first open editable basic/network settings before confirmation.
+The task wizard uses a main-content stepper, both logos return home, and lower-left information
+stays accessible at narrow widths. Shared PyPI/HF presets include bounded backend RTT measurements
+only while source lists are open. WeNet uses the migrated ModelScope Git LFS manifest, pinned
+revision and SHA-256, with unknown-size and verified-cache recovery support.
+See [sources and limits](download-sources.md).
+
 The downloader opens on its task list, with a three-step creation wizard and four clickable
 detail stages. Pause/resume, stop, retry and task-private deletion retain valid shared resources.
 Tasks automatically export tar.bz2 to their own directories; ZIP imports remain compatible.

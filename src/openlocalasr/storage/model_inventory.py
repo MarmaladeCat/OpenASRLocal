@@ -13,6 +13,44 @@ from ..domain.model_registry import ASSETS, CHECKPOINTS
 from ..foundation.model_http import open_model_url
 
 MAX_METADATA = 8 * 1024**2
+WENET_REPO = "https://modelscope.cn/api/v1/datasets/wenet/wenet_pretrained_models/repo"
+
+
+def wenet_inventory(spec, opener):
+    """The former OSS tree is empty after ModelScope's Git LFS migration."""
+    payload = read_json(WENET_REPO + "/tree?Revision=master&Root=", opener)
+    if not isinstance(payload, dict) or payload.get("Code") != 200:
+        raise ValueError("WeNet ModelScope repository manifest unavailable; retry later")
+    data = payload.get("Data")
+    if not isinstance(data, dict) or not isinstance(data.get("Files"), list):
+        raise ValueError("WeNet ModelScope repository manifest has an invalid file list")
+    entries = data["Files"]
+    name = spec.name + ".tar.gz"
+    matches = [item for item in entries if isinstance(item, dict) and item.get("Path") == name]
+    if not matches:
+        raise ValueError("WeNet archive missing from ModelScope repository manifest; retry later")
+    if len(matches) != 1 or matches[0].get("Type") != "blob" or matches[0].get("Mode") not in ("33188", "33261"):
+        raise ValueError("WeNet repository manifest contains an invalid archive entry")
+    item = matches[0]
+    digest, revision, size = item.get("Sha256", ""), item.get("Revision", ""), item.get("Size")
+    if (not isinstance(digest, str) or not isinstance(revision, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", digest) or not re.fullmatch(r"[0-9a-f]{40}", revision)):
+        raise ValueError("WeNet repository manifest lacks SHA-256 or immutable revision; retry later")
+    if size is not None and (type(size) is not int or not 0 < size <= 4 * 1024**3):
+        raise ValueError("WeNet repository manifest has an invalid archive size")
+    record = {"path": name, "bytes": size, "digest": digest, "algorithm": "sha256", "revision": revision,
+              "source": "https://modelscope.cn"}
+    return {"model": spec.name, "repository": spec.repository, "revision": spec.revision,
+            "kind": "archive", "files": [record], "download_bytes": size, "weight_bytes": None,
+            "size_status": "exact" if size is not None else "unknown"}
+
+
+def wenet_url(record):
+    # Construct a fixed-origin URL; never accept a URL from manifest metadata.
+    file_record(record["path"], record["bytes"] or 0, record["digest"], record["revision"])
+    if not re.fullmatch(r"[0-9a-f]{40}", record["revision"]):
+        raise ValueError("invalid WeNet archive revision")
+    return WENET_REPO + "?" + urlencode({"Revision": record["revision"], "FilePath": record["path"]})
 
 
 def read_json(url, opener):
@@ -103,15 +141,7 @@ def resolve_inventory(spec, hf_endpoint="https://huggingface.co", opener=urlopen
         if required and required != {f["path"] for f in files}:
             raise ValueError("model file inventory does not contain every required file")
         return summarize(spec, files)
-    # WeNet upstream distributes one compressed archive rather than a file API.
-    from .model_catalog import TREE_URL
-    tree = read_json(TREE_URL, opener)
-    item = next((item for item in tree.get("Data", []) if item.get("Key") == spec.name + ".tar.gz"), None)
-    if not item or type(item.get("Size")) is not int or item["Size"] <= 0:
-        raise ValueError("WeNet archive directory did not provide an exact download size")
-    return summarize(spec, [{"path": spec.name + ".tar.gz", "bytes": item["Size"],
-                              "modified": item.get("LastModified"), "algorithm": "upstream-archive"}],
-                     "archive")
+    return wenet_inventory(spec, opener)
 
 
 def file_url(spec, record, hf_endpoint):

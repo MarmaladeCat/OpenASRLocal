@@ -2,6 +2,14 @@
 
 [English](testing.md) | **简体中文**
 
+镜像与导航回归：`test_source_latency` 检查固定预置、直连/指定/环境代理、私网 DNS 拒绝、
+HEAD-only HTTP fixture、不跟随重定向、超时、批次节流、三并发及取消。
+`test_model_catalog` 覆盖迁移后的 WeNet 清单、归档缺失、未知大小/无 Content-Length、
+哈希损坏和重试；清单回归覆盖原子发布后、检查点前的恢复及缓存篡改拒绝。
+visual-workspace 调用 `check_navigation_network.cjs`，检查两宿主五秒刷新、关闭/Escape/
+隐藏页取消、迟到响应、键盘回主页及提交前确认设置。这里探测响应是 fixture；
+真实上游 HEAD/元数据/32 字节 Range 验证与完整模型下载、推理分别记录。
+
 原生下载器包检查还要求：重启中断任务保持停止及专属暂存，显式同 ID 重试在禁网容器中
 复用未改变的缓存夹具文件完成。校验 manifest-first tar.bz2 的成员、长度、哈希，使用包内
 库导入，验证重复导入和旧 ZIP 复用，并确保损坏 tar 在发布模型前被拒绝。

@@ -19,7 +19,7 @@
       "suite": "core",
       "title": "Keyed downloader, shopping cart and shared-wheel collections",
       "expected": "Authentication on all resources, environment deduplication, v2 import compatibility, owned child cancellation and restart-safe export; cached fixture weights, not real inference.",
-      "command": ["{python}", "-m", "unittest", "-v", "test_downloader", "test_task_lifecycle", "test_download_inventory", "test_dependency_inventory"]
+      "command": ["{python}", "-m", "unittest", "-v", "test_downloader", "test_task_lifecycle", "test_download_inventory", "test_dependency_inventory", "test_source_latency", "test_model_catalog"]
     },
     {
       "id": "offline-bundles",

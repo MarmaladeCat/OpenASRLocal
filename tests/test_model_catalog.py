@@ -1,5 +1,6 @@
 """离线测试模型下载、进度、失败重试与归档路径隔离，不下载真实权重。"""
 
+import hashlib
 import io
 import json
 import os
@@ -11,7 +12,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from openlocalasr.domain.model_registry import load_catalog
-from openlocalasr.storage.model_catalog import TREE_URL, ModelDownloads, safe_extract
+from openlocalasr.storage.model_catalog import ModelDownloads, safe_extract
+from openlocalasr.storage.model_inventory import WENET_REPO, wenet_inventory
+
+TREE_URL = WENET_REPO + "/tree?Revision=master&Root="
 
 NAME = "aishell2_u2pp_conformer_libtorch"
 
@@ -34,6 +38,13 @@ class Response(io.BytesIO):
         }
 
 
+def manifest(name, content, **overrides):
+    item = {"Path": name + ".tar.gz", "Type": "blob", "Mode": "33188",
+            "Revision": "b" * 40, "Size": len(content), "Sha256": hashlib.sha256(content).hexdigest(),
+            **overrides}
+    return Response(json.dumps({"Code": 200, "Data": {"Files": [item]}}).encode())
+
+
 class DownloadTests(unittest.TestCase):
     def setUp(self):
         results = Path(__file__).resolve().parents[1] / "test-results"
@@ -52,18 +63,7 @@ class DownloadTests(unittest.TestCase):
         url = getattr(url, "full_url", url)
         self.calls.append(url)
         if url == TREE_URL:
-            return Response(
-                json.dumps(
-                    {
-                        "Data": [
-                            {
-                                "Key": NAME + ".tar.gz",
-                                "Url": "https://fixture.aliyuncs.com/model.tar.gz",
-                            }
-                        ]
-                    }
-                ).encode()
-            )
+            return manifest(NAME, self.archive)
         return Response(self.archive)
 
     def wait(self, downloads):
@@ -115,6 +115,52 @@ class DownloadTests(unittest.TestCase):
         downloads.opener = self.opener
         downloads.start(NAME)
         self.assertEqual(self.wait(downloads)["state"], "ready")
+
+    def test_manifest_unknown_size_and_no_content_length_still_verifies_sha256(self):
+        def opener(url, **kwargs):
+            if getattr(url, "full_url", url) == TREE_URL:
+                return manifest(NAME, self.archive, Size=None)
+            response = Response(self.archive)
+            response.headers.clear()
+            return response
+        spec = load_catalog(self.root)[NAME]
+        inventory = wenet_inventory(spec, opener)
+        self.assertIsNone(inventory["download_bytes"])
+        self.assertEqual(inventory["size_status"], "unknown")
+        downloads = ModelDownloads(self.root, opener, inventories={NAME: inventory})
+        downloads.start(NAME)
+        self.assertEqual(self.wait(downloads)["state"], "ready")
+        self.assertEqual(downloads.jobs[NAME]["received"], len(self.archive))
+
+    def test_archive_digest_rejects_equal_size_corruption_and_retry_recovers(self):
+        original = self.archive
+        def opener(url, **kwargs):
+            if getattr(url, "full_url", url) == TREE_URL:
+                return manifest(NAME, original)
+            return Response(b"x" + original[1:])
+        downloads = ModelDownloads(self.root, opener)
+        downloads.start(NAME)
+        self.assertIn("SHA-256", self.wait(downloads)["error"])
+        self.assertFalse((self.root / NAME).exists())
+        downloads.opener = self.opener
+        downloads.start(NAME)
+        self.assertEqual(self.wait(downloads)["state"], "ready")
+
+    def test_empty_directory_missing_integrity_and_invalid_size_are_distinct(self):
+        spec = load_catalog(self.root)[NAME]
+        for payload, message in [
+            ({"Code": 200, "Data": {"Files": []}}, "missing"),
+            ({"Code": 500}, "unavailable"),
+            ({"Code": 200, "Data": []}, "invalid file list"),
+        ]:
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, message):
+                wenet_inventory(spec, lambda *a, **k: Response(json.dumps(payload).encode()))
+        for override, message in [({"Size": -1}, "size"), ({"Size": True}, "size"),
+                                  ({"Sha256": ""}, "SHA-256"), ({"Revision": "master"}, "revision"),
+                                  ({"Sha256": None}, "SHA-256"), ({"Revision": None}, "revision"),
+                                  ({"Type": "tree"}, "invalid")]:
+            with self.subTest(override=override), self.assertRaisesRegex(ValueError, message):
+                wenet_inventory(spec, lambda *a, **k: manifest(NAME, self.archive, **override))
 
     def test_task_owned_staging_installs_atomically_outside_model_root(self):
         stage_root = Path(self.temp.name) / "tasks" / ("c" * 32)
@@ -181,18 +227,7 @@ class DownloadTests(unittest.TestCase):
         def opener(url, timeout=30):
             url = getattr(url, "full_url", url)
             if url == TREE_URL:
-                return Response(
-                    json.dumps(
-                        {
-                            "Data": [
-                                {
-                                    "Key": name + ".tar.gz",
-                                    "Url": "https://fixture.aliyuncs.com/model.tar.gz",
-                                }
-                            ]
-                        }
-                    ).encode()
-                )
+                return manifest(name, buffer.getvalue())
             return Response(buffer.getvalue())
 
         downloads = ModelDownloads(self.root, opener)

@@ -4,7 +4,7 @@
 
 **0.15.1** · Local model download, loading, and inference service. Provides model-management HTTP, recognition HTTP, and a DashScope-compatible WebSocket subset. Portal adapts it to the unified client protocol. This is not a desktop recorder or notes application.
 
-Online: multiselect grey cards in **Available models** to prepare models and complete environments
+Online: multiselect grey cards in **Available models**, review editable network/storage settings, then prepare models and complete environments
 as one serial, automatically imported task. Offline: run the standalone task-list downloader on an online
 machine, copy its tar.bz2, and import/install it in **Offline packages** (legacy ZIPs remain supported). The standalone downloader
 is an on-demand extraction of the same workflow; it does not require or register a service.
@@ -14,6 +14,7 @@ is an on-demand extraction of the same workflow; it does not require or register
 - **Shared service:** [CPU/CUDA, multiple models/replicas, downloads and hotwords](docs/shared-service.md).
 - **Administration:** [headless web console and self-contained runtime packages](docs/administration.md).
 - **Offline use:** [Windows/Linux keyed downloader WebUI, model cart and conflict-safe dependency packages](docs/offline-packages.md).
+- **Download sources:** [mirror presets, backend RTT and WeNet integrity](docs/download-sources.md).
 - **Unattended hosting:** [Windows service, Linux systemd and Docker](docs/service-hosting.md).
 
 - **Deploy/use:** [Windows / Linux guide](docs/user-guide.md), with real health-response captures.

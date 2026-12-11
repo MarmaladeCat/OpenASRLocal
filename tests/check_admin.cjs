@@ -106,7 +106,10 @@ async function main(){
       assert.equal(prepared.status,0,prepared.stderr);
       await page.locator('#tab-offline').click();
       await page.locator('#importFile').setInputFiles(packagePath);
+      const reusedUpload=page.waitForResponse(response=>response.url().endsWith('/v1/offline/packages')&&response.request().method()==='POST');
       await page.locator('#importForm button').click();
+      assert((await reusedUpload).ok());
+      await page.waitForFunction(()=>!document.querySelector('#importForm button').disabled);
       await page.locator('#importedEnvironments .card').waitFor();
       await page.locator('#importJobs').filter({hasText:'whisper_small'}).waitFor();
       assert.match(await page.locator('#importJobs').textContent(),/whisper_small/);
@@ -143,7 +146,10 @@ async function main(){
       await page.locator('#locale').selectOption('en');
       await page.locator('#tab-offline').click();
       await page.locator('#importFile').setInputFiles(packagePath);
+      const repeatUpload=page.waitForResponse(response=>response.url().endsWith('/v1/offline/packages')&&response.request().method()==='POST');
       await page.locator('#importForm button').click();
+      assert((await repeatUpload).ok());
+      await page.waitForFunction(()=>!document.querySelector('#importForm button').disabled);
       await page.waitForFunction(()=>document.querySelector('#importJobs').textContent.includes('Reused'));
       const damaged=path.join(data,'damaged.zip');fs.writeFileSync(damaged,'invalid');
       await page.locator('#importFile').setInputFiles(damaged);
@@ -165,13 +171,20 @@ async function main(){
         await page.waitForResponse(response=>response.url().endsWith('/v1/models'));
         await page.waitForFunction(model=>document.activeElement.dataset.model===model,model);
       }
-      const submitted=page.waitForRequest(request=>request.url().endsWith('/admin/downloads/api/jobs')&&request.method()==='POST');
+      let submits=0;
+      const countSubmit=request=>{if(request.url().endsWith('/admin/downloads/api/jobs')&&request.method()==='POST')submits++;};
+      page.on('request',countSubmit);
       await page.locator('#downloadSelected').click();
-      const body=(await submitted).postDataJSON();
-      assert.deepEqual(body.selection.models,['whisper_large_v3','whisper_large_v3_turbo']);
-      assert.equal(body.selection.include_environments,true);
-      assert.equal(body.auto_import,true);
-      await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('product-wheel'));
+      await downloads.locator('#network').waitFor({state:'visible'});
+      assert.equal(submits,0,'model selection must first open editable settings');
+      await downloads.locator('#nextModels').click();
+      assert.equal(await downloads.locator('#cartCount').textContent(),'2');
+      await downloads.locator('#review').click();
+      await downloads.locator('#confirmTask').click();
+      await downloads.locator('#notice').filter({hasText:'wheel'}).waitFor();
+      assert.equal(submits,0,'missing wheel must fail before a job starts');
+      page.off('request',countSubmit);
+      await page.locator('#tab-models').click();
       await page.locator('#modelSearch').fill('');
       assert.equal(await page.locator('#modelList .selected').count(),2,'failed submission preserves selection');
       await page.locator('#modelBatches .model-card').first().scrollIntoViewIfNeeded();

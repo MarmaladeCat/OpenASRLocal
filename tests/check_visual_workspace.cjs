@@ -64,8 +64,8 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
     assert.equal(await embedded.locator('#targetPlatform').isDisabled(),true);
     const original=await admin.evaluate(()=>api('/admin/downloads/api/settings'));
     assert.equal(original.network.hf_endpoint,'https://huggingface.co');
-    await embedded.locator('#hfSource').selectOption('custom');await embedded.locator('#hfEndpoint').fill('https://models.example');
-    await embedded.locator('#mirror').selectOption('custom');await embedded.locator('#indexUrl').fill('https://packages.example/simple');
+    await embedded.locator('#hfPicker summary').click();await embedded.locator('#hfSource').selectOption('custom');await embedded.locator('#hfEndpoint').fill('https://models.example');
+    await embedded.locator('#pypiPicker summary').click();await embedded.locator('#mirror').selectOption('custom');await embedded.locator('#indexUrl').fill('https://packages.example/simple');
     await embedded.locator('#connectionMode').selectOption('proxy');
     await embedded.locator('#proxy').fill('http://fixture:visual-secret@127.0.0.1:9');
     await embedded.locator('#saveSettings').click();
@@ -98,6 +98,7 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
     assert.match(await embedded.locator('#jobBody').innerText(),/Imported into this service/);
     report.network={saved:true,proxy_not_persisted:true,host_target_locked:true,
       real_cached_job_auto_imported:true,source_snapshot_unchanged:true};
+    report.navigation=await require('./check_navigation_network.cjs')({admin,download,context,data,embedded});
     // State fixtures make intermediate and failed views reproducible for screenshots.
     const taskFixtures=[
       {...completed,id:'b'.repeat(32),status:'running',stage:'import',phase:'import',state:'importing',import_result:undefined,
@@ -137,6 +138,16 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
       const bounds=await page.evaluate(()=>({innerWidth,outerWidth,dpr:devicePixelRatio,
         scrollWidth:document.documentElement.scrollWidth,viewport:visualViewport.width}));
       assert(bounds.scrollWidth<=bounds.innerWidth+1,`${label}: horizontal overflow ${JSON.stringify(bounds)}`);
+      const footer=await page.evaluate(()=>{
+        const bottom=document.querySelector('.nav-note,.nav-bottom');
+        const box=bottom.getBoundingClientRect();
+        const latency=bottom.querySelector('#backendLatency,#latency').getBoundingClientRect();
+        return {top:box.top,bottom:box.bottom,left:box.left,right:box.right,height:innerHeight,
+          latencyTop:latency.top,latencyBottom:latency.bottom};
+      });
+      assert(footer.top>=0 && footer.bottom<=footer.height+1,`${label}: bottom controls outside viewport ${JSON.stringify(footer)}`);
+      assert(footer.latencyBottom<footer.bottom,`${label}: RTT must be above bottom information`);
+      report.layoutChecks.push({label:`footer-${label}`,...footer});
       const file=label+'.png';
       // Playwright's CSS-sized clip can crop actual page-zoom screenshots.
       // Capture the compositor surface without a clip to retain the full viewport.
@@ -204,15 +215,28 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
     // Additional full-page detail/settings/catalog captures at normal layout.
     await admin.setViewportSize({width:1280,height:900});await download.setViewportSize({width:1280,height:900});
     for(const language of ['en','zh']) {
+      await admin.bringToFront();
       await admin.locator('#locale').selectOption(language);await admin.locator('#tab-models').click();await admin.locator('#downloadSettings').click();
       await embedded.locator('#network').waitFor({state:'visible'});
+      await admin.waitForFunction(()=>{
+        const f=document.querySelector('#downloadFrame');
+        return f.clientHeight>=f.contentDocument.body.scrollHeight;
+      });
+      const frameBounds=await admin.evaluate(()=>{
+        const f=document.querySelector('#downloadFrame'),b=f.contentDocument.body;
+        return {height:f.clientHeight,body:b.getBoundingClientRect().height,scroll:b.scrollHeight};
+      });
+      assert(frameBounds.height>=frameBounds.scroll,JSON.stringify(frameBounds));
+      report.layoutChecks.push({label:`embedded-autoheight-${language}`,...frameBounds});
       await admin.screenshot({path:path.join(data,`admin-settings-${language}.png`),fullPage:true});
       await admin.evaluate(id=>openDownloadView('task',id,2),completed.id);
       await embedded.locator('#jobBody .resource-group').waitFor();
       await admin.screenshot({path:path.join(data,`admin-task-${language}.png`),fullPage:true});
+      await download.bringToFront();
       await download.locator('#locale').selectOption(language);await download.locator('[data-tab=orders]').click();await download.locator('#newTask').click();
       await download.locator('#targetPlatform').selectOption('linux-amd64');
       await download.locator('#nextModels').click();await download.locator('[data-model=whisper_small]').click();
+      await download.evaluate(()=>document.querySelector('main').scrollTop=0);
       await download.screenshot({path:path.join(data,`downloader-models-${language}.png`),fullPage:true});
     }
     assert.deepEqual(errors,[]);

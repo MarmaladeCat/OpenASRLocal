@@ -21,9 +21,11 @@ from aiohttp import web
 
 from .. import __version__
 from ..application.download_plan import catalog_rows, make_plan
+from ..application.download_sources import public_sources
 from ..application.download_target import TARGETS, download_target
 from ..application.download_workspace import cleanup_task, linked, work_lock
 from ..application.downloader_settings import cache_environment, preferences
+from ..application.source_latency import SourceLatency
 from ..domain.benchmark_results import reference_results
 from ..entrypoints.offline_cli import endpoint
 from ..storage.offline_bundle import canonical, target_platform
@@ -519,6 +521,7 @@ def create_downloader_app(queue, key, shutdown):
 def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=None):
     """Share the download workflow; the hosting application owns authentication."""
     assets = Path(__file__).with_name("downloader_web")
+    latency = SourceLatency()
     embedded = imports is not None
     queue.imports = imports
     host = target_platform()
@@ -576,6 +579,29 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
         if embedded:
             body = {**body, "target": local_selection({"target": body.get("target")})["target"]}
         return web.json_response(queue.save_settings(body))
+
+    async def sources(request):
+        return web.json_response(public_sources())
+
+    async def source_latency(request):
+        body = await request.json()
+        if not isinstance(body, dict) or set(body) != {"group", "network"}:
+            raise ValueError("expected preset group and task network")
+        network = network_settings(body["network"])
+        task = asyncio.create_task(latency.measure(body["group"], network))
+        try:
+            while not task.done():
+                await asyncio.wait({task}, timeout=.1)
+                if request.transport is None or request.transport.is_closing():
+                    raise asyncio.CancelledError
+            result = await task
+            if result is None:
+                return web.json_response({"error": "probe busy; retry after five seconds"}, status=429)
+            return web.json_response({"sources": result}, headers={"Cache-Control": "no-store"})
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
 
     def task_settings(body):
         selection = local_selection(body["selection"])
@@ -651,6 +677,8 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
     app.router.add_get(prefix + "/api/catalog", catalog)
     app.router.add_get(prefix + "/api/settings", settings)
     app.router.add_post(prefix + "/api/settings", settings)
+    app.router.add_get(prefix + "/api/sources", sources)
+    app.router.add_post(prefix + "/api/source-latency", source_latency)
     app.router.add_post(prefix + "/api/plan", plan)
     app.router.add_post(prefix + "/api/preparations", preparation)
     app.router.add_get(prefix + "/api/jobs", jobs)

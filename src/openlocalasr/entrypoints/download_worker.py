@@ -96,7 +96,7 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
     shared.mkdir(parents=True, exist_ok=True)
     if settings["proxy"]:
         os.environ.update(NO_PROXY="", no_proxy="")
-    mode = settings.get("connection", "proxy" if settings["proxy"] else "environment")
+    mode = settings.get("connection", "proxy" if settings["proxy"] else "direct")
     proxies = ({"http": settings["proxy"], "https": settings["proxy"]} if mode == "proxy"
                else {} if mode == "direct" else None)
     opener = build_opener(ProxyHandler(proxies))
@@ -159,13 +159,20 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
             # dependency/export failure. Validate and reuse that exact inventory.
             if plan.get("prepared") and approved["kind"] != "cached":
                 receipt = models_dir / name / "openlocalasr-model.json"
-                if not receipt.is_file() or json.loads(receipt.read_text()) != approved:
+                saved = json.loads(receipt.read_text()) if receipt.is_file() else {}
+                if approved["kind"] == "archive":
+                    actual = model_files(models_dir / name)
+                    actual.pop("openlocalasr-model.json", None)
+                    if saved.get("approved_inventory") != approved or actual != saved.get("extracted_files"):
+                        raise ValueError("cached archive model failed inventory validation")
+                elif saved != approved:
                     raise ValueError("model cache changed; prepare the download inventory again")
-                from ..storage.model_inventory import transfer_files
-                def no_network(*args, **kwargs):
-                    raise ValueError("cached model failed inventory validation")
-                transfer_files(downloads.catalog[name], approved, models_dir / name,
-                               no_network, settings["hf_endpoint"], lambda *args: None, reuse=True, verify_only=True)
+                else:
+                    from ..storage.model_inventory import transfer_files
+                    def no_network(*args, **kwargs):
+                        raise ValueError("cached model failed inventory validation")
+                    transfer_files(downloads.catalog[name], approved, models_dir / name,
+                                   no_network, settings["hf_endpoint"], lambda *args: None, reuse=True, verify_only=True)
             if approved and approved["kind"] == "cached":
                 actual = model_files(models_dir / name)
                 expected = {f["path"]: {"size": f["bytes"], "sha256": f["digest"]} for f in approved["files"]}
@@ -329,9 +336,11 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
                 previous = shared_files.setdefault(file["path"], file)
                 if (previous["bytes"], previous.get("sha256")) != (file["bytes"], file.get("sha256")):
                     raise ValueError("environment wheel filename conflicts across selected environments")
-        plan["model_download_bytes"] = sum(m["inventory"]["download_bytes"] for m in plan["models"])
+        sizes = [m["inventory"]["download_bytes"] for m in plan["models"]]
+        plan["model_download_bytes"] = sum(sizes) if all(size is not None for size in sizes) else None
         plan["environment_download_bytes"] = sum(file["bytes"] for file in shared_files.values())
-        plan["download_bytes"] = plan["model_download_bytes"] + plan["environment_download_bytes"]
+        plan["download_bytes"] = (plan["model_download_bytes"] + plan["environment_download_bytes"]
+                                  if plan["model_download_bytes"] is not None else None)
         plan["prepared"] = True
         if auto_continue:
             event(verified_plan=plan, stage="download", phase="prepared", state="starting",

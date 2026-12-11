@@ -6,10 +6,10 @@ from pathlib import Path
 from ..domain.environment_profiles import PROFILES
 from ..entrypoints.offline_cli import endpoint
 from ..storage.offline_bundle import validate_recipe
+from .download_sources import HF_SOURCES, PYPI_SOURCES
 from .download_target import download_target
 
-MIRRORS = {"official": "https://pypi.org/simple",
-           "tsinghua": "https://pypi.tuna.tsinghua.edu.cn/simple"}
+MIRRORS = {key: row[2] for key, row in PYPI_SOURCES.items()}
 TORCH_SOURCES = {"auto": "", **{key: "https://download.pytorch.org/whl/" + key
                                for key in ("cpu", "cu124", "cu128")}}
 
@@ -22,13 +22,13 @@ def preferences(body, root, validate_network):
     mirror = body.get("mirror", "official")
     hf_source = body.get("hf_source", "official")
     torch_source = body.get("torch_source", "auto")
-    if mirror not in {*MIRRORS, "custom"} or hf_source not in {"official", "custom"}:
+    if mirror not in {*MIRRORS, "custom"} or hf_source not in {*HF_SOURCES, "custom"}:
         raise ValueError("invalid package mirror or Hugging Face source")
     if torch_source not in {*TORCH_SOURCES, "custom"}:
         raise ValueError("invalid PyTorch source")
     network["index_url"] = MIRRORS.get(mirror, network["index_url"])
-    if hf_source == "official":
-        network["hf_endpoint"] = "https://huggingface.co"
+    if hf_source in HF_SOURCES:
+        network["hf_endpoint"] = HF_SOURCES[hf_source][2]
     network["torch_index"] = TORCH_SOURCES.get(torch_source, network["torch_index"])
     if torch_source == "custom":
         network["torch_index"] = endpoint(network["torch_index"])

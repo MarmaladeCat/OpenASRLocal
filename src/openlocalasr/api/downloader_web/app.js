@@ -168,6 +168,11 @@ let locale = navigator.language.startsWith('zh') ? 'zh' : 'en';
 let catalog = [], selected = new Set(), jobs = [], reference = null;
 let audio = null, stopped = false, polling = false, hasWheel = false, savedSettings = null;
 let activeJobId = null, detailStage = null, defaultsMode = false;
+let sources = {pypi:[], hf:[]}, probeController = null, probeTimer = null, probeEpoch = 0, hostVisible = true;
+Object.assign(zh, {backendRtt:'后端 RTT', sourceRtt:'后端访问 RTT（ms）· 每 5 秒更新', unreachable:'不可达', measuring:'测量中',
+  choose:'选择模型', unknownSize:'精确大小未知', probeBusy:'等待下一次测量', probeFailed:'测量失败', notProbed:'不探测'});
+Object.assign(en, {backendRtt:'Backend RTT', sourceRtt:'Backend access RTT (ms) · every 5 seconds', unreachable:'Unreachable', measuring:'Measuring',
+  choose:'Select models', unknownSize:'Exact size unknown', probeBusy:'Waiting for next probe', probeFailed:'Probe failed', notProbed:'Not probed'});
 const variants = new Map();
 const notified = new Map(), environmentSizes = new Map();
 const t = id => (locale === 'zh' ? zh : en)[id] || en[id] || id;
@@ -196,14 +201,16 @@ async function perform(el, fn) {
   try { await fn(); } catch (e) { notice(e.message, true); }
   finally { if (taskControl) el.removeAttribute('aria-disabled'); else el.disabled = false; }
 }
-async function api(path, method = 'GET', body) {
-  if (embedded) return parent.localASRDownloads(path, method, body);
-  const response = await fetch(path, {method, cache:'no-store', headers:body === undefined ? {} : {'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)});
+async function api(path, method = 'GET', body, signal) {
+  if (embedded) return parent.localASRDownloads(path, method, body, signal);
+  const response = await fetch(path, {method, signal, cache:'no-store', headers:body === undefined ? {} : {'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)});
   let data; try { data = await response.json(); } catch { throw Error(t('connection')); }
-  if (!response.ok) throw Error(data.error || t('connection'));
+  if (!response.ok) { const error = Error(data.error || t('connection')); error.status = response.status; throw error; }
   return data;
 }
 function tab(name) {
+  closeSources();
+  if (['orders','jobDetail'].includes(name)) $('wizardNav').hidden = true;
   if (name === 'confirmation') renderConfirmation();
   for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== name;
   for (const button of document.querySelectorAll('[data-tab]')) button.setAttribute('aria-pressed', String(button.dataset.tab === (name === 'jobDetail' ? 'orders' : name)));
@@ -268,18 +275,74 @@ function draftSettings() {
 function sourceControls() {
   $('proxy').disabled = $('connectionMode').value !== 'proxy';
   $('indexUrl').disabled = $('mirror').value !== 'custom';
-  if ($('indexUrl').disabled) $('indexUrl').value = $('mirror').value === 'tsinghua' ? 'https://pypi.tuna.tsinghua.edu.cn/simple' : 'https://pypi.org/simple';
+  if ($('indexUrl').disabled) $('indexUrl').value = sources.pypi.find(item => item.id === $('mirror').value)?.url || 'https://pypi.org/simple';
   $('hfEndpoint').disabled = $('hfSource').value !== 'custom';
-  if ($('hfEndpoint').disabled) $('hfEndpoint').value = 'https://huggingface.co';
+  if ($('hfEndpoint').disabled) $('hfEndpoint').value = sources.hf.find(item => item.id === $('hfSource').value)?.url || 'https://huggingface.co';
   $('torchIndex').disabled = $('torchSource').value !== 'custom';
   if ($('torchIndex').disabled) $('torchIndex').value = $('torchSource').value === 'auto' ? '' : 'https://download.pytorch.org/whl/' + $('torchSource').value;
+  for (const id of ['mirror','hfSource']) $(id + 'Value').textContent = $(id).selectedOptions[0]?.textContent.split(' — ')[0] || t('custom');
 }
+function sourceOptions() {
+  for (const [group, id] of [['pypi','mirror'],['hf','hfSource']]) {
+    const value = $(id).value;
+    $(id).replaceChildren(...sources[group].map(item => new Option(item[locale], item.id)), new Option(t('custom') + ' — ' + t('notProbed'), 'custom'));
+    $(id).value = value || 'official';
+  }
+  sourceControls();
+}
+function stopProbe() {
+  ++probeEpoch; clearTimeout(probeTimer); probeController?.abort(); probeController = null;
+}
+function closeSources() {
+  stopProbe();
+  for (const id of ['pypiPicker','hfPicker']) $(id).open = false;
+}
+async function measureSources(group) {
+  stopProbe();
+  const epoch = probeEpoch, picker = $(group + 'Picker');
+  if (!picker.open || document.hidden || !hostVisible || $('network').hidden || stopped) return;
+  const control = $(group === 'pypi' ? 'mirror' : 'hfSource');
+  const started = performance.now();
+  probeController = new AbortController();
+  for (const option of control.options) {
+    const source = sources[group].find(item => item.id === option.value);
+    if (source) option.textContent = source[locale] + ' — ' + t('measuring');
+  }
+  try {
+    const data = await api('/api/source-latency','POST',{group, network:draftSettings().network},probeController.signal);
+    if (epoch !== probeEpoch) return;
+    for (const result of data.sources) {
+      const option = [...control.options].find(item => item.value === result.id);
+      const source = sources[group].find(item => item.id === result.id);
+      if (option && source) option.textContent = source[locale] + ' — ' +
+        (Number.isFinite(result.rtt_ms) ? result.rtt_ms + ' ms' : t('unreachable') + (result.http_status ? ' · HTTP ' + result.http_status : ''));
+    }
+  } catch (error) {
+    if (epoch !== probeEpoch || error.name === 'AbortError') return;
+    for (const option of control.options) {
+      const source = sources[group].find(item => item.id === option.value);
+      if (source) option.textContent = source[locale] + ' — ' + t(error.status === 429 ? 'probeBusy' : 'probeFailed');
+    }
+  } finally {
+    if (epoch === probeEpoch) probeTimer = setTimeout(() => measureSources(group), Math.max(0,5000 - (performance.now()-started)));
+  }
+}
+for (const group of ['pypi','hf']) $(group + 'Picker').addEventListener('toggle', () => {
+  if ($(group + 'Picker').open) {
+    const other = group === 'pypi' ? 'hf' : 'pypi'; $(other + 'Picker').open = false;
+    measureSources(group);
+  } else if (!['pypi','hf'].some(name => $(name + 'Picker').open)) stopProbe();
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) closeSources(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeSources(); });
+document.addEventListener('pointerdown', event => { if (!event.target.closest('.source-picker')) closeSources(); });
 function settingsState() {
   let dirty = true;
   const stable = value => JSON.stringify(value, (_, v) => v && !Array.isArray(v) && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a],[b]) => a.localeCompare(b))) : v);
   try { dirty = stable(draftSettings()) !== stable(savedSettings); } catch {}
   $('settingsState').textContent = t(dirty ? 'unsaved' : 'saved');
   $('nextModels').disabled = !targetValue();
+  $('selectedTarget').textContent = $('targetPlatform').value || t('selectTarget');
 }
 function restoreSettings() {
   if (!savedSettings) return;
@@ -524,7 +587,7 @@ function jobActions(el, job) {
         selected = new Set(job.plan.models.map(model => model.id));
         $('includeEnvironments').checked = job.plan.environments.length > 0;
         $('backend').value = job.plan.environments.some(group => group.recipe.device === 'cuda') ? 'cuda' : 'cpu';
-        $('wizardNav').hidden = false; $('nextModels').hidden = false; invalidate(); tab('confirmation');
+        $('wizardNav').hidden = false; $('nextModels').hidden = false; invalidate(); tab('network');
       });
     replacement.dataset.control = 'replacement-' + job.id;
     controls.append(settings, replacement);
@@ -536,8 +599,9 @@ function verificationPanel(job) {
   panel.className = 'verification-panel'; panel.dataset.detail = 'verification';
   panel.open = true;
   panel.append(node('p', t(passed ? 'verificationPassed' : 'verificationPending'), passed ? 'success' : 'small'));
-  if (passed) panel.append(facts([[t('modelBytes'), size(job.plan.model_download_bytes)],
-    [t('environmentBytes'), size(job.plan.environment_download_bytes)], [t('total'), size(job.plan.download_bytes)]]));
+  const inventorySize = bytes => Number.isFinite(bytes) ? size(bytes) : t('unknownSize');
+  if (passed) panel.append(facts([[t('modelBytes'), inventorySize(job.plan.model_download_bytes)],
+    [t('environmentBytes'), inventorySize(job.plan.environment_download_bytes)], [t('total'), inventorySize(job.plan.download_bytes)]]));
   const entries = Object.values(job.verification || {});
   if (entries.length) {
     const wrap = node('div', undefined, 'verification-table'), table = node('table'), head = node('thead'), row = node('tr'), body = node('tbody');
@@ -546,7 +610,7 @@ function verificationPanel(job) {
     for (const item of entries) {
       const tr = node('tr'), identity = node('td'); tr.dataset.state = item.state;
       identity.append(resourceLabel(item.group === 'models' ? 'model' : 'environment', item.name));
-      tr.append(identity, node('td', item.version || '—'), node('td', size(item.bytes)), node('td', t(item.state === 'ready' ? 'verified' : item.state)));
+      tr.append(identity, node('td', item.version || '—'), node('td', inventorySize(item.bytes)), node('td', t(item.state === 'ready' ? 'verified' : item.state)));
       body.append(tr);
     }
     table.append(head, body); wrap.append(table); panel.append(wrap);
@@ -554,9 +618,10 @@ function verificationPanel(job) {
   for (const model of job.plan.models) if (model.inventory) {
     const sources = [...new Set(model.inventory.files.map(file => safeSource(file.source || file.url)).filter(value => value !== '—'))];
     const repository = model.repository.includes('://') ? safeSource(model.repository) : model.repository;
+    const isModelScope = model.runtime === 'funasr' || !model.repository;
     const item = details(model.title, [facts([[t('source'), [repository, model.inventory.kind === 'cached' ? safeSource('cache') : '', ...sources].filter(Boolean).join(' · ')],
-      ...(!model.repository.includes('://') ? [['HF endpoint', safeSource(job.network?.hf_endpoint)]] : []),
-      [t('version'), model.revision]]), filesTable(model.inventory.files)]); item.dataset.detail = 'files-' + model.id; panel.append(item);
+      [isModelScope ? 'ModelScope' : 'HF endpoint', isModelScope ? 'https://modelscope.cn' : safeSource(job.network?.hf_endpoint)],
+      [t('version'), model.inventory.files[0]?.revision || model.revision]]), filesTable(model.inventory.files)]); item.dataset.detail = 'files-' + model.id; panel.append(item);
   }
   for (const group of job.plan.environments) if (group.files) {
     const sources = [...new Set(group.files.map(file => safeSource(file.source || file.url)))].join(' · ');
@@ -644,12 +709,15 @@ async function refresh(initial = false) {
       if (!initial && previous && previous !== state) { if (!beep()) notice(t('audioBlocked')); }
     }
     renderJobs();
-  } finally { polling = false; }
+  } catch (error) { $('latency').textContent = '— ms'; throw error; } finally { polling = false; }
 }
 function renderConfirmation() {
   $('confirmationBody').replaceChildren(facts([[t('targetPlatform'), $('targetPlatform').value],
     [t('targetDirectory'), $('targetDirectory').value], [t('pypi'), $('indexUrl').value],
-    [t('hfSource'), $('hfEndpoint').value], [t('connectionMode'), t($('connectionMode').value)]]));
+    [t('hfSource'), $('hfEndpoint').value], [t('torchIndex'), $('torchIndex').value || t('automatic')],
+    [t('workDirectory'), $('workDirectory').value],
+    [t('connectionMode'), t({direct:'direct',proxy:'explicitProxy',environment:'environmentProxy'}[$('connectionMode').value])],
+    ...($('connectionMode').value === 'proxy' ? [[t('proxy'), safeSource($('proxy').value)]] : [])]));
   for (const id of selected) $('confirmationBody').append(node('p', catalog.find(item => item.id === id)?.title || id));
   $('confirmTask').disabled = !selected.size || !targetValue();
 }
@@ -672,12 +740,13 @@ $('quit').onclick = () => perform($('quit'), async () => {
 });
 for (const id of ['search','category','languageFilter']) $(id).addEventListener(id === 'search' ? 'input' : 'change', renderCatalog);
 for (const id of ['backend','includeEnvironments']) $(id).onchange = invalidate;
-for (const id of ['recipes','hfEndpoint','indexUrl','torchIndex','proxy','targetDirectory','workDirectory']) $(id).oninput = settingsState;
-for (const id of ['mirror','hfSource','torchSource','connectionMode','targetPlatform']) $(id).onchange = () => { sourceControls(); settingsState(); };
+for (const id of ['recipes','hfEndpoint','indexUrl','torchIndex','proxy','targetDirectory','workDirectory']) $(id).oninput = () => { closeSources(); settingsState(); };
+for (const id of ['mirror','hfSource','torchSource','connectionMode','targetPlatform']) $(id).onchange = () => { closeSources(); sourceControls(); settingsState(); };
 $('nextModels').onclick = () => { if (!targetValue()) return; renderCatalog(); tab('catalog'); };
 $('backJobs').onclick = () => tab('orders');
+$('home').onclick = () => { defaultsMode = false; tab('orders'); };
 $('jobFilter').onchange = renderJobs;
-$('newTask').onclick = () => { defaultsMode = false; restoreSettings(); selected.clear(); invalidate(); $('wizardNav').hidden = false; $('nextModels').hidden = false; tab('network'); };
+$('newTask').onclick = () => perform($('newTask'), () => openView('new'));
 $('defaults').onclick = () => perform($('defaults'), () => openView('settings'));
 $('resetSettings').onclick = restoreSettings;
 $('saveSettings').onclick = () => perform($('saveSettings'), async () => {
@@ -698,36 +767,50 @@ function translate() {
   $('languageFilter').replaceChildren(new Option(t('allLanguages'), ''));
   for (const code of [...new Set(catalog.flatMap(m => m.languages.codes))].sort((a,b) => lang(a).localeCompare(lang(b), locale))) $('languageFilter').append(new Option(lang(code), code));
   $('languageFilter').value = selectedLanguage; renderCatalog(); renderJobs(); settingsState();
+  sourceOptions();
 }
 $('locale').onchange = () => { locale = $('locale').value; try { localStorage.setItem('downloader-language', locale); } catch {} translate(); };
 try { locale = localStorage.getItem('downloader-language') || locale; $('colorMode').value = localStorage.getItem('downloader-mode') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'); } catch {}
 $('colorMode').onchange = () => { document.documentElement.dataset.mode = $('colorMode').value; try { localStorage.setItem('downloader-mode', $('colorMode').value); } catch {} };
 $('colorMode').onchange();
-async function openView(view, id, stage = null) {
+async function openView(view, id, stage = null, models = []) {
   if (view === 'settings') {
     savedSettings = await api('/api/settings'); defaultsMode = true; restoreSettings();
     $('wizardNav').hidden = true; $('nextModels').hidden = true; tab('network');
+  } else if (view === 'new') {
+    savedSettings = await api('/api/settings'); defaultsMode = false; restoreSettings();
+    $('backend').value = 'cpu'; $('includeEnvironments').checked = true;
+    selected = new Set(models.filter(id => catalog.some(item => item.id === id)));
+    $('wizardNav').hidden = false; $('nextModels').hidden = false; invalidate(); tab('network');
   } else {
     await refresh(); activeJobId = id || null; detailStage = Number.isInteger(stage) && stage >= 0 && stage <= 4 ? stage : null;
     renderJobDetail(); tab(id ? 'jobDetail' : 'orders');
   }
 }
 if (embedded) {
+  const reportHeight = () => requestAnimationFrame(() => {
+    if (hostVisible) parent.postMessage({type:'localasr-download-height',
+      height:Math.ceil(document.body.getBoundingClientRect().height)}, location.origin);
+  });
   window.addEventListener('message', event => {
     if (event.source !== parent || event.origin !== location.origin || event.data?.type !== 'localasr-download-view') return;
     const data = event.data;
+    if (typeof data.visible === 'boolean') { hostVisible = data.visible; if (!hostVisible) closeSources(); }
     if (['en','zh'].includes(data.locale)) locale = data.locale;
     if (['light','dark'].includes(data.mode)) document.documentElement.dataset.mode = data.mode;
     document.documentElement.dataset.theme = data.theme || 'material'; translate();
-    if (data.view) openView(data.view, data.id, data.stage).catch(error => notice(error.message, true));
+    reportHeight();
+    if (data.view) openView(data.view, data.id, data.stage, data.models)
+      .then(reportHeight).catch(error => notice(error.message, true));
   });
-  new ResizeObserver(() => parent.postMessage({type:'localasr-download-height', height:Math.ceil(document.body.getBoundingClientRect().height)}, location.origin)).observe(document.body);
+  new ResizeObserver(reportHeight).observe(document.body);
 }
 document.addEventListener('pointerdown', () => unlockAudio(), {once:true});
 document.addEventListener('keydown', () => unlockAudio(), {once:true});
 translate();
 (async () => { try {
   const data = await api('/api/catalog'); catalog = data.models; reference = data.benchmark_reference;
+  sources = await api('/api/sources'); sourceOptions();
   savedSettings = await api('/api/settings'); restoreSettings();
   hasWheel = data.product_wheel_available; $('version').textContent = data.version; $('directory').textContent = data.work_directory;
   translate(); await refresh(true);

@@ -147,6 +147,15 @@ LocalASR management and recognition keys cannot authorize it. POST bodies use JS
    `directory` identifies this task's unique
   `tasks/<id>/` directory; its export is separate from other jobs and the shared cache.
 - `POST /api/jobs/{id}/cancel`: cancels the owned worker tree.
+- `GET /api/sources`: shared PyPI/HF presets with stable IDs, bilingual labels and URLs.
+- `POST /api/source-latency`: `{group: "pypi" | "hf", network: <task network>}`.
+  Returns `sources` with `id`, `status`, nullable `rtt_ms` and, for HTTP responses, `http_status`.
+  Only fixed presets are contacted; custom destination URLs are never probed. One batch/five seconds,
+  three concurrent HEAD requests, three seconds each; a busy server returns 429.
+  Disconnect cancels outstanding probes. Results and credentials are not persisted.
+  Same authentication/origin boundary and `/admin/downloads` prefix apply in the service.
+  See [source semantics](download-sources.md). Verified archive `download_bytes` may be null when
+  the source supplies a pinned digest/revision without an exact length; aggregate totals then remain null.
 - `POST /api/jobs/{id}/pause|stop`: terminate the owned worker tree and retain resumable caches.
   Persist `paused`/`stopped`; neither resumes automatically.
 - `POST /api/jobs/{id}/resume|retry`: enqueue the same paused/stopped/failed task, retaining its ID,

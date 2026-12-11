@@ -132,6 +132,13 @@ POST 使用 JSON，并检查同源。
    `created_at` 为提交时间（Unix 秒）。`directory` 指向此任务唯一的 `tasks/<id>/` 目录；
   导出文件与其他任务及共享缓存分开存放。
 - `POST /api/jobs/{id}/cancel`：取消自有工作进程树。
+- `GET /api/sources`：返回共用 PyPI/HF 预置的固定 ID、双语名称及 URL。
+- `POST /api/source-latency`：接收 `{group: "pypi" | "hf", network: <任务网络设置>}`，
+  返回 `sources`，每项含 `id`、`status`、可空 `rtt_ms`，HTTP 响应另含 `http_status`。
+  只探测固定预置，不接受自定义目的 URL。每五秒一批、最多三个并发 HEAD、每个总超时三秒；
+  忙时返回 429。连接关闭取消剩余探测，不持久化结果或凭据。
+  服务内沿用管理鉴权/同源边界及 `/admin/downloads` 前缀，见[来源语义](download-sources.zh-CN.md)。
+  已核实归档若有固定 revision/哈希而无精确长度，`download_bytes` 为 null，汇总总量也保留 null。
 - `POST /api/jobs/{id}/pause|stop`：回收工作进程树、保留可复用缓存，写为暂停/停止，不自动继续。
 - `POST /api/jobs/{id}/resume|retry`：同 ID 的暂停/停止/失败任务重新排队，保留来源和已核实文件；
   导出失败后重试不重下有效内容。

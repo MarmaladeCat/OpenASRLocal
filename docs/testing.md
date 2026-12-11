@@ -20,6 +20,16 @@ setup creates protocol environment under .cache/functional/. Prepare real depend
 
 ## Required coverage
 
+`test_source_latency` covers fixed presets, direct/proxy/environment routing, private DNS rejection,
+HEAD-only HTTP fixtures, redirect non-following, timeout, batch throttling, three-request concurrency
+and cancellation. `test_model_catalog` covers the migrated WeNet manifest, missing entries,
+unknown size/no Content-Length, digest corruption and retry. Inventory regressions recover an
+atomically published archive before its worker checkpoint and reject altered cached files.
+`check_navigation_network.cjs`, called by visual-workspace, checks both hosts' five-second source
+refresh, closing/Escape/hidden-view cancellation, late replies, keyboard home and settings before
+submission. Probe replies there are fixtures; actual upstream HEAD/metadata/32-byte Range evidence
+is separate from full-model transfer and inference.
+
 `test_task_lifecycle` exercises real child pause/stop, FIFO ownership, same-ID resume,
 export-failure retry without network, automatic local import and deletion retaining exports/shared
 models. Tar.bz2 round-trips include model/environment fixtures and reject links.

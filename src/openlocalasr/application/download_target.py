@@ -52,7 +52,7 @@ def target_markers(target):
 
 def network_environment(environment, settings):
     result = dict(environment)
-    mode = settings.get("connection", "proxy" if settings.get("proxy") else "environment")
+    mode = settings.get("connection", "proxy" if settings.get("proxy") else "direct")
     if mode != "environment":
         result = {k: v for k, v in result.items()
                   if k.lower() not in {"http_proxy", "https_proxy", "all_proxy", "no_proxy"}}

@@ -38,8 +38,9 @@ CLI ZIP and both manifest versions remain readable. The streaming tar importer s
 and transactional publication with ZIP, rejecting links, sparse files, extra members and traversal.
 Deleting tasks must retain shared models and user exports.
 
-Service cards consume the same catalog metadata as the downloader. Grey-card selection submits
-one auto-import task; imports expose validated model IDs while publishing. Deployment selection
+Service cards consume the same catalog metadata as the downloader. Grey-card selection opens
+the shared editable settings wizard; final confirmation submits one auto-import task.
+Imports expose validated model IDs while publishing. Deployment selection
 admits local models and discovered devices. Authentication, permission boundaries, environment
 installation and appearance retain their existing owners.
 
@@ -55,6 +56,11 @@ excluded. Pause/resume and stop/retry follow their replacement actions; disappea
 back to the selected stage (or the task opener in the list), and removed tasks to back/new-task.
 
 `api/downloader.py:register_download_routes` mounts the shared workflow into both hosts.
+`application/download_sources.py` owns presets. `source_latency.py` performs cancellable,
+fixed-destination HEAD probes with public DNS checks and the task's proxy policy.
+The source picker aborts on close/visibility/navigation and uses an epoch to ignore stale results.
+WeNet resolves the migrated ModelScope Git LFS manifest and checks archive SHA-256 before extraction;
+unknown lengths remain null, never invented totals. Published-file receipts cover pre-checkpoint recovery.
 The UI submits one download job. `download_worker.run_job` verifies the complete inventory,
 publishes `verified_plan`, then transfers and packages without a browser callback. Keep verification
 records separate from transfer components: metadata readiness is not downloaded-byte progress.

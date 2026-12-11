@@ -159,12 +159,15 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
     async def test_key_protects_page_assets_api_exports_and_quit(self):
         async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as browser:
             for path in ("/", "/app.js", "/style.css", "/api/catalog", "/api/jobs",
-                         "/api/jobs/missing/export", "/?key=wrong"):
+                         "/api/sources", "/api/jobs/missing/export", "/?key=wrong"):
                 async with browser.get(self.server.make_url(path)) as response:
                     self.assertEqual(response.status, 401, path)
             async with browser.post(self.server.make_url("/api/quit"), json={}) as response:
                 self.assertEqual(response.status, 401)
             self.assertFalse(self.shutdown.is_set())
+            async with browser.post(self.server.make_url("/api/source-latency"),
+                                    json={"group": "pypi", "network": {}}) as response:
+                self.assertEqual(response.status, 401)
             async with browser.get(self.server.make_url("/?key=fixture-key"), allow_redirects=False) as response:
                 self.assertEqual(response.status, 303)
                 self.assertEqual(response.headers["Location"], "/")
@@ -181,6 +184,32 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
         async with self.client.post(self.server.make_url("/api/quit"), json={}) as response:
             self.assertEqual(response.status, 200)
         await asyncio.wait_for(self.shutdown.wait(), 1)
+
+    async def test_source_api_validation_and_disconnect_cancel(self):
+        async with self.client.get(self.server.make_url("/api/sources")) as response:
+            self.assertEqual(len((await response.json())["pypi"]), 7)
+        for body in [{"group": "custom", "network": {}}, {"group": {}, "network": {}},
+                     {"group": "hf", "network": {}, "url": "http://localhost/private"}]:
+            async with self.client.post(self.server.make_url("/api/source-latency"), json=body) as response:
+                self.assertEqual(response.status, 400)
+        async with self.client.post(self.server.make_url("/api/source-latency"),
+                                    json={"group": "hf", "network": {}},
+                                    headers={"Origin": "https://foreign.example"}) as response:
+            self.assertEqual(response.status, 403)
+        started, cancelled = asyncio.Event(), asyncio.Event()
+        async def slow(*args):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+        with patch("openlocalasr.api.downloader.SourceLatency.measure", slow):
+            request = asyncio.create_task(self.client.post(self.server.make_url("/api/source-latency"),
+                                                          json={"group": "hf", "network": {}}))
+            await asyncio.wait_for(started.wait(), 1)
+            request.cancel()
+            await asyncio.gather(request, return_exceptions=True)
+            await asyncio.wait_for(cancelled.wait(), 2)
 
     async def test_real_worker_cached_model_export_import_and_restart(self):
         fixture_model(self.queue.root / "models")

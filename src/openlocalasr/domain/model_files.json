@@ -182,8 +182,9 @@
       {
         "path": "sensevoice_small.tar.gz",
         "bytes": 867867663,
-        "modified": 1766056363,
-        "algorithm": "upstream-archive"
+        "revision": "b6d87b72af33ff752914bcf8740b6bbe9df8e770",
+        "digest": "8cfc103f44aaeb00785e53269f73fb31e886d284a5b57e0f3e214eb0cb6dbdb7",
+        "algorithm": "sha256"
       }
     ],
     "download_bytes": 867867663,
@@ -198,8 +199,9 @@
       {
         "path": "wenetspeech_u2pp_conformer_libtorch.tar.gz",
         "bytes": 652774919,
-        "modified": 1702886498,
-        "algorithm": "upstream-archive"
+        "revision": "b6d87b72af33ff752914bcf8740b6bbe9df8e770",
+        "digest": "a43bcbcd350e22c189583da47dd680ea71606f4290a147b5619da8bf97d3b43e",
+        "algorithm": "sha256"
       }
     ],
     "download_bytes": 652774919,
@@ -214,8 +216,9 @@
       {
         "path": "sos5537_wenetspeech_u2pp_conformer_libtorch.tar.gz",
         "bytes": 481976187,
-        "modified": 1702887364,
-        "algorithm": "upstream-archive"
+        "revision": "b6d87b72af33ff752914bcf8740b6bbe9df8e770",
+        "digest": "cd82435483dfbcf8dc7385e10c72051be5488893f010ce7866b94600a1ccbca9",
+        "algorithm": "sha256"
       }
     ],
     "download_bytes": 481976187,
@@ -230,8 +233,9 @@
       {
         "path": "aishell2_u2pp_conformer_libtorch.tar.gz",
         "bytes": 198416724,
-        "modified": 1686548798,
-        "algorithm": "upstream-archive"
+        "revision": "b6d87b72af33ff752914bcf8740b6bbe9df8e770",
+        "digest": "d0a96e394e0135e51aa231523d0366fce342eda40c0c45569ca280bbb79ba261",
+        "algorithm": "sha256"
       }
     ],
     "download_bytes": 198416724,
@@ -246,8 +250,9 @@
       {
         "path": "librispeech_u2pp_conformer_libtorch.tar.gz",
         "bytes": 265996043,
-        "modified": 1702471646,
-        "algorithm": "upstream-archive"
+        "revision": "b6d87b72af33ff752914bcf8740b6bbe9df8e770",
+        "digest": "0cb17774061449b755fa93d6bb6ab37b318c014bd450f06c07e8d0f00a2aef6a",
+        "algorithm": "sha256"
       }
     ],
     "download_bytes": 265996043,

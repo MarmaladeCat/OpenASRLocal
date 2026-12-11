@@ -163,6 +163,8 @@ Object.assign(chinese, {singleDevice:'设备', advancedDevices:'高级副本设�
   environment:'运行环境', languages:'支持语言', modelBytes:'模型全部文件', realtimeBadge:'Realtime · 原生实时', segmentedBadge:'非 Realtime · WS 分段预览', auxiliaryBadge:'非 Realtime · 标点'});
 const downloadSelection = new Set();
 let requestedDownloadView = null;
+Object.assign(english, {backendRtt:'Backend RTT', downloadSelected:'Review download settings'});
+Object.assign(chinese, {backendRtt:'后端 RTT', downloadSelected:'确认下载设置'});
 Object.assign(english, {downloadWorkspace:'Download workspace', downloadSettings:'Network & storage settings', viewDownloads:'All tasks & progress',
   taskDetails:'Task details', taskVerify:'Verify', taskTransfer:'Download', taskPackage:'Package', taskImport:'Import locally',
   taskComplete:'Imported locally', taskProgress:'Completed components', taskUnknown:'Waiting for verified inventory',
@@ -177,7 +179,7 @@ Object.assign(chinese, {downloadWorkspace:'下载工作区', downloadSettings:'�
   resume:'恢复', imported:'已导入', reused:'已复用'});
 function syncDownloadView(view = null) {
   $('downloadFrame').contentWindow?.postMessage({type:'localasr-download-view', locale,
-    theme:$('theme').value, mode:document.documentElement.dataset.mode, ...view}, location.origin);
+    theme:$('theme').value, mode:document.documentElement.dataset.mode, visible:!$('page-downloads').hidden, ...view}, location.origin);
 }
 function openDownloadView(view, id = null, stage = null) {
   requestedDownloadView = {view, id, stage}; page('downloads'); syncDownloadView(requestedDownloadView);
@@ -185,7 +187,8 @@ function openDownloadView(view, id = null, stage = null) {
 window.localASRDownloadReady = () => syncDownloadView(requestedDownloadView);
 window.addEventListener('message', event => {
   if (event.origin !== location.origin || event.source !== $('downloadFrame').contentWindow) return;
-  if (event.data?.type === 'localasr-download-height' && Number.isFinite(event.data.height))
+  if (event.data?.type === 'localasr-download-height' && Number.isFinite(event.data.height)
+      && event.data.height > 0 && !$('page-downloads').hidden)
     $('downloadFrame').style.height = Math.max(320, Math.min(100000, event.data.height + 4)) + 'px';
 });
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
@@ -213,17 +216,19 @@ function translate() {
   syncDownloadView();
 }
 function notice(text, error = false) { $('notice').textContent = text; $('notice').classList.toggle('error', error); }
-async function api(path, method = 'GET', body) {
+async function api(path, method = 'GET', body, signal) {
   const current = generation;
-  const response = await fetch(path, {method, cache: 'no-store', headers: {Authorization: 'Bearer ' + key,
+  const started = performance.now();
+  const response = await fetch(path, {method, signal, cache: 'no-store', headers: {Authorization: 'Bearer ' + key,
     ...(body === undefined ? {} : {'Content-Type': 'application/json'})}, body: body === undefined ? undefined : JSON.stringify(body)});
   const data = await response.json();
+  if (method === 'GET' && path === '/admin/downloads/api/jobs') $('backendLatency').textContent = `${Math.round(performance.now() - started)} ms`;
   if (current !== generation) throw new DOMException('Session changed', 'AbortError');
   if (response.status === 401 && data.code === 'UNAUTHORIZED' && key) {
     clearSession();
     await loadAuthStatus().catch(() => {});
   }
-  if (!response.ok) throw new Error(data.message || t('failed'));
+  if (!response.ok) { const error = new Error(data.message || data.error || t('failed')); error.status = response.status; throw error; }
   return data;
 }
 function node(tag, text, cls) { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (cls) el.className = cls; return el; }
@@ -262,6 +267,7 @@ function page(name, focus = false) {
     if (selected && focus) tab.focus();
   }
   if (changed) document.querySelector('main').scrollTop = 0;
+  syncDownloadView();
 }
 const tabs = [...document.querySelectorAll('[data-page]')];
 for (const tab of tabs) {
@@ -528,7 +534,8 @@ async function refresh() {
     snapshot = data; render(data);
   })();
   pendingRefresh = task;
-  try { await task; } finally { if (pendingRefresh === task) pendingRefresh = null; }
+  try { await task; } catch (error) { $('backendLatency').textContent = '— ms'; throw error; }
+  finally { if (pendingRefresh === task) pendingRefresh = null; }
 }
 function renderBenchmarks() {
   $('benchmarkList').replaceChildren();
@@ -628,13 +635,14 @@ $('logout').onclick = async () => {
 };
 $('refresh').onclick = () => perform($('refresh'), refresh);
 // Same-origin embedded downloads use the live, memory-only management session.
-window.localASRDownloads = (path, method = 'GET', body) => {
+window.localASRDownloads = (path, method = 'GET', body, signal) => {
   if (!key || !path.startsWith('/api/')) return Promise.reject(new Error(t('disconnected')));
-  return api('/admin/downloads' + path, method, body);
+  return api('/admin/downloads' + path, method, body, signal);
 };
 $('locale').onchange = () => { locale = $('locale').value; remember('openlocalasr-language', locale); translate(); };
 $('clear').onclick = () => newProfile();
 $('manageModels').onclick = () => page('deployments');
+$('home').onclick = () => { if (key) page('overview',true); else $('key').focus(); };
 $('modelSearch').oninput = renderModels;
 $('importModels').onclick = () => page('offline');
 $('downloadSettings').onclick = () => openDownloadView('settings');
@@ -651,11 +659,8 @@ $('availableCommands').onclick = () => perform($('availableCommands'), async () 
 });
 $('downloadSelected').onclick = () => perform($('downloadSelected'), async () => {
   if (!downloadCatalog.host_target) throw new Error(t('deviceMissing'));
-  downloadSettings = await api('/admin/downloads/api/settings');
-  await api('/admin/downloads/api/jobs', 'POST', {selection:{models:[...downloadSelection], device:'cpu',
-    include_environments:true, target:downloadCatalog.host_target, recipes:downloadSettings.recipes},
-    network:downloadSettings.network, export_directory:downloadSettings.export_directory, auto_import:true});
-  downloadSelection.clear(); notice(t('downloadStarted'));
+  requestedDownloadView = {view:'new', models:[...downloadSelection]};
+  page('downloads'); syncDownloadView(requestedDownloadView);
 });
 $('model').onchange = () => { editingRuntime = 'auto'; modelControls(); };
 $('runtimeSelection').onchange = () => { editingRuntime = $('runtimeSelection').value; modelControls(); };

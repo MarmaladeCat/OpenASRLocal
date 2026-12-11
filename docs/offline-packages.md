@@ -15,7 +15,7 @@ The installed CLI is `openlocalasr-downloader`; source users run `python scripts
 ## Downloader WebUI (Windows / Linux)
 
 For online preparation inside LocalASR, sign into `/admin` and multiselect grey cards in
-**Available models**. One submission queues the models with their complete environments and
+**Available models**, then review the editable basic/network settings and confirm. That submission queues the models with their complete environments and
 automatically imports the successful export. **Downloads** provides the full shared task list,
 settings and wizard, with the target fixed to this service host. New embedded tasks automatically
 import after packaging; a separate fifth stage shows actual import state/results, not export readiness.
@@ -35,8 +35,13 @@ is indeterminate until actual publication completes; transfer byte counters are 
 Terminal errors retain their stage and cause. Retry preserves original settings; a replacement task
 uses current defaults. **Default settings** separates shared work/cache storage from package output;
 changing work storage is blocked during active jobs. Light/dark and language follow the parent console
-when embedded. Browser page zoom uses responsive layout and document scrolling; wide file tables
+when embedded. Browser page zoom uses responsive layout and content scrolling; wide file tables
 have their own horizontal scroll region.
+
+The logo returns home by pointer or keyboard. New-task steps appear above the main content,
+separate from the task-list home; narrow screens wrap them. Defaults stay at the lower left,
+with backend RTT above. The service keeps its version/protocol information at the lower left.
+See [sources and latency](download-sources.md) for presets, probe boundaries and WeNet integrity.
 
 Online downloads require outbound DNS/HTTPS. Docker `--network none` prevents them regardless of
 browser reachability. A model's offline-loading setting concerns inference weights, not explicit

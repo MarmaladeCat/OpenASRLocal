@@ -17,7 +17,6 @@ from ..domain.model_registry import ASSETS, CHECKPOINTS, NATIVE_STREAMS, load_ca
 from ..foundation.download_errors import download_error_message
 from ..foundation.model_http import open_model_url
 
-TREE_URL = "https://modelscope.cn/api/v1/datasets/wenet/wenet_pretrained_models/oss/tree"
 MAX_ARCHIVE = 4 * 1024**3
 MAX_EXTRACTED = 8 * 1024**3
 
@@ -274,31 +273,14 @@ class ModelDownloads:
             self.jobs[name].update(patch)
 
     def _resolve(self, name):
-        with self._open(TREE_URL, timeout=30) as response:
-            raw = response.read(2 * 1024**2 + 1)
-            if len(raw) > 2 * 1024**2:
-                raise ValueError("模型目录响应过大")
-            tree = json.loads(raw)
-        entry = next(
-            (item for item in tree.get("Data", []) if item.get("Key") == name + ".tar.gz"), None
-        )
-        if not entry or not isinstance(entry.get("Url"), str):
-            raise ValueError("官方目录暂未提供此模型，请稍后重试")
+        from .model_inventory import wenet_inventory, wenet_url
         approved = self.inventories.get(name)
-        if approved and approved["kind"] == "archive":
-            record = approved["files"][0]
-            if entry.get("Size") != record["bytes"] or entry.get("LastModified") != record.get("modified"):
-                raise ValueError("model archive changed; prepare a new download inventory")
-        url = entry["Url"]
-        parsed = urlparse(url)
-        host = parsed.hostname or ""
-        if parsed.scheme != "https" or not (
-            host == "modelscope.cn"
-            or host.endswith(".modelscope.cn")
-            or host.endswith(".aliyuncs.com")
-        ):
-            raise ValueError("官方目录返回了不受支持的下载地址")
-        return url
+        if not approved or not approved["files"][0].get("digest"):
+            # Old persisted plans contain only OSS size/time. Re-resolve rather
+            # than trusting that obsolete metadata or weakening integrity.
+            approved = wenet_inventory(self.catalog[name], self._open)
+            self.inventories[name] = approved
+        return wenet_url(approved["files"][0])
 
     def _download(self, name):
         temporary = None
@@ -347,15 +329,16 @@ class ModelDownloads:
             archive = temporary / "model.tar.gz"
             self._update(name, state="resolving")
             url = self._resolve(name)
+            approved = self.inventories[name]
             digest = hashlib.sha256()
             received = 0
             with self._open(url, timeout=30) as response, archive.open("wb") as output:
                 total = int(response.headers.get("Content-Length", "0"))
                 if approved:
                     expected = approved["download_bytes"]
-                    if total and total != expected:
+                    if total and expected is not None and total != expected:
                         raise ValueError("model archive size differs from the approved inventory")
-                    total = expected
+                    total = expected or total
                 if total < 0 or total > MAX_ARCHIVE:
                     raise ValueError("模型下载大小超出限制")
                 self._update(name, state="downloading", total=total)
@@ -364,13 +347,15 @@ class ModelDownloads:
                     if not chunk:
                         break
                     received += len(chunk)
-                    if received > MAX_ARCHIVE:
+                    if received > MAX_ARCHIVE or (total and received > total):
                         raise ValueError("模型下载大小超出限制")
                     output.write(chunk)
                     digest.update(chunk)
                     self._update(name, received=received)
                 if total and received != total:
                     raise ValueError("模型下载不完整，请重试")
+            if digest.hexdigest() != approved["files"][0]["digest"]:
+                raise ValueError("WeNet archive SHA-256 differs from the approved manifest; retry")
             self._update(name, state="extracting")
             extracted = temporary / "extracted"
             extracted.mkdir()
@@ -390,6 +375,8 @@ class ModelDownloads:
             )
             if model_root is None:
                 raise ValueError("解压内容不包含完整的模型权重与词表")
+            from .offline_bundle import inventory
+            local_files = inventory(model_root)
             (model_root / "openlocalasr-model.json").write_text(
                 json.dumps(
                     {
@@ -397,6 +384,8 @@ class ModelDownloads:
                         "source": "modelscope://wenet/wenet_pretrained_models/" + name + ".tar.gz",
                         "sha256": digest.hexdigest(),
                         "size": received,
+                        "approved_inventory": approved,
+                        "extracted_files": local_files,
                         "downloadedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
                     },
                     ensure_ascii=False,
