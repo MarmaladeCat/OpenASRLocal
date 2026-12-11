@@ -8,6 +8,27 @@
   "prepareUI": [["node", "tests/setup_browser.cjs"]],
   "cases": [
     {
+      "id": "source-transaction",
+      "suite": "ui",
+      "title": "Bounded source transaction deadlines and stale work",
+      "expected": "Actual UI functions with deterministic clock/API fixtures prove repeated-429 recovery, six-request/30-second bounds, deadline abort, stale timers/responses, cancellation and no post-success polling.",
+      "command": ["node", "tests/check_source_transaction.cjs"]
+    },
+    {
+      "id": "source-contention",
+      "suite": "ui",
+      "title": "Finite multi-window source admission contention",
+      "expected": "Both authenticated hosts use real global admission and HEAD-only fixtures; two and three windows all finish without further action, preserve global limits, then stop requesting.",
+      "command": ["node", "tests/check_source_contention.cjs", "{python}"]
+    },
+    {
+      "id": "source-admission",
+      "suite": "ui",
+      "title": "One-shot source refresh through actual authenticated admission",
+      "expected": "HEAD transport fixture only; both real API hosts retain admission/concurrency/auth, recover cross-group and repeated openings once, cancel pending retries and reject stale policies without polling.",
+      "command": ["node", "tests/check_source_admission.cjs", "{python}"]
+    },
+    {
       "id": "downloader-browser",
       "suite": "ui",
       "title": "Downloader shopping cart, progress, sound and shutdown",

@@ -85,6 +85,7 @@ class SourceLatencyTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(.01)
                 self.assertEqual(active, 3)
                 self.assertIsNone(await measure.measure("pypi", network_settings({})))
+                self.assertEqual(measure.retry_after(), 10, "an active seven-source batch may outlast cooldown")
                 task.cancel()
                 with self.assertRaises(asyncio.CancelledError):
                     await task
@@ -92,6 +93,8 @@ class SourceLatencyTests(unittest.IsolatedAsyncioTestCase):
                 gate.set()
                 self.assertEqual(peak, 3)
                 self.assertIsNone(await measure.measure("pypi", network_settings({})))
+                self.assertGreaterEqual(measure.retry_after(), 1)
+                self.assertLessEqual(measure.retry_after(), 5)
                 with self.assertRaises(ValueError):
                     await measure.measure("http://localhost/private", network_settings({}))
 

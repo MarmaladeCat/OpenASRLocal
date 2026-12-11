@@ -21,6 +21,23 @@ visual-workspace 调用 `check_navigation_network.cjs`，检查两宿主五秒�
 
 ## 本仓库内启动测试
 
+`visual-workspace` 的 `check_navigation_network.cjs` 先检查两宿主真实认证来源探测，
+再用明确标注的响应夹具验证展开一轮无轮询、保留/空白 RTT、四色延迟、单选键盘与焦点、
+忙时响应、快速开合/网络变更/隐藏取消及迟到结果。HEAD 可达不代表完整模型下载或推理。
+`ui/source-admission` 保留真实认证 HTTP 和全局准入，仅替换出站 HEAD 传输；
+覆盖两端首开 HF、立即切换 PyPI/HF、快速同类重开、一次 Retry-After 自动恢复且不轮询、
+待执行/在途取消、策略替换、键盘焦点及无效/自定义组拒绝。HEAD 日志验证最多三个并发。
+`--legacy` 配合 `ADMISSION_SOURCE_ROOT` 仅用于旧问题反例标定，不作为产品验收通过。
+`ui/source-contention` 沿用真实准入和仅 HEAD 传输夹具，对两端分别创建两个、三个可见窗口。
+每个窗口无需后续操作都必须得到 RTT，遵守 Retry-After/全局批次间隔，成功后不再请求；
+其 `--legacy` 模式标定旧单次重试实现的双窗口失败。
+`ui/source-transaction` 使用实际界面函数及确定性单调时钟/API 夹具，覆盖多次 429 后恢复、
+六次请求/30 秒预算、截止中止在途请求、无效响应头、取消、旧回调/迟到结果及新策略隔离；
+明确推进时钟，不靠延长等待掩盖问题。
+`downloader-browser` 的 `check_notification_sound.cjs` 离线渲染四种实际 WebAudio 模式，
+检查时长/幅度、切换文案与状态、立即停止、仅关键状态通知、初始/重复轮询静音、
+受控可见性事件抑制、真实 AudioContext 挂起与用户手势恢复；不代表物理扬声器验收。
+
 `test_task_lifecycle` 验证真实子进程暂停/停止、串行所有权、同 ID 恢复、无网络导出重试、
 自动本机导入及删除保留共享模型/导出。tar.bz2 往返包含模型/环境夹具并拒绝链接；
 清单测试验证完整文件哈希复用与损坏文件重取。浏览器检查任务首页、三步向导、精简多选、

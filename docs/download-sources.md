@@ -53,10 +53,28 @@ Timeouts and failed HTTP responses have no numeric RTT.
 
 Measurements use the current task draft's direct/explicit-proxy/process-proxy policy, including
 environment NO_PROXY rules. They run on the server, so container routing may differ from the browser.
-Open selectors refresh at five-second intervals without overlapping batches. Closing, navigating
-away, hiding the page or changing settings cancels the old request and discards late results.
+Each opening immediately requests one measurement batch; leaving the list open does not poll.
+Reopening refreshes it, retaining the last observations while the request is pending. Initially,
+unmeasured presets have a blank RTT. Successful results retain their numeric milliseconds:
+green ≤100, yellow ≤300, orange ≤800 and red >800 ms; failures show **Unreachable** in red.
+The radio list supports Tab, arrow keys and Space; updating RTTs does not move focus or change selection.
+Escape closes the list and returns focus to its heading. Closing, navigating
+away, hiding the page or changing network settings cancels the old request and discards late results.
+Changing network settings clears observations from the previous policy.
 The backend allows one batch per five seconds, at most three simultaneous requests, each with
-a three-second total timeout. Busy requests receive HTTP 429; the next refresh retries.
+a three-second total timeout. Busy requests receive HTTP 429 with `Retry-After`.
+Each opening owns a **30-second measurement transaction with at most six admission requests**,
+including the initial request. A 429 is retried after `Retry-After` plus 50–200ms positive jitter,
+within the remaining budget. This covers finite competition between ordinary browser windows
+as well as switching PyPI/HF or quickly reopening a list, without another click.
+Success ends the transaction immediately; no further measurements are scheduled. Prior observations remain
+(blank if none); no measuring/waiting message appears. Closing, hiding or changing network policy
+cancels both the request and any scheduled attempt. Selecting a preset keeps the pending
+measurement because neither its fixed probe targets nor its connection policy changes.
+Closing, hiding, navigation and network changes cancel every timer and in-flight request;
+the absolute monotonic deadline also aborts a request that has not completed.
+There is no periodic refresh or unbounded retry. Budget exhaustion or a terminal API/transport failure is reported
+briefly rather than left silently blank; an admission error is never labelled a destination failure.
 
 Only preset destinations can be probed. Custom sources remain usable for downloading but show
 no latency measurement. Probe requests never follow redirects, reject private destination DNS

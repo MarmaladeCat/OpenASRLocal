@@ -228,7 +228,11 @@ async function api(path, method = 'GET', body, signal) {
     clearSession();
     await loadAuthStatus().catch(() => {});
   }
-  if (!response.ok) { const error = new Error(data.message || data.error || t('failed')); error.status = response.status; throw error; }
+  if (!response.ok) {
+    const error = new Error(data.message || data.error || t('failed')); error.status = response.status;
+    error.retryAfter = Number(response.headers.get('Retry-After'));
+    throw error;
+  }
   return data;
 }
 function node(tag, text, cls) { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (cls) el.className = cls; return el; }

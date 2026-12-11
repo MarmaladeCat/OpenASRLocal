@@ -596,7 +596,9 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
                     raise asyncio.CancelledError
             result = await task
             if result is None:
-                return web.json_response({"error": "probe busy; retry after five seconds"}, status=429)
+                return web.json_response({"error": "source measurement busy"}, status=429,
+                                         headers={"Retry-After": str(latency.retry_after()),
+                                                  "Cache-Control": "no-store"})
             return web.json_response({"sources": result}, headers={"Cache-Control": "no-store"})
         finally:
             if not task.done():

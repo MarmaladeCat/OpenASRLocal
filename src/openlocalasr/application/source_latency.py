@@ -2,6 +2,7 @@
 
 import asyncio
 import ipaddress
+import math
 import time
 from urllib.parse import urlsplit
 from urllib.request import getproxies, proxy_bypass
@@ -44,6 +45,11 @@ class SourceLatency:
         self.next_request = 0
         self.active = False
         self.slots = asyncio.Semaphore(3)
+
+    def retry_after(self):
+        # Seven fixed presets, three sockets, three seconds per request: an
+        # active batch needs at most nine seconds. Include a scheduling margin.
+        return max(1, math.ceil(self.next_request - time.monotonic()), 10 if self.active else 0)
 
     async def probe(self, key, url, network):
         async with self.slots:

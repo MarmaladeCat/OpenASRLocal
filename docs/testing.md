@@ -25,10 +25,29 @@ HEAD-only HTTP fixtures, redirect non-following, timeout, batch throttling, thre
 and cancellation. `test_model_catalog` covers the migrated WeNet manifest, missing entries,
 unknown size/no Content-Length, digest corruption and retry. Inventory regressions recover an
 atomically published archive before its worker checkpoint and reject altered cached files.
-`check_navigation_network.cjs`, called by visual-workspace, checks both hosts' five-second source
-refresh, closing/Escape/hidden-view cancellation, late replies, keyboard home and settings before
-submission. Probe replies there are fixtures; actual upstream HEAD/metadata/32-byte Range evidence
-is separate from full-model transfer and inference.
+`check_navigation_network.cjs`, called by visual-workspace, checks both hosts' real authenticated
+source-probe responses, then labelled response fixtures for one batch per opening without polling,
+retained/blank RTT, four latency colors, keyboard radio selection and focus, busy responses,
+rapid reopen/network-change/hidden-view cancellation, late replies and settings before submission.
+Real HEAD reachability is separate from full-model transfer and inference.
+`ui/source-admission` uses real authenticated HTTP and unchanged global admission, replacing
+only outbound HEAD transport. It verifies first HF, immediate PyPI/HF switching, rapid same-list
+reopening, one automatic Retry-After recovery without polling, pending/in-flight cancellation,
+policy replacement, keyboard focus and invalid/custom-group rejection on both hosts.
+Its HEAD journal checks the three-socket bound. `--legacy` with `ADMISSION_SOURCE_ROOT` is an
+explicit counterexample calibration mode, not a passing product acceptance run.
+`ui/source-contention` uses the same real admission and HEAD-only transport fixture with two
+and three visible windows per host. Every window must obtain RTT without further interaction,
+respect Retry-After/global batch spacing, then stop requesting. Its `--legacy` mode calibrates
+the previous single-retry two-window failure. `ui/source-transaction` runs the actual UI functions
+with a deterministic monotonic clock/API fixture: repeated 429 recovery, six-request/30-second
+budgets, deadline-aborted fetch, invalid headers, cancellation, stale callbacks/responses and
+new-policy isolation. Clock advancement is explicit; passing does not depend on longer sleeps.
+`check_notification_sound.cjs`, called by downloader-browser, renders the four actual WebAudio
+patterns offline and checks duration/amplitude, toggle labels/state, immediate stop, status-only
+notifications, initial/repeated polling silence, controlled visibility-event suppression and
+real AudioContext suspension/gesture recovery.
+These are scheduling/rendering checks, not physical speaker acceptance.
 
 `test_task_lifecycle` exercises real child pause/stop, FIFO ownership, same-ID resume,
 export-failure retry without network, automatic local import and deletion retaining exports/shared

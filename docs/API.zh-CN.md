@@ -135,7 +135,10 @@ POST 使用 JSON，并检查同源。
 - `GET /api/sources`：返回共用 PyPI/HF 预置的固定 ID、双语名称及 URL。
 - `POST /api/source-latency`：接收 `{group: "pypi" | "hf", network: <任务网络设置>}`，
   返回 `sources`，每项含 `id`、`status`、可空 `rtt_ms`，HTTP 响应另含 `http_status`。
-  只探测固定预置，不接受自定义目的 URL。每五秒一批、最多三个并发 HEAD、每个总超时三秒；
+  只探测固定预置，不接受自定义目的 URL。忙时响应携带 `Retry-After` 秒数，计入活动批次
+  有界结束所需时间；界面每次展开最多 30 秒/六次准入请求，遵循 Retry-After 并增加少量
+  正向随机偏移；成功或取消即结束事务。
+  每五秒一批、最多三个并发 HEAD、每个总超时三秒；
   忙时返回 429。连接关闭取消剩余探测，不持久化结果或凭据。
   服务内沿用管理鉴权/同源边界及 `/admin/downloads` 前缀，见[来源语义](download-sources.zh-CN.md)。
   已核实归档若有固定 revision/哈希而无精确长度，`download_bytes` 为 null，汇总总量也保留 null。

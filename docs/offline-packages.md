@@ -213,9 +213,21 @@ transfers still verify each approved size and checksum.
 
 The task automatically exports `<task-id>.tar.bz2` to its chosen directory. Only successful export
 marks completion; export failure can retry without downloading valid resources again. The page shows
-the artifact and SHA-256. Task-state/stage changes schedule a short beep, never every byte refresh.
-A first click/keypress attempts audio unlock; **Test notification sound** checks it explicitly.
-Browser policies and muted tabs may still suppress sound.
+the artifact and SHA-256. **New task** in the sidebar opens or resumes the current draft without
+resetting its selection or step. The three horizontal steps are connected by arrows; version,
+backend RTT and defaults are grouped in the sidebar (in normal page flow on narrow screens).
+
+**Enable notification sound / Disable notification sound** toggles sound for the current page
+session, including the service's embedded downloads. Enabled remains the initial preference;
+it is not saved to disk or local storage. A user click/keypress attempts audio unlock; browser
+policies and muted tabs may still suppress sound. Toggling does not play a preview or add a notice.
+Success plays an ascending 1.7-second cue after export (and service-local import); failure plays
+three low pulses over 2 seconds. Pause/stop and an explicit successful delete use a 1.3-second
+attention cue; entering running (including resume/retry) uses a lighter 1-second cue.
+Each cue fades in/out. Progress, intermediate stages and automatic transport retries are silent.
+Initial old tasks are silent; multiple changes in one refresh prioritize failure, success,
+attention, then start. Disabling stops all scheduled notes immediately. Hidden views and blocked
+audio never accumulate a playback queue; returning or enabling does not replay missed events.
 
 **Quit downloader** shuts down the server and stops unfinished jobs and their child processes.
 Ctrl+C does the same. Closing a browser tab alone leaves transfers running; reopen the keyed URL.

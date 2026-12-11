@@ -150,7 +150,10 @@ LocalASR management and recognition keys cannot authorize it. POST bodies use JS
 - `GET /api/sources`: shared PyPI/HF presets with stable IDs, bilingual labels and URLs.
 - `POST /api/source-latency`: `{group: "pypi" | "hf", network: <task network>}`.
   Returns `sources` with `id`, `status`, nullable `rtt_ms` and, for HTTP responses, `http_status`.
-  Only fixed presets are contacted; custom destination URLs are never probed. One batch/five seconds,
+  Only fixed presets are contacted; custom destination URLs are never probed. Busy responses include
+  `Retry-After` (delta seconds, including an active batch's bounded completion allowance).
+  The UI bounds each opening to 30 seconds/six admission requests, honoring Retry-After with
+  small positive jitter; success or cancellation ends the transaction. One batch/five seconds,
   three concurrent HEAD requests, three seconds each; a busy server returns 429.
   Disconnect cancels outstanding probes. Results and credentials are not persisted.
   Same authentication/origin boundary and `/admin/downloads` prefix apply in the service.

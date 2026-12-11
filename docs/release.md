@@ -7,9 +7,15 @@ Independent shared ASR service **0.15.1**, public protocol v1. Product versions 
 ## Downloader fixes
 
 Model-card downloads first open editable basic/network settings before confirmation.
-The task wizard uses a main-content stepper, both logos return home, and lower-left information
-stays accessible at narrow widths. Shared PyPI/HF presets include bounded backend RTT measurements
-only while source lists are open. WeNet uses the migrated ModelScope Git LFS manifest, pinned
+The sidebar's New task entry resumes the draft, while the main-content three-step wizard has
+two connecting arrows. Version, backend RTT and defaults share the sidebar; narrow layouts avoid
+overlays. Shared PyPI/HF presets measure once per opening, retain RTT during refresh and use
+accessible radio choices with numeric green/yellow/orange/red latency. Notification sound is
+a session toggle with distinct, gently faded success/failure/attention/start cues and no progress spam.
+Source openings retain the backend limits and recover finite multi-window admission contention
+within 30 seconds/six requests, honoring Retry-After. Success stops further requests;
+closing, hiding or changing policy cancels the entire transaction.
+WeNet uses the migrated ModelScope Git LFS manifest, pinned
 revision and SHA-256, with unknown-size and verified-cache recovery support.
 See [sources and limits](download-sources.md).
 

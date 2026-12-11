@@ -211,6 +211,18 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(request, return_exceptions=True)
             await asyncio.wait_for(cancelled.wait(), 2)
 
+    async def test_source_busy_has_bounded_retry_after_without_relaxing_validation(self):
+        async def busy(*args):
+            return None
+        with patch("openlocalasr.api.downloader.SourceLatency.measure", busy):
+            async with self.client.post(self.server.make_url("/api/source-latency"),
+                                        json={"group": "hf", "network": {}}) as response:
+                self.assertEqual(response.status, 429)
+                self.assertGreaterEqual(int(response.headers["Retry-After"]), 1)
+                self.assertLessEqual(int(response.headers["Retry-After"]), 10)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertNotIn("sources", await response.json())
+
     async def test_real_worker_cached_model_export_import_and_restart(self):
         fixture_model(self.queue.root / "models")
         selection = {"models": ["whisper_small", "whisper_small"], "include_environments": False}

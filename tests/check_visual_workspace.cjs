@@ -64,8 +64,8 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
     assert.equal(await embedded.locator('#targetPlatform').isDisabled(),true);
     const original=await admin.evaluate(()=>api('/admin/downloads/api/settings'));
     assert.equal(original.network.hf_endpoint,'https://huggingface.co');
-    await embedded.locator('#hfPicker summary').click();await embedded.locator('#hfSource').selectOption('custom');await embedded.locator('#hfEndpoint').fill('https://models.example');
-    await embedded.locator('#pypiPicker summary').click();await embedded.locator('#mirror').selectOption('custom');await embedded.locator('#indexUrl').fill('https://packages.example/simple');
+    await embedded.locator('#hfPicker summary').click();await embedded.locator('#hfSourceOptions input[value=custom]').check();await embedded.locator('#hfEndpoint').fill('https://models.example');
+    await embedded.locator('#pypiPicker summary').click();await embedded.locator('#mirrorOptions input[value=custom]').check();await embedded.locator('#indexUrl').fill('https://packages.example/simple');
     await embedded.locator('#connectionMode').selectOption('proxy');
     await embedded.locator('#proxy').fill('http://fixture:visual-secret@127.0.0.1:9');
     await embedded.locator('#saveSettings').click();
@@ -99,6 +99,27 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
     report.network={saved:true,proxy_not_persisted:true,host_target_locked:true,
       real_cached_job_auto_imported:true,source_snapshot_unchanged:true};
     report.navigation=await require('./check_navigation_network.cjs')({admin,download,context,data,embedded});
+    await download.bringToFront();await download.locator('#newTask').click();
+    await download.locator('#targetPlatform').selectOption('linux-amd64');
+    await download.locator('#targetDirectory').fill(path.join(data,'draft-export'));
+    await download.locator('#nextModels').click();
+    await download.locator('[data-model=whisper_small]').click();
+    await download.locator('#review').click();
+    await download.locator('[data-tab=orders]').click();await download.locator('#newTask').click();
+    assert(await download.locator('#confirmation').isVisible());
+    assert.match(await download.locator('#confirmationBody').innerText(),/draft-export/);
+    await download.locator('#defaults').click();
+    await download.locator('#targetDirectory').fill(path.join(data,'defaults-only'));
+    await download.locator('#newTask').click();
+    assert(await download.locator('#confirmation').isVisible());
+    assert.match(await download.locator('#confirmationBody').innerText(),/draft-export/);
+    assert.equal(await download.locator('#cartCount').textContent(),'1');
+    report.draftNavigation={stepPreserved:true,selectionPreserved:true,defaultsDoNotResetDraft:true};
+    // Labelled RTT fixtures make the four latency colors reproducible in captures.
+    for(const page of [admin,download])await page.route('**/api/source-latency',route=>route.fulfill({json:{sources:[
+      {id:'official',rtt_ms:37},{id:'tsinghua',rtt_ms:200},{id:'sjtu',rtt_ms:500},
+      {id:'sdu',rtt_ms:null},{id:'ustc',rtt_ms:900},{id:'bfsu',rtt_ms:80},{id:'aliyun',rtt_ms:300}
+    ]}}));
     // State fixtures make intermediate and failed views reproducible for screenshots.
     const taskFixtures=[
       {...completed,id:'b'.repeat(32),status:'running',stage:'import',phase:'import',state:'importing',import_result:undefined,
@@ -138,6 +159,18 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
       const bounds=await page.evaluate(()=>({innerWidth,outerWidth,dpr:devicePixelRatio,
         scrollWidth:document.documentElement.scrollWidth,viewport:visualViewport.width}));
       assert(bounds.scrollWidth<=bounds.innerWidth+1,`${label}: horizontal overflow ${JSON.stringify(bounds)}`);
+      if(page===download) {
+        const flow=await page.locator('.wizard-steps').evaluate(el=>{
+          const boxes=[...el.children].map(c=>{const r=c.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom};});
+          return {boxes,arrows:el.querySelectorAll('.step-arrow').length};
+        });
+        assert.equal(flow.arrows,2);
+        assert.equal(await page.locator('#wizardNav h2').count(),0);
+        for(let i=1;i<flow.boxes.length;i++)assert(flow.boxes[i].x>=flow.boxes[i-1].right,`${label}: step overlap`);
+        assert.equal(await page.locator('nav #version').count(),1);
+        assert.equal(await page.locator('footer #version').count(),0);
+        report.layoutChecks.push({label:`wizard-${label}`,...flow});
+      }
       const footer=await page.evaluate(()=>{
         const bottom=document.querySelector('.nav-note,.nav-bottom');
         const box=bottom.getBoundingClientRect();
@@ -174,9 +207,17 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
       await admin.locator('#tab-appearance').click();await admin.locator('#colorMode').selectOption(mode);
       await admin.locator('#tab-models').click();
       await download.locator('#locale').selectOption(language);await download.locator('#colorMode').selectOption(mode);
-      for(const factor of [.8,1,1.25,1.5,2])for(const [name,page] of [['admin',admin],['downloader',download]]) {
-        await zoom(page,factor);await check(page,`${name}-${language}-${mode}-zoom-${factor*100}`,'chrome.tabs.setZoom (real browser page zoom)',factor,1440);
-        if(name==='admin') {
+       for(const factor of [.8,1,1.25,1.5,2])for(const [name,page] of [['admin',admin],['downloader',download]]) {
+         if(name==='downloader') {
+           await page.locator('#newTask').click();await page.locator('[data-tab=network]').click();
+           if(await page.locator('#pypiPicker').getAttribute('open')===null)await page.locator('#pypiPicker summary').click();
+         } else {
+           await page.locator('#downloadSettings').click();await embedded.locator('#network').waitFor({state:'visible'});
+           await embedded.locator('#pypiPicker summary').click();
+         }
+         await zoom(page,factor);await check(page,`${name}-${language}-${mode}-zoom-${factor*100}`,'chrome.tabs.setZoom (real browser page zoom)',factor,1440);
+         if(name==='admin') {
+           await page.locator('#tab-models').click();
           await layout(page,`admin-models-${language}-${mode}-${factor}`,[page.locator('#tab-appearance'),page.locator('#viewDownloads')]);
           await page.locator('#downloadSettings').click();await embedded.locator('#network').waitFor({state:'visible'});
           await layout(page,`admin-settings-${language}-${mode}-${factor}`,[embedded.locator('#saveSettings')]);
@@ -184,7 +225,7 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
           await embedded.locator('#jobBody .resource-group').waitFor();
           await layout(page,`admin-detail-${language}-${mode}-${factor}`,[embedded.locator('#jobBody .stage-track button').last()]);
           await page.locator('#tab-models').click();
-        } else {
+         } else {
           await page.locator('#defaults').click();
           await layout(page,`downloader-settings-${language}-${mode}-${factor}`,[page.locator('#saveSettings')]);
           await page.locator('[data-tab=orders]').click();
@@ -195,7 +236,7 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
     for(const [name,page] of [['admin',admin],['downloader',download]]) {
       await zoom(page,1);await page.setViewportSize({width:360,height:900});
       for(const language of ['en','zh'])for(const mode of ['light','dark']) {
-        if(name==='admin') {
+         if(name==='admin') {
           await page.locator('#locale').selectOption(language);await page.locator('#tab-appearance').click();
           await page.locator('#colorMode').selectOption(mode);await page.locator('#tab-models').click();
           await page.locator('#downloadSettings').click();
@@ -203,11 +244,11 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
           await embedded.locator('#saveSettings').scrollIntoViewIfNeeded();
           await embedded.locator('#saveSettings').click({trial:true});
           await layout(page,`admin-embedded-${language}-${mode}-360`,[embedded.locator('#saveSettings')]);
-          await page.locator('#tab-models').click();
-        } else {
+           await embedded.locator('#pypiPicker summary').click();
+         } else {
           await page.locator('#locale').selectOption(language);await page.locator('#colorMode').selectOption(mode);
-          await page.locator('#defaults').click();await page.locator('#saveSettings').scrollIntoViewIfNeeded();
-          await page.locator('#saveSettings').click({trial:true});await page.locator('[data-tab=orders]').click();
+           await page.locator('#newTask').click();await page.locator('[data-tab=network]').click();
+           await page.locator('#pypiPicker summary').click();
         }
         await check(page,`${name}-${language}-${mode}-narrow-360`,'Playwright viewport emulation, not browser zoom',1,360);
       }
@@ -234,8 +275,11 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
       await admin.screenshot({path:path.join(data,`admin-task-${language}.png`),fullPage:true});
       await download.bringToFront();
       await download.locator('#locale').selectOption(language);await download.locator('[data-tab=orders]').click();await download.locator('#newTask').click();
+      await download.locator('[data-tab=network]').click();
       await download.locator('#targetPlatform').selectOption('linux-amd64');
-      await download.locator('#nextModels').click();await download.locator('[data-model=whisper_small]').click();
+      await download.locator('#nextModels').click();
+      const model=download.locator('[data-model=whisper_small]');
+      if(!(await model.getAttribute('class')).split(' ').includes('selected'))await model.click();
       await download.evaluate(()=>document.querySelector('main').scrollTop=0);
       await download.screenshot({path:path.join(data,`downloader-models-${language}.png`),fullPage:true});
     }

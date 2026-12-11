@@ -29,8 +29,9 @@ async function main() {
     }
     const origin = new URL(url).origin;
     assert.equal((await fetch(origin + '/')).status,401);
-    browser = await chromium.launch({headless:true,channel:'chromium'});
-    const page = await browser.newPage({viewport:{width:1280,height:900}}), errors = [];
+    browser = await chromium.launch({headless:false,channel:'chromium'});
+    const context = await browser.newContext({viewport:{width:1280,height:900}});
+    const page = await context.newPage(), errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
       window.beepCount = 0;
@@ -84,6 +85,7 @@ async function main() {
     assert.ok(before > 0, 'task state transition schedules a notification');
     await page.waitForTimeout(2200);
     assert.equal(await page.evaluate(() => window.beepCount),before,'progress polling must not beep repeatedly');
+    await require('./check_notification_sound.cjs')(page,job,path.join(data,'notification-sound.json'));
     await page.locator('.job-select').click();
     assert.equal(await page.locator('#jobBody h2').textContent(),job.id);
     assert.equal(await page.locator('#jobBody .stage-track .done').count(),4);
