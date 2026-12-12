@@ -6,6 +6,12 @@
 
 ## 离线模型与环境管理
 
+仅管理会话可调用 `POST /v1/offline/packages/path`，JSON 必须为
+`{"path":"<后端 .zip 或 .tar.bz2 文件绝对路径>"}`。返回 202，使用与上传一致的导入任务结构，
+通过 `GET /v1/offline/packages` 查询。无效/不存在/不可读/非普通文件/链接路径返回 400，
+不返回文件内容；已有导入时沿用服务不可用错误。源文件先复制为快照，再走现有受限校验及
+事务导入。识别 Key 返回 403，未鉴权返回 401。原有 `POST /v1/offline/packages` 二进制上传不变。
+
 服务内置下载 API 位于 `/admin/downloads/api`：`GET catalog`、`GET/POST settings`、
 `POST plan`、`POST preparations`、`GET/POST jobs`、`POST jobs/{id}/cancel`、
 `GET jobs/{id}/export`，请求和响应沿用下文独立下载器协议。

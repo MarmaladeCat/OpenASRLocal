@@ -14,6 +14,26 @@ The installed CLI is `openlocalasr-downloader`; source users run `python scripts
 
 ## Downloader WebUI (Windows / Linux)
 
+The target platform's missing-value explanation is attached to the field, with a red marker,
+`aria-invalid`, and keyboard focus when advancing without a target. The draft's cart and
+confirmation inventory scroll independently; narrow screens and enlarged page zoom stack the
+layout. Action errors appear beside their operation or task, without a header-wide notice strip.
+Successful submission is represented by the actual new task in the task list.
+
+Closing a tab or the whole browser leaves background work running. **Quit downloader** is
+different: after confirmation it closes admission, stops owned workers in order, persists
+interrupted tasks and closes the listener/process. Valid caches remain available after restart;
+interrupted tasks require explicit same-ID retry. The embedded return button never quits LocalASR.
+
+In **Offline packages**, upload a package or enter its complete **backend file path**.
+Only administrators can import by path. The path is on the server, or inside its container's
+mounted filesystem, not on the browser machine. Select a process-readable regular `.zip` or
+`.tar.bz2`; symbolic links/reparse points, directories and special files are rejected. The server
+copies a stable open file into a private, size-bounded snapshot before applying the same manifest,
+checksum, safe extraction and transactional publication checks as an upload. A changing source
+is rejected. The source file is retained; the snapshot is removed after import. No file content
+is returned by this endpoint. Allow disk space for the snapshot plus validated staging.
+
 For online preparation inside LocalASR, sign into `/admin` and multiselect grey cards in
 **Available models**, then review the editable basic/network settings and confirm. That submission queues the models with their complete environments and
 automatically imports the successful export. **Downloads** provides the full shared task list,

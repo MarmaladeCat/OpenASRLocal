@@ -108,7 +108,9 @@ module.exports = async function checkTaskFocus(page, frame, completed, output, e
       await observation('parent-control-not-stolen');
       await page.locator('#tab-models').click();
       await page.locator('#modelSearch').fill('focus regression draft');
-      await nextRender();
+      await frame.evaluate(() => { window.hiddenProbeNode=document.querySelector('#jobBody .stage-track button'); });
+      await page.waitForTimeout(2200); // Two downloader intervals: the hidden frame must suspend polling.
+      assert.equal(await frame.evaluate(() => window.hiddenProbeNode.isConnected),true);
       assert.equal(await page.evaluate(() => document.activeElement.id), 'modelSearch');
       assert.equal(await page.locator('#modelSearch').inputValue(), 'focus regression draft');
       await observation('hidden-frame-parent-editor-not-stolen');

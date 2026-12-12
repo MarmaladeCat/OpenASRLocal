@@ -66,6 +66,10 @@ main { min-width:0; padding:8px 4px 32px; overflow:auto; }
 .heading p { margin:0; max-width:75ch; }
 .heading>button { flex-shrink:0; }
 .shopping { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:22px; align-items:start; }
+.draft-settings { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:22px; align-items:start; }
+.draft-settings>.heading { grid-column:1/-1; margin-bottom:0; }
+.draft-settings>.settings { grid-column:1; }
+.draft-settings>aside { grid-column:2; grid-row:2; }
 .products { min-width:0; }
 .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr)); gap:14px; }
 .card,aside,.job,.settings,#jobBody,#confirmation { min-width:0; background:var(--bg); border:1px solid var(--line); border-radius:14px; padding:22px; box-shadow:var(--shadow); }
@@ -91,7 +95,7 @@ label input,label select,label textarea { width:100%; }
 .filters label { margin:0; justify-content:flex-end; }
 .check { flex-direction:row; align-items:center; }
 .check input { width:auto; }
-aside { position:sticky; top:20px; max-height:calc(100dvh - 40px); overflow:auto; }
+aside { position:sticky; top:90px; max-height:var(--cart-height, calc(var(--workspace-height, 100dvh) - 330px)); overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
 aside h2 { font-size:1.1rem; display:flex; justify-content:space-between; align-items:center; }
 aside>button { width:100%; }
 .count { display:inline-block; padding:1px 8px; border-radius:6px; color:var(--accent); background:var(--active); font-size:.8rem; }
@@ -167,11 +171,17 @@ th { color:var(--muted); font-weight:550; }
 code { display:block; font:.82rem/1.6 ui-monospace,monospace; overflow-wrap:anywhere; }
 a.button { display:inline-block; padding:9px 12px; border-radius:8px; text-decoration:none; }
 .empty-state { padding:64px 24px; text-align:center; border:1px dashed var(--line); border-radius:14px; background:var(--bg); }
-#notice { max-width:1536px; margin:0 auto 18px; padding:12px 18px; background:var(--active); border-radius:10px; }
-#notice:empty { display:none; }
+.field-error { color:var(--error); font-size:.85rem; }
+[aria-invalid=true] { border-color:var(--error); }
+.operation-message { overflow-wrap:anywhere; }
+#confirmationBody { max-height:var(--confirmation-height, calc(var(--workspace-height, 100dvh) - 330px)); min-height:120px; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; margin-bottom:16px; }
+#connection { position:fixed; z-index:100; inset:auto 16px 16px; max-width:680px; padding:18px; background:var(--bg); color:var(--text); border:2px solid var(--accent); border-radius:12px; box-shadow:var(--shadow); }
+#connection p { margin:0 0 10px; }
+#connection a { color:var(--accent); }
 footer { max-width:1600px; width:100%; margin:0 auto; padding:8px 32px; display:flex; justify-content:flex-end; color:var(--muted); flex:none; }
 :root[data-embedded=true] body { height:auto; display:block; }
 :root[data-embedded=true] main { overflow:visible; }
+:root[data-embedded=true] #connection { position:sticky; top:0; }
 :root[data-embedded=true] body>header { padding:0; margin:0 0 12px; justify-content:flex-end; }
 :root[data-embedded=true] .brand,:root[data-embedded=true] #locale,:root[data-embedded=true] #colorMode,:root[data-embedded=true] #version { display:none; }
 :root[data-embedded=true] .workspace { display:block; padding:0; }
@@ -191,6 +201,10 @@ footer { max-width:1600px; width:100%; margin:0 auto; padding:8px 32px; display:
   main { overflow:visible; }
   #wizardNav { position:static; }
   .shopping { grid-template-columns:minmax(0,1fr); } aside { position:static; max-height:none; overflow:visible; order:-1; }
+  #cart { max-height:calc(var(--workspace-height, 100dvh) * .4); overflow:auto; }
+  .draft-settings { display:block; }
+  .draft-settings>aside { margin-top:16px; }
+  #confirmationBody { max-height:calc(var(--workspace-height, 100dvh) * .55); }
   .settings { gap:16px; } .heading { flex-wrap:wrap; }
 }
 @media(max-width:560px) {
@@ -203,7 +217,7 @@ footer { max-width:1600px; width:100%; margin:0 auto; padding:8px 32px; display:
   .card,aside,.job,.settings,#jobBody,#confirmation { padding:16px; }
   .facts { grid-template-columns:minmax(0,1fr); } .heading { gap:12px; }
   .stage-track { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  footer { padding:8px 16px; } #notice { margin:0 12px 16px; }
+  footer { padding:8px 16px; }
   .wizard-steps { gap:4px; font-size:.8rem; }
   #wizardNav { padding:8px; }
   .nav-bottom { margin-left:0; } :root[data-embedded=true] .nav-bottom { margin-left:0; }

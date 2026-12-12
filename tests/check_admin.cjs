@@ -41,11 +41,11 @@ async function main(){
     if(setup){
       await page.locator('#key').fill(key);await page.locator('#confirmPassword').fill('different-password');
       await page.locator('#loginButton').click();
-      await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('match'));
+      await page.locator('#login .operation-message').filter({hasText:'match'}).waitFor();
       await page.locator('#confirmPassword').fill(key);
     }else{
       await page.locator('#key').fill('wrong');await page.locator('#loginButton').click();
-      await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Invalid'));
+      await page.locator('#login .operation-message').filter({hasText:'Invalid'}).waitFor();
     }
     const loginResponse=page.waitForResponse(response=>response.url().includes('/v1/admin/auth/'+(setup?'setup':'login'))&&response.status()<300);
     await page.locator('#key').fill(key);await page.locator('#key').press('Enter');
@@ -181,7 +181,7 @@ async function main(){
       assert.equal(await downloads.locator('#cartCount').textContent(),'2');
       await downloads.locator('#review').click();
       await downloads.locator('#confirmTask').click();
-      await downloads.locator('#notice').filter({hasText:'wheel'}).waitFor();
+      await downloads.locator('#confirmation .operation-message').filter({hasText:'wheel'}).waitFor();
       assert.equal(submits,0,'missing wheel must fail before a job starts');
       page.off('request',countSubmit);
       await page.locator('#tab-models').click();
@@ -267,12 +267,12 @@ async function main(){
     for(const mode of ['modern','missing','denied']){
       await page.evaluate(async mode=>{
         await navigator.clipboard.writeText('clipboard-regression-sentinel');
-        document.querySelector('#notice').textContent='';
+        document.querySelectorAll('.operation-message').forEach(el=>el.textContent='');
         if(mode!=='modern')Object.defineProperty(navigator,'clipboard',{configurable:true,value:
           mode==='missing'?undefined:{writeText:async()=>{throw new Error('Permission denied');}}});
       },mode);
       await page.locator('#copyKey').click();
-      await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Key 已复制');
+      await page.locator('.operation-message').filter({hasText:'Key 已复制'}).waitFor();
       await page.evaluate(()=>{delete navigator.clipboard;});
       assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),clientKey,mode);
     }
@@ -282,7 +282,7 @@ async function main(){
       document.execCommand=()=>false;
     });
     await page.locator('#copyKey').click();
-    await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('剪贴板不可用'));
+    await page.locator('.operation-message').filter({hasText:'剪贴板不可用'}).waitFor();
     assert.equal(await page.evaluate(()=>getSelection().toString()),clientKey);
     assert.equal(await page.locator('#copyKey').evaluate(el=>document.activeElement===el),true);
     await page.evaluate(()=>{delete navigator.clipboard;document.execCommand=window.savedExecCommand;delete window.savedExecCommand;});
@@ -321,7 +321,7 @@ async function main(){
     assert.equal(await page.evaluate(key=>Object.values(localStorage).some(v=>v.includes(key)),key),false);
     assert.equal(await page.evaluate(key=>Object.values(localStorage).some(v=>v.includes(key)),clientKey),false);
     await page.locator('#key').fill(clientKey);await page.locator('#key').press('Enter');
-    await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Invalid management password'));
+    await page.locator('.operation-message').filter({hasText:'Invalid management password'}).waitFor();
     assert.equal(await page.locator('#workspace').isVisible(),false);
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('data-theme'),'github');
@@ -340,6 +340,7 @@ async function main(){
     await page.locator('#passwordForm button').click();
     adminToken=(await (await changed).json()).token;
     assert.equal((await fetch(address+'/v1/config',{headers:{Authorization:'Bearer '+adminToken}})).status,200);
+    await page.waitForFunction(()=>pageConnection.ready);
     await page.locator('#tab-overview').focus();
     await page.keyboard.press('ArrowDown');
     assert.equal(await page.locator('#tab-models').getAttribute('aria-selected'),'true');

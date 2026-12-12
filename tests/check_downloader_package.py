@@ -103,7 +103,7 @@ def exercise(bundle, results, bind_host="127.0.0.1", connect_host=None):
                 assert parsed.hostname == "127.0.0.1", "Wildcard bind must print a usable local URL"
             key = parse_qs(parsed.query)["key"][0]
             headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
-            for route in ("/", "/app.js", "/style.css", "/api/catalog", "/api/jobs"):
+            for route in ("/", "/app.js", "/style.css", "/connection.js", "/api/catalog", "/api/jobs"):
                 try:
                     opener.open(base + route).close()
                     raise AssertionError("Downloader accepted unkeyed resource")

@@ -133,7 +133,7 @@ module.exports = async ({admin,download,data,embedded}) => {
   assert.equal(payload,null);
   await admin.screenshot({path:path.join(data,'confirmation-before-submit.png'),fullPage:true});
   await embedded.locator('#confirmTask').click();
-  await embedded.locator('#notice').filter({hasText:'Fixture: submission rejected'}).waitFor();
+  await embedded.locator('#confirmation .operation-message').filter({hasText:'Fixture: submission rejected'}).waitFor();
   assert.deepEqual(payload.selection.models,['whisper_large_v3']);
   assert.equal(payload.network.connection,'direct');assert.equal(payload.auto_import,true);
   assert.equal(payload.network.index_url,'https://mirrors.sdu.edu.cn/pypi/simple');

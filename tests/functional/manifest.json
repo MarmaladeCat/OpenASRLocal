@@ -8,6 +8,28 @@
   "prepareUI": [["node", "tests/setup_browser.cjs"]],
   "cases": [
     {
+      "id": "connection-gate",
+      "suite": "ui",
+      "title": "Finite connection recovery and mutation isolation",
+      "expected": "Actual shared gate under a deterministic clock proves six-failure cap, bounded backoff, manual recovery, hidden-page suspension and 403 termination; no mutation is replayed.",
+      "command": ["node", "tests/check_connection_gate.cjs"]
+    },
+    {
+      "id": "connection-races",
+      "suite": "ui",
+      "title": "Complete-response deadlines and authentication epochs",
+      "expected": "Owned real HTTP split/slow JSON bodies exercise bootstrap, runtime reads, write-response timeout and no replay; actual logout/new login rejects controlled old 401/403/success/invalid JSON; labelled renderer events cannot lift a 403 barrier.",
+      "command": ["node", "tests/check_connection_races.cjs", "{python}"],
+      "timeout": 240
+    },
+    {
+      "id": "resilient-ui",
+      "suite": "ui",
+      "title": "Connection recovery, backend import, numeric sorting and browser-independent jobs",
+      "expected": "Real owned HTTP/browser/worker processes verify bootstrap and disconnect gates, retained drafts, no automatic resubmission, path import, numeric/keyboard sorting, browser closure, explicit quit and same-ID recovery. Cached package fixtures are not real inference.",
+      "command": ["node", "tests/check_resilient_ui.cjs", "{python}"]
+    },
+    {
       "id": "source-transaction",
       "suite": "ui",
       "title": "Bounded source transaction deadlines and stale work",

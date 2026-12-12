@@ -88,8 +88,13 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; font-size: .
 dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 .login-card { max-width: 540px; margin: 40px auto; padding: 24px; }
 #loginForm { display: grid; gap: 16px; }
-#notice:empty { display: none; }
-#notice { flex: none; margin: 12px 24px 0; padding: 10px 14px; background: var(--active); border-radius: 8px; }
+.operation-message { overflow-wrap:anywhere; }
+[aria-invalid=true] { border-color:var(--error); }
+#pathImportError { color:var(--error); }
+#connection { position:fixed; z-index:100; inset:auto 16px 16px; max-width:680px; padding:18px; background:var(--bg); color:var(--text); border:2px solid var(--accent); border-radius:12px; }
+#connection p { margin:0 0 10px; }
+#connection a { color:var(--accent); }
+#referenceTable th button { font:inherit; color:inherit; text-align:left; }
 @media (max-width: 760px) {
   .shell { height:auto; min-height:100dvh; padding:0 12px 105px; }
   header { padding: 14px 16px; flex-wrap: wrap; }

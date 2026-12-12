@@ -20,6 +20,30 @@ setup creates protocol environment under .cache/functional/. Prepare real depend
 
 ## Required coverage
 
+`ui/resilient-ui` uses owned HTTP/browser/worker processes and cached fixture packages to check
+field-local target validation, script/API bootstrap failure, stale-state gates, retained drafts,
+manual recovery without repeated imports, healthy-page setup-challenge reuse (without exhausting
+the multi-window quota), backend-path errors/import, every numeric sort heading
+and keyboard `aria-sort`, expired-session login, browser closure during an active task, explicit
+quit/port closure and same-ID restart recovery. `test_offline_bundles` additionally checks path
+authentication, regular-file/link/FIFO/permission admission, concurrent modification, snapshot
+cleanup, corrupt content and repeat import. Root's permission-bypass branch is labelled separately;
+actual unreadability also needs an unprivileged process. These fixtures do not establish model
+recognition, native Windows filesystem behavior or physical-device acceptance.
+
+Connection-gate checks also reject late successful probes after a permission failure and cancel
+previously scheduled polls. Tar packaging checks require intermediate member-byte progress,
+exact summed input bytes, manifest-first round-trip integrity and cleanup after interruption;
+progress must never expose a partial final archive. Compression progress is not model inference.
+
+`ui/connection-races` uses an owned HTTP proxy to split or slowly stream real JSON bodies.
+Deadlines include body consumption, not only headers; manual Retry must abort the old transaction
+and issue a fresh read. A stalled response to an accepted write must never replay that write.
+Real setup/logout/login sequences release explicitly controlled old-session 401/403/success/bad-JSON
+responses; they must not change the new credentials, drafts or readiness. Current 401 still requires
+login. Explicit renderer visibility/online/embedded events cannot clear a 403 permission barrier;
+these are event fixtures, not a claim that an OS/browser tab switch reproduced the transition.
+
 `test_source_latency` covers fixed presets, direct/proxy/environment routing, private DNS rejection,
 HEAD-only HTTP fixtures, redirect non-following, timeout, batch throttling, three-request concurrency
 and cancellation. `test_model_catalog` covers the migrated WeNet manifest, missing entries,

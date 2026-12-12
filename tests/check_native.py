@@ -61,7 +61,8 @@ async def inside(args):
                 assert response.status == 200 and "deploymentForm" in await response.text()
             async with client.get(base + "/settings") as response:
                 assert response.status == 200 and 'id="admin-nav"' in await response.text()
-            for asset, marker in [('app.js', 'modelControls'), ('style.css', 'data-theme')]:
+            for asset, marker in [('app.js', 'modelControls'), ('style.css', 'data-theme'),
+                                  ('connection.js', 'pageConnection')]:
                 async with client.get(base + '/admin/' + asset) as response:
                     assert response.status == 200 and marker in await response.text()
             async with client.get(base + "/v1/config", headers={"Authorization": "Bearer wrong"}) as response:
@@ -109,7 +110,7 @@ async def inside(args):
                 parsed = urlsplit(keyed_url)
                 download_base = f"{parsed.scheme}://{parsed.netloc}"
                 download_headers = {"Authorization": "Bearer " + parse_qs(parsed.query)["key"][0]}
-                for route in ("/", "/app.js", "/style.css", "/api/catalog", "/api/jobs"):
+                for route in ("/", "/app.js", "/style.css", "/connection.js", "/api/catalog", "/api/jobs"):
                     async with client.get(download_base + route) as response:
                         assert response.status == 401
                     async with client.get(download_base + route, headers=download_headers) as response:

@@ -27,12 +27,12 @@ module.exports = async (page, job, output) => {
     assert(rendered[kind].energy>0);
   }
   assert.equal(new Set(Object.values(rendered).map(value=>JSON.stringify(value.notes))).size,4);
-  const originalNotice=await page.locator('#notice').textContent();
+  const originalNotice=await page.locator('.operation-message').allTextContents();
   await page.locator('#sound').click();
   assert.equal(await page.locator('#sound').getAttribute('aria-pressed'),'false');
   assert.equal(await page.locator('#sound').textContent(),'Enable notification sound');
   assert.equal(await page.evaluate(()=>sounding.size),0);
-  assert.equal(await page.locator('#notice').textContent(),originalNotice,'no redundant sound notice');
+  assert.deepEqual(await page.locator('.operation-message').allTextContents(),originalNotice,'no redundant sound notice');
   await page.locator('#sound').click();
   assert.equal(await page.locator('#sound').textContent(),'Disable notification sound');
   await page.waitForFunction(()=>audio?.state==='running');

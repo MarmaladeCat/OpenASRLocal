@@ -62,7 +62,7 @@ function preference(name, fallback) { try { return localStorage.getItem(name) ||
 function remember(name, value) { try { localStorage.setItem(name, value); } catch { /* private browser */ } }
 let locale = preference('openlocalasr-language', navigator.language.startsWith('zh') ? 'zh' : 'en');
 let key = '', snapshot = null, generation = 0, pendingRefresh = null, editingRuntime = 'auto';
-let authStatus = null, referenceCache = null;
+let authStatus = null, referenceCache = null, authStatusCheckedAt = -Infinity;
 let commandData = null, uploadRequest = null;
 Object.assign(english, {
   offlinePackages:'Offline packages', downloadCommands:'Download commands', refreshModels:'Refresh local models',
@@ -179,8 +179,10 @@ Object.assign(chinese, {downloadWorkspace:'下载工作区', downloadSettings:'�
   resume:'恢复', imported:'已导入', reused:'已复用'});
 function syncDownloadView(view = null) {
   $('downloadFrame').contentWindow?.postMessage({type:'localasr-download-view', locale,
-    theme:$('theme').value, mode:document.documentElement.dataset.mode, visible:!$('page-downloads').hidden, ...view}, location.origin);
+    theme:$('theme').value, mode:document.documentElement.dataset.mode, visible:!$('page-downloads').hidden,
+    viewportHeight:Math.max(240, innerHeight - $('downloadFrame').getBoundingClientRect().top), ...view}, location.origin);
 }
+window.addEventListener('resize', () => syncDownloadView());
 function openDownloadView(view, id = null, stage = null) {
   requestedDownloadView = {view, id, stage}; page('downloads'); syncDownloadView(requestedDownloadView);
 }
@@ -215,19 +217,24 @@ function translate() {
   if (commandData) renderCommands();
   syncDownloadView();
 }
-function notice(text, error = false) { $('notice').textContent = text; $('notice').classList.toggle('error', error); }
+function notice(text, error = false, anchor = document.activeElement) {
+  const scope = anchor?.closest('form,section') || (!$('login').hidden ? $('login') :
+    document.querySelector('main > section:not([hidden])'));
+  if (!scope) return;
+  let message = scope.querySelector(':scope > .operation-message');
+  if (!message) { message = node('p', '', 'operation-message'); message.setAttribute('role','status'); scope.append(message); }
+  message.textContent = text; message.classList.toggle('error', error); message.hidden = !text;
+}
 async function api(path, method = 'GET', body, signal) {
   const current = generation;
   const started = performance.now();
-  const response = await fetch(path, {method, signal, cache: 'no-store', headers: {Authorization: 'Bearer ' + key,
+  const response = await pageConnection.request(path, {method, signal, isCurrent:() => current === generation,
+    authentication:path.startsWith('/v1/admin/auth/'),
+    longOperation:path === '/v1/offline/packages/path', cache: 'no-store', headers: {Authorization: 'Bearer ' + key,
     ...(body === undefined ? {} : {'Content-Type': 'application/json'})}, body: body === undefined ? undefined : JSON.stringify(body)});
   const data = await response.json();
+  if (current !== generation || signal?.aborted) throw new DOMException('Session changed', 'AbortError');
   if (method === 'GET' && path === '/admin/downloads/api/jobs') $('backendLatency').textContent = `${Math.round(performance.now() - started)} ms`;
-  if (current !== generation) throw new DOMException('Session changed', 'AbortError');
-  if (response.status === 401 && data.code === 'UNAUTHORIZED' && key) {
-    clearSession();
-    await loadAuthStatus().catch(() => {});
-  }
   if (!response.ok) {
     const error = new Error(data.message || data.error || t('failed')); error.status = response.status;
     error.retryAfter = Number(response.headers.get('Retry-After'));
@@ -237,11 +244,18 @@ async function api(path, method = 'GET', body, signal) {
 }
 function node(tag, text, cls) { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (cls) el.className = cls; return el; }
 function button(label, action, cls) { const el = node('button', label, cls); el.type = 'button'; el.onclick = () => perform(el, action); return el; }
+const operations = new Map();
 async function perform(el, action) {
+  const current = generation, owner = {};
+  if (el) operations.set(el, owner);
   if (el) el.disabled = true;
-  try { await action(); await refresh(); }
-  catch (error) { if (error.name !== 'AbortError') notice(error.message, true); }
-  finally { if (el) el.disabled = false; if (snapshot) modelControls(); }
+  try { await action(); if (current === generation) await refresh(); }
+  catch (error) { if (current === generation && error.name !== 'AbortError') notice(error.message, true, el); }
+  finally {
+    if (current === generation && operations.get(el) === owner) {
+      operations.delete(el); if (el) el.disabled = false; if (snapshot) modelControls();
+    }
+  }
 }
 function card(title, description) { const el = node('article', undefined, 'card'); el.append(node('h3', title), node('p', description)); return el; }
 function badge(state, label = t(state)) { const el = node('span', label, 'badge'); el.dataset.state = state; return el; }
@@ -522,25 +536,39 @@ function render(data) {
   $('modelsDirectory').textContent = models.models_directory;
   renderImports(data[5]);
 }
-async function refresh() {
+async function refresh(signal) {
+  if (signal?.aborted) throw new DOMException('Refresh superseded', 'AbortError');
   if (!key) return;
-  if (pendingRefresh) return pendingRefresh;
+  if (signal && pendingRefresh?.signal !== signal) pendingRefresh?.controller.abort();
+  if (pendingRefresh && !pendingRefresh.controller.signal.aborted) return pendingRefresh.task;
   const current = generation;
+  const controller = new AbortController(), abort = () => controller.abort(signal.reason);
+  signal?.addEventListener('abort', abort, {once:true});
+  if (signal?.aborted) abort();
+  const owner = {controller, signal};
+  const read = path => api(path, 'GET', undefined, controller.signal);
   const task = (async () => {
-    if (!referenceCache) referenceCache = await api('/v1/benchmarks/reference');
-    if (!downloadCatalog) downloadCatalog = await api('/admin/downloads/api/catalog');
-    downloadSettings = await api('/admin/downloads/api/settings');
+    const reference = referenceCache || await read('/v1/benchmarks/reference');
+    const catalog = downloadCatalog || await read('/admin/downloads/api/catalog');
+    const settings = await read('/admin/downloads/api/settings');
+    const jobs = (await read('/admin/downloads/api/jobs')).jobs;
+    const data = await Promise.all(['/v1/models', '/v1/devices', '/v1/runtimes', '/v1/config', '/v1/keys', '/v1/offline/packages'].map(read));
+    if (current !== generation || controller.signal.aborted) throw new DOMException('Refresh superseded', 'AbortError');
+    referenceCache = reference; downloadCatalog = catalog; downloadSettings = settings; downloadJobs = jobs;
     const origin = value => { try { return new URL(value).origin; } catch { return '—'; } };
     $('downloadNetworkSummary').textContent = `${t('taskSources')} · PyPI ${origin(downloadSettings.network.index_url)} · HF ${origin(downloadSettings.network.hf_endpoint)} · ${t({proxy:'proxyConnection',environment:'environmentConnection'}[downloadSettings.network.connection] || 'directConnection')}`;
-    downloadJobs = (await api('/admin/downloads/api/jobs')).jobs;
-    const data = await Promise.all(['/v1/models', '/v1/devices', '/v1/runtimes', '/v1/config', '/v1/keys', '/v1/offline/packages'].map(path => api(path)));
-    if (current !== generation) return;
     snapshot = data; render(data);
   })();
-  pendingRefresh = task;
-  try { await task; } catch (error) { $('backendLatency').textContent = '— ms'; throw error; }
-  finally { if (pendingRefresh === task) pendingRefresh = null; }
+  owner.task = task; pendingRefresh = owner;
+  try { await task; } catch (error) {
+    if (current === generation && pendingRefresh === owner) $('backendLatency').textContent = '— ms';
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    if (pendingRefresh === owner) pendingRefresh = null;
+  }
 }
+const referenceSort = {column:null, direction:1};
 function renderBenchmarks() {
   $('benchmarkList').replaceChildren();
   for (const deployment of snapshot[0].deployments) {
@@ -571,14 +599,36 @@ function renderBenchmarks() {
     [t('manifestHash'), referenceCache.manifest_sha256]
   ]), node('p', t(group === 'asr' ? 'referenceShort' : 'historicalOnline')));
   const table = node('table'), head = node('thead'), headings = node('tr'), body = node('tbody');
-  for (const label of [t('model'), 'CER · 中文', 'WER · EN', 'WER · Quiet EN', 'RTF', t('firstText'), t('finalization'), t('successCount'), t('emptyCount')]) headings.append(node('th', label));
+  const focusedSort = $('referenceTable').contains(document.activeElement) ? document.activeElement.dataset.sort : null;
+  for (const [column,label] of [t('model'), 'CER · 中文', 'WER · EN', 'WER · Quiet EN', 'RTF', t('firstText'), t('finalization'), t('successCount'), t('emptyCount')].entries()) {
+    const th = node('th'); th.scope = 'col';
+    th.setAttribute('aria-sort', referenceSort.column === column ? (referenceSort.direction === 1 ? 'ascending' : 'descending') : 'none');
+    const control = node('button', label + (referenceSort.column === column ? (referenceSort.direction === 1 ? ' ↑' : ' ↓') : ' ↕'));
+    control.type = 'button'; control.dataset.sort = String(column);
+    control.onclick = () => {
+      referenceSort.direction = referenceSort.column === column ? -referenceSort.direction : 1;
+      referenceSort.column = column; renderBenchmarks();
+    };
+    th.append(control); headings.append(th);
+  }
   head.append(headings);
-  for (const row of referenceCache[group]) {
+  const sortValue = row => referenceSort.column === 7 ? (Number.isFinite(row[8]) && Number.isFinite(row[7]) && row[7] > 0 ? row[8] / row[7] : null) :
+    row[referenceSort.column === 8 ? 9 : referenceSort.column];
+  const rows = referenceCache[group].map((row,index) => ({row,index}));
+  if (referenceSort.column !== null) rows.sort((a,b) => {
+    const av = sortValue(a.row), bv = sortValue(b.row);
+    if (referenceSort.column === 0) return referenceSort.direction * String(av).localeCompare(String(bv),locale) || a.index-b.index;
+    const validA = Number.isFinite(av), validB = Number.isFinite(bv);
+    if (validA !== validB) return validA ? -1 : 1;
+    return (validA ? referenceSort.direction * (av-bv) : 0) || a.index-b.index;
+  });
+  for (const {row} of rows) {
     const tr = node('tr');
     for (const value of [row[0], ...row.slice(1, 4).map(value => metric(value, 2, true)), metric(row[4], 3), metric(row[5], 2), metric(row[6], 2), `${row[8]} / ${row[7]}`, row[9]]) tr.append(node('td', value));
     body.append(tr);
   }
   table.append(head, body); $('referenceTable').replaceChildren(table);
+  if (focusedSort !== null) $('referenceTable').querySelector(`[data-sort="${focusedSort}"]`)?.focus({preventScroll:true});
 }
 function renderAuth() {
   const setup = authStatus && !authStatus.initialized;
@@ -587,8 +637,11 @@ function renderAuth() {
   $('loginButton').textContent = t(setup ? 'setup' : 'connect');
   $('authHelp').textContent = t(setup ? 'setupHelp' : 'loginHelp');
 }
-async function loadAuthStatus() {
-  authStatus = await api('/v1/admin/auth/status'); renderAuth(); $('loginButton').disabled = false;
+async function loadAuthStatus(signal) {
+  const current = generation, status = await api('/v1/admin/auth/status', 'GET', undefined, signal);
+  if (current !== generation || signal?.aborted) throw new DOMException('Session changed', 'AbortError');
+  authStatus = status; authStatusCheckedAt = performance.now();
+  renderAuth(); $('key').disabled = false; $('confirmPassword').disabled = false; $('loginButton').disabled = false;
 }
 function edit(item) {
   $('name').value = item.name; $('model').value = item.model; editingRuntime = item.runtime || '';
@@ -605,37 +658,51 @@ function newProfile(model) {
   modelControls(); page('deployments'); $('editor').open = true; $('name').focus();
 }
 function hideIssuedKey() { $('keyValue').textContent = ''; $('issuedKey').hidden = true; }
+function changeAuthEpoch(reason = null) {
+  generation++;
+  pendingRefresh?.controller.abort(); pendingRefresh = null;
+  const upload = uploadRequest; uploadRequest = null; upload?.abort();
+  for (const el of operations.keys()) el.disabled = false;
+  operations.clear();
+  pageConnection.changeSession(reason);
+}
 $('loginForm').onsubmit = async event => {
-  event.preventDefault(); generation++; pendingRefresh = null;
+  event.preventDefault(); changeAuthEpoch('login'); $('login').inert = false;
   const current = generation; event.submitter.disabled = true;
   try {
     const setup = !authStatus.initialized;
     const credentials = await api('/v1/admin/auth/' + (setup ? 'setup' : 'login'), 'POST', {
       password: $('key').value, ...(setup ? {confirmPassword:$('confirmPassword').value, setupChallenge:authStatus.setupChallenge} : {})
     });
+    if (current !== generation) return;
     key = credentials.token; authStatus = {initialized:true};
     await refresh();
     if (current !== generation) return;
     $('key').value = ''; $('confirmPassword').value = ''; $('login').hidden = true; $('workspace').hidden = false;
-    $('logout').hidden = false; $('refresh').hidden = false; page('overview'); notice('');
+    $('logout').hidden = false; $('refresh').hidden = false; if (!reauthenticating) page('overview'); reauthenticating = false; notice(''); pageConnection.retry();
   } catch (error) { if (current === generation) { key = ''; snapshot = null; notice(error.message, true); await loadAuthStatus().catch(() => {}); } }
-  finally { event.submitter.disabled = false; }
+  finally { if (current === generation) event.submitter.disabled = false; }
 };
 function clearSession() {
   $('downloadFrame').removeAttribute('src');
-  if (uploadRequest) uploadRequest.abort();
+  changeAuthEpoch();
   commandData = null; $('commandList').replaceChildren(); $('downloadInstructions').hidden = true;
   $('importForm').reset(); $('uploadProgress').hidden = true; $('uploadStatus').textContent = '';
-  key = ''; generation++; pendingRefresh = null; snapshot = null; hideIssuedKey();
+  key = ''; snapshot = null; hideIssuedKey();
   $('loginForm').reset(); $('keyForm').reset(); $('passwordForm').reset(); $('deploymentForm').reset(); editingRuntime = 'auto';
   for (const id of ['keyList', 'deploymentList', 'modelList', 'devices', 'jobs', 'activeDetails', 'benchmarkList', 'importJobs', 'importedEnvironments']) $(id).replaceChildren();
   $('workspace').hidden = true; $('login').hidden = false; $('logout').hidden = true; $('refresh').hidden = true;
+  authStatus = null; $('key').disabled = true; $('confirmPassword').disabled = true; $('loginButton').disabled = true;
 }
 $('logout').onclick = async () => {
+  const current = generation;
   try { await api('/v1/admin/auth/logout', 'POST', {}); } catch { /* local logout also clears expired sessions */ }
+  if (current !== generation) return;
   clearSession();
   notice(t('disconnected'));
-  await loadAuthStatus().catch(error => notice(error.message, true));
+  // Only the required-data probe enables login; no enabled-looking inert button
+  // between a separate status fetch and a subsequent connection restart.
+  pageConnection.retry();
 };
 $('refresh').onclick = () => perform($('refresh'), refresh);
 // Same-origin embedded downloads use the live, memory-only management session.
@@ -703,7 +770,7 @@ $('passwordForm').onsubmit = event => {
   event.preventDefault(); perform(event.submitter, async () => {
     const result = await api('/v1/admin/auth/password', 'POST', {currentPassword:$('currentPassword').value,
       password:$('newPassword').value, confirmPassword:$('newPasswordConfirm').value});
-    key = result.token; $('passwordForm').reset(); notice(t('passwordChanged'));
+    changeAuthEpoch(); key = result.token; $('passwordForm').reset(); notice(t('passwordChanged')); pageConnection.retry();
   });
 };
 function selectText(element) {
@@ -792,6 +859,7 @@ $('importForm').onsubmit = event => {
   event.preventDefault();
   perform(event.submitter, async () => {
     const file = $('importFile').files[0], current = generation;
+    if (!pageConnection.ready) throw new Error(t('disconnected'));
     if (!file || file.size > 32 * 1024 ** 3) throw new Error(t('fileTooLarge'));
     $('uploadProgress').hidden = false; $('uploadProgress').value = 0;
     await new Promise((resolve, reject) => {
@@ -803,20 +871,61 @@ $('importForm').onsubmit = event => {
         $('uploadProgress').value = e.lengthComputable ? e.loaded / e.total * 100 : 0;
         $('uploadStatus').textContent = `${t('uploading')}: ${Math.round(e.loaded / file.size * 100)}%`;
       };
-      request.onerror = request.ontimeout = () => reject(new Error(t('uploadFailed')));
+      request.onerror = request.ontimeout = () => {
+        if (current !== generation) return reject(new DOMException('Session changed', 'AbortError'));
+        pageConnection.fail(); reject(new Error(t('uploadFailed')));
+      };
       request.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
       request.onload = () => {
         if (current !== generation) return reject(new DOMException('Session changed', 'AbortError'));
-        let result; try { result = JSON.parse(request.responseText); } catch { return reject(new Error(t('uploadFailed'))); }
-        if (request.status === 401) { clearSession(); loadAuthStatus().catch(() => {}); }
+        pageConnection.status(request.status);
+        if (current !== generation) return reject(new DOMException('Session changed', 'AbortError'));
+        let result; try { result = JSON.parse(request.responseText); } catch {
+          if (request.status < 400) pageConnection.fail();
+          return reject(new Error(t('uploadFailed')));
+        }
         if (request.status >= 400) return reject(new Error(result.message || t('failed')));
         $('uploadStatus').textContent = t('uploadComplete'); $('importForm').reset(); resolve();
       };
-      request.onloadend = () => { if (uploadRequest === request) uploadRequest = null; };
+      request.onloadend = () => { if (current === generation && uploadRequest === request) uploadRequest = null; };
       request.send(file);
     });
   });
 };
+Object.assign(english, {backendPackage:'Complete backend package file path', importPath:'Import from backend path',
+  backendPackageHelp:"Path on the service machine, not your browser's machine. In a container use the mounted path inside that container. Only readable regular .tar.bz2 / .zip files without symbolic links are accepted."});
+Object.assign(chinese, {backendPackage:'后端导入包完整文件路径', importPath:'从后端路径导入',
+  backendPackageHelp:'这是服务所在机器的路径，不是浏览器所在机器的路径。容器部署请填写容器内已挂载的路径。仅接受进程可读的普通 .tar.bz2 / .zip 文件，路径不能包含符号链接。'});
+$('pathImportForm').onsubmit = event => {
+  event.preventDefault();
+  perform(event.submitter, async () => {
+    $('pathImportError').textContent = ''; $('backendPackage').removeAttribute('aria-invalid');
+    try {
+      await api('/v1/offline/packages/path', 'POST', {path:$('backendPackage').value});
+      $('pathImportForm').reset();
+    } catch (error) {
+      if (error.name === 'AbortError') throw error;
+      $('pathImportError').textContent = error.message; $('backendPackage').setAttribute('aria-invalid','true');
+      $('backendPackage').focus();
+    }
+  });
+};
+let reauthenticating = false;
+function requireLogin() {
+  reauthenticating = !!snapshot;
+  changeAuthEpoch('login'); key = ''; authStatus = null;
+  $('workspace').hidden = true; $('login').hidden = false; $('login').inert = false;
+  $('loginButton').disabled = true; $('logout').hidden = true; $('refresh').hidden = true;
+  loadAuthStatus().catch(() => {});
+}
 translate();
-loadAuthStatus().catch(error => notice(error.message, true));
-setInterval(() => { if (!$('workspace').hidden) refresh().catch(error => { if (error.name !== 'AbortError') notice(error.message, true); }); }, 5000);
+pageConnection.start(async signal => {
+  const health = await api('/health', 'GET', undefined, signal);
+  if (health.service !== 'OpenLocalASR') throw Error('Unexpected service');
+  if (key) await refresh(signal);
+  // Before setup, each status request allocates a ten-minute one-use challenge.
+  // Keep healthy-page polling from exhausting the shared multi-window quota.
+  // A disconnected page must still revalidate auth before opening operations.
+  else if (!pageConnection.ready || !authStatus || performance.now() - authStatusCheckedAt >= 60000)
+    await loadAuthStatus(signal);
+}, requireLogin);

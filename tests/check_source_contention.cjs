@@ -70,7 +70,7 @@ async function main() {
         assert((await Promise.all(firstReplies)).every(r=>r.status()===429));
         if(legacy) {
           // Wait on terminal UI state, then the rejected request's next eligible time.
-          await Promise.race(windows.map(w=>w.view.locator('#notice').filter({hasText:'Source measurement unavailable'}).waitFor({timeout:12000})));
+          await Promise.race(windows.map(w=>w.view.locator('.operation-message').filter({hasText:'Source measurement unavailable'}).waitFor({timeout:12000})));
           const loser=windows.find((w,i)=>w.calls.slice(starts[i]).filter(c=>c.status===429).length===2);
           assert(loser,'finite contention must reproduce a second rejection');
           const last=loser.calls.at(-1);await delay(Math.max(0,last.at+Number(last.retryAfter)*1000+250-Date.now()));

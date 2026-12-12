@@ -372,7 +372,7 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
         def progress(name, size):
             nonlocal received
             received += size
-            event(phase="packaging", item=name, received=received)
+            event(phase="packaging", state="building", item=name, received=received)
 
         output = (Path(job["export_directory"]) / (job["id"] + ".tar.bz2")
                   if job.get("export_directory") else task_root / (job["id"] + ".zip"))

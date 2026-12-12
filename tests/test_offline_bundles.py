@@ -4,8 +4,10 @@ import asyncio
 import errno
 import io
 import json
+import os
 import stat
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -19,6 +21,7 @@ from openlocalasr import __version__
 from openlocalasr.api.server import create_app
 from openlocalasr.application.download_instructions import instructions
 from openlocalasr.application.environments import Environments
+from openlocalasr.application.offline_imports import OfflineImports
 from openlocalasr.application.service import ServiceManager
 from openlocalasr.domain.model_registry import load_catalog
 from openlocalasr.entrypoints.offline_cli import main
@@ -29,6 +32,7 @@ from openlocalasr.storage.offline_bundle import (
     environment_identity,
     target_platform,
     validate_recipe,
+    write_bundle,
 )
 
 RESULTS = Path(__file__).resolve().parents[1] / "test-results"
@@ -55,6 +59,38 @@ def fixture_wheel(root, name, version, module):
 
 
 class BundleTests(unittest.TestCase):
+    def test_tar_progress_during_member_and_atomic_publication(self):
+        payload = self.root / "progress"
+        payload.mkdir()
+        content = os.urandom(1024 * 1024 + 37)
+        (payload / "a.json").write_bytes(b"{}")
+        (payload / "z.bin").write_bytes(content)
+        output = self.root / "progress.tar.bz2"
+        manifest = {"files": {"a.json": {"size": 2}, "z.bin": {"size": len(content)}}}
+        events = []
+        def progress(name, count):
+            self.assertFalse(output.exists(), "progress must not expose a partial final archive")
+            events.append((name, count))
+        ticks = iter(range(1000))
+        with patch("openlocalasr.storage.offline_bundle.time.monotonic", side_effect=lambda: next(ticks)):
+            write_bundle(payload, output, manifest, progress)
+        large = [count for name, count in events if name == "z.bin"]
+        self.assertEqual(large[0], 0)
+        self.assertTrue(any(0 < count < len(content) for count in large))
+        self.assertEqual(sum(large), len(content))
+        self.assertEqual(sum(count for _, count in events), len(content) + 2)
+        with tarfile.open(output) as archive:
+            self.assertEqual(archive.getnames(), ["manifest.json", "a.json", "z.bin"])
+            self.assertEqual(archive.extractfile("z.bin").read(), content)
+        interrupted = self.root / "interrupted.tar.bz2"
+        def fail(name, count):
+            if count:
+                raise RuntimeError("fixture interruption")
+        with self.assertRaisesRegex(RuntimeError, "fixture interruption"):
+            write_bundle(payload, interrupted, manifest, fail)
+        self.assertFalse(interrupted.exists())
+        self.assertFalse(list(self.root.glob(".bundle-*")))
+
     def setUp(self):
         RESULTS.mkdir(exist_ok=True)
         self.temp = tempfile.TemporaryDirectory(dir=RESULTS)
@@ -309,6 +345,86 @@ class OfflineHttpTests(unittest.IsolatedAsyncioTestCase):
         job = await self.upload(path)
         self.assertEqual(job["status"], "error")
         self.assertEqual(self.envs.describe()["runtimes"], [])
+
+    async def test_backend_path_admission_snapshot_and_reuse(self):
+        archive, _ = self.fixture.bundle()
+        endpoint = self.server.make_url("/v1/offline/packages/path")
+        async with ClientSession() as anonymous:
+            async with anonymous.post(endpoint, json={"path": str(archive)}) as response:
+                self.assertEqual(response.status, 401)
+        for value in ("relative.zip", str(self.root / "missing.zip"), str(self.root), "", None):
+            async with self.client.post(endpoint, json={"path": value}) as response:
+                self.assertEqual(response.status, 400, await response.text())
+        for expected in ("imported", "reused"):
+            async with self.client.post(endpoint, json={"path": str(archive)}) as response:
+                self.assertEqual(response.status, 202, await response.text())
+                job = await response.json()
+            for _ in range(200):
+                async with self.client.get(self.server.make_url("/v1/offline/packages")) as response:
+                    current = next(item for item in (await response.json())["jobs"] if item["id"] == job["id"])
+                if current["status"] in {"ready", "error"}:
+                    break
+                await asyncio.sleep(.01)
+            self.assertEqual(current["status"], "ready", current)
+            self.assertEqual(current["result"]["models"][0]["status"], expected)
+            self.assertTrue(archive.is_file())
+            self.assertEqual(list((self.root / "offline-bundles").glob(".path-import-*")), [])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX descriptor and permission semantics")
+    async def test_backend_path_rejects_links_special_files_and_unreadable_source(self):
+        archive, _ = self.fixture.bundle()
+        imports = OfflineImports(self.root / "path-bundles", self.fixture.downloads)
+        link = self.root / "link.zip"
+        link.symlink_to(archive)
+        directory = self.root / "directory.zip"
+        directory.mkdir()
+        fifo = self.root / "pipe.zip"
+        os.mkfifo(fifo)
+        parent = self.root / "linked-parent"
+        parent.symlink_to(self.root, target_is_directory=True)
+        for path in (link, directory, fifo, parent / archive.name):
+            with self.assertRaises(ValueError):
+                await imports.import_path(str(path))
+        archive.chmod(0)
+        try:
+            if os.geteuid() != 0:
+                with self.assertRaisesRegex(ValueError, "cannot read"):
+                    await imports.import_path(str(archive))
+            else:
+                # Root bypasses mode bits: verify the actual permission failure
+                # branch here; unprivileged process acceptance runs separately.
+                with patch("os.open", side_effect=PermissionError):
+                    with self.assertRaisesRegex(ValueError, "cannot read"):
+                        await imports.import_path(str(archive))
+        finally:
+            archive.chmod(0o600)
+        self.assertFalse(imports.uploading)
+        self.assertFalse(imports.tasks)
+
+    async def test_backend_path_changed_content_and_corruption_never_publish(self):
+        archive, _ = self.fixture.bundle()
+        imports = OfflineImports(self.root / "path-bundles", self.fixture.downloads)
+        read = os.read
+        changed = False
+        def change_during_copy(fd, count):
+            nonlocal changed
+            chunk = read(fd, count)
+            if not changed:
+                changed = True
+                with archive.open("ab") as stream:
+                    stream.write(b"changed")
+            return chunk
+        with patch("os.read", side_effect=change_during_copy):
+            with self.assertRaisesRegex(ValueError, "changed while copying"):
+                await imports.import_path(str(archive))
+        self.assertFalse(imports.tasks)
+        self.assertEqual(list(imports.store.root.glob(".path-import-*")), [])
+        archive.write_bytes(b"private contents must never appear in a response")
+        job = await imports.import_path(str(archive))
+        await imports.close()
+        self.assertEqual(job["status"], "error")
+        self.assertNotIn("private contents", job["error"])
+        self.assertFalse((self.fixture.downloads.root / "whisper_small").exists())
 
     async def test_builtin_download_export_and_server_local_import(self):
         fixture_model(self.root / "downloads" / "models")

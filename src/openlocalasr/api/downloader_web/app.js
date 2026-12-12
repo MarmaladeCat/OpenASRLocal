@@ -26,7 +26,7 @@ Object.assign(zh, {
   models:'模型下载', complete:'完成', preparing:'准备中', checking:'校验中', steps:'阶段',
   noJobs:'还没有下载任务', cancel:'取消任务', download:'保存导入包', retry:'请修正错误后重新核实',
   wheelMissing:'未找到匹配版本产品 wheel。请使用最新独立下载器，或提供 --product-wheel。',
-  submitted:'已提交下载，可在下载任务中查看进度。', finished:'下载完成，导入包已准备好。',
+  finished:'下载完成，导入包已准备好。',
   changed:'选择或下载来源已改变，请重新核实清单。', connection:'连接中断；请检查下载器终端。',
   quitConfirm:'退出会取消未完成任务，并关闭下载器。确定退出？', closed:'下载器已关闭，可以关闭此页面。',
   enableSound:'开启提示音', disableSound:'关闭提示音',
@@ -36,7 +36,7 @@ Object.assign(zh, {
   saved:'已保存并生效', unsaved:'有未保存修改；当前任务仍使用已保存设置',
   realtimeBadge:'Realtime · 原生实时', segmentedBadge:'非 Realtime · WS 分段预览', auxiliaryBadge:'非 Realtime · 标点',
   adapter:'运行适配器（评测、文件和依赖对应此选项）', taskDirectory:'本任务目录', componentProgress:'组件下载进度',
-  selectTarget:'请先选择并保存目标 OpenLocalASR 系统 / 架构',
+  selectTarget:'请选择目标 OpenLocalASR 系统 / 架构',
   importLocal:'导入本机', importStarted:'正在后台导入；请到“离线导入包”查看结果并安装环境。',
   returnAdmin:'返回环境安装', embeddedTitle:'模型与环境下载',
   model:'模型', verifyStage:'核实清单', downloadStage:'下载资源', packageStage:'校验打包',
@@ -93,7 +93,7 @@ const en = {
   models:'Model download', complete:'Complete', preparing:'Preparing', checking:'Checking', steps:'steps',
   noJobs:'No download jobs yet', cancel:'Cancel', download:'Save import package', retry:'Correct the error and prepare again',
   wheelMissing:'Matching product wheel not found. Use the latest standalone downloader or provide --product-wheel.',
-  submitted:'Download submitted. See Downloads for progress.', finished:'Download complete. Import package is ready.',
+  finished:'Download complete. Import package is ready.',
   changed:'Selection or sources changed. Verify the inventory again.', connection:'Connection lost; check the downloader terminal.',
   quitConfirm:'Quit and cancel unfinished jobs?', closed:'Downloader closed. You may close this page.',
   enableSound:'Enable notification sound', disableSound:'Disable notification sound',
@@ -102,7 +102,7 @@ const en = {
   name:'Model / dependency', version:'Version', state:'Verification status',
   realtimeBadge:'Realtime · Native streaming', segmentedBadge:'Non-Realtime · WS segments', auxiliaryBadge:'Non-Realtime · Punctuation',
   stepSettings:'Connection & settings', stepModels:'Model selection', stepDownload:'Download tasks',
-  targetPlatform:'Target OpenLocalASR OS / architecture (not the downloader host)', selectTarget:'Select and save the target OpenLocalASR platform',
+  targetPlatform:'Target OpenLocalASR OS / architecture (not the downloader host)', selectTarget:'Select the target OpenLocalASR OS / architecture',
   connectionMode:'Connection mode', direct:'Direct (disable all proxies)', explicitProxy:'Explicit HTTP(S) proxy',
   environmentProxy:'Use process proxy environment', nextModels:'Next: select models', newTask:'Arrange another task',
   backJobs:'Back to tasks', adapter:'Runtime adapter (measurements, files and dependencies follow this choice)',
@@ -164,7 +164,7 @@ if (embedded) {
 }
 let locale = navigator.language.startsWith('zh') ? 'zh' : 'en';
 let catalog = [], selected = new Set(), jobs = [], reference = null;
-let audio = null, stopped = false, polling = false, hasWheel = false, savedSettings = null;
+let audio = null, stopped = false, polling = null, hasWheel = false, savedSettings = null;
 // As before, sound permission/preference is page-session only, never stored.
 let soundEnabled = true;
 let soundRebaseline = false;
@@ -176,6 +176,7 @@ const soundPatterns = {
   start:[[392,0,.4],[523.25,.35,.65]],
 };
 let activeJobId = null, detailStage = null, defaultsMode = false;
+const embeddedReads = new Set();
 let sources = {pypi:[], hf:[]}, probeController = null, probeTimer = null, probeEpoch = 0, hostVisible = true;
 let probeTransaction = null, probeDeadlineTimer = null;
 const probeBudgetMs = 30000, probeMaxAttempts = 6;
@@ -187,6 +188,7 @@ Object.assign(en, {backendRtt:'Backend RTT', sourceRtt:'Backend access RTT (ms)'
   choose:'Select models', unknownSize:'Exact size unknown', notProbed:'Not probed', probeFailed:'Source measurement unavailable'});
 const variants = new Map();
 const notified = new Map(), environmentSizes = new Map();
+const operationMessages = new Map();
 const t = id => (locale === 'zh' ? zh : en)[id] || en[id] || id;
 function node(tag, text, cls) {
   const el = document.createElement(tag);
@@ -194,7 +196,31 @@ function node(tag, text, cls) {
   if (cls) el.className = cls;
   return el;
 }
-function notice(text, error = false) { $('notice').textContent = text; $('notice').className = error ? 'error' : ''; }
+function notice(text, error = false, anchor = document.activeElement) {
+  const task = anchor?.closest('[data-job]')?.dataset.job;
+  if (task) {
+    if (text) operationMessages.set(task, {text,error}); else operationMessages.delete(task);
+    renderJobs(); return;
+  }
+  const scope = anchor?.closest('.job,.source-picker,aside,.settings,section') ||
+    document.querySelector('main > section:not([hidden])');
+  if (!scope) return;
+  let message = scope.querySelector(':scope > .operation-message');
+  if (!message) { message = node('p', '', 'operation-message'); message.setAttribute('role','status'); scope.append(message); }
+  message.textContent = text; message.classList.toggle('error', error); message.hidden = !text;
+}
+function validateTarget(focus = false) {
+  const field = $('targetPlatform'), invalid = !targetValue();
+  let message = $('targetError');
+  if (!message) {
+    message = node('span', '', 'field-error'); message.id = 'targetError'; message.setAttribute('role','status');
+    field.after(message); field.setAttribute('aria-describedby', 'targetError');
+  }
+  field.setAttribute('aria-invalid', String(invalid));
+  message.textContent = invalid ? '● ' + t('selectTarget') : ''; message.hidden = !invalid;
+  if (invalid && focus) { tab('network'); field.focus(); field.scrollIntoView({block:'center'}); }
+  return !invalid;
+}
 function size(bytes) {
   if (!Number.isFinite(bytes)) return '—';
   if (bytes > 0 && bytes < 1000) return '< 0.000001 GB';
@@ -209,14 +235,30 @@ async function perform(el, fn) {
   // Task controls stay focusable while a request is pending. Native disabled
   // would blur them before a progress refresh can capture their identity.
   const taskControl = !!el.dataset.control;
+  if (/^(pause|resume|stop|retry|delete|import)-/.test(el.dataset.control || ''))
+    operationMessages.delete(el.closest('[data-job]')?.dataset.job);
   if (taskControl) el.setAttribute('aria-disabled', 'true'); else el.disabled = true;
-  try { await fn(); } catch (e) { notice(e.message, true); }
+  try { await fn(); } catch (e) { if (e.name !== 'AbortError') notice(e.message, true, el); }
   finally { if (taskControl) el.removeAttribute('aria-disabled'); else el.disabled = false; }
 }
 async function api(path, method = 'GET', body, signal) {
-  if (embedded) return parent.localASRDownloads(path, method, body, signal);
-  const response = await fetch(path, {method, signal, cache:'no-store', headers:body === undefined ? {} : {'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)});
-  let data; try { data = await response.json(); } catch { throw Error(t('connection')); }
+  if (embedded) {
+    if (method !== 'GET' && !pageConnection.ready) throw Error(t('connection'));
+    const controller = new AbortController(), abort = () => controller.abort();
+    signal?.addEventListener('abort', abort, {once:true});
+    if (signal?.aborted) abort();
+    if (method === 'GET') embeddedReads.add(controller);
+    try { return await parent.localASRDownloads(path, method, body, controller.signal); }
+    catch (error) {
+      if ([401,403].includes(error.status)) pageConnection.status(error.status);
+      else if (!error.status || error.status >= 500) pageConnection.fail(error);
+      throw error;
+    }
+    finally { embeddedReads.delete(controller); signal?.removeEventListener('abort', abort); }
+  }
+  const response = await pageConnection.request(path, {method, signal, cache:'no-store', headers:body === undefined ? {} : {'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)});
+  const data = await response.json();
+  if (signal?.aborted) throw new DOMException('Request superseded', 'AbortError');
   if (!response.ok) {
     const error = Error(data.error || t('connection')); error.status = response.status;
     error.retryAfter = Number(response.headers.get('Retry-After'));
@@ -225,16 +267,31 @@ async function api(path, method = 'GET', body, signal) {
   return data;
 }
 function tab(name) {
+  if (['catalog','confirmation'].includes(name) && !targetValue()) { validateTarget(true); return; }
   closeSources();
   if (['orders','jobDetail'].includes(name)) $('wizardNav').hidden = true;
   const inWizard = !defaultsMode && ['network','catalog','confirmation'].includes(name);
+  $('network').classList.toggle('draft-settings', inWizard && name === 'network');
+  (inWizard && name === 'network' ? $('network') : document.querySelector('.shopping')).append($('draftCart'));
   if (inWizard) { wizardStep = name; $('wizardNav').hidden = false; }
   $('newTask').setAttribute('aria-pressed', String(inWizard));
   if (name === 'confirmation') renderConfirmation();
   for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== name;
   for (const button of document.querySelectorAll('[data-tab]')) button.setAttribute('aria-pressed', String(button.dataset.tab === (name === 'jobDetail' ? 'orders' : name)));
   renderSteps();
+  sizeInventories();
 }
+function sizeInventories() {
+  const viewport = embedded ? parseFloat(document.documentElement.style.getPropertyValue('--workspace-height')) || innerHeight : innerHeight;
+  for (const [id,reserve,property] of [['draftCart',16,'--cart-height'],['confirmationBody',80,'--confirmation-height']]) {
+    const el = $(id);
+    if (!el.getClientRects().length) continue;
+    const height = Math.max(120, Math.floor(viewport - el.getBoundingClientRect().top - reserve));
+    el.style.setProperty(property,height + 'px');
+  }
+}
+window.addEventListener('resize',sizeInventories);
+document.querySelector('main').addEventListener('scroll',sizeInventories,{passive:true});
 function renderSteps() {
   const complete = {network:!!savedSettings?.target, catalog:selected.size > 0};
   for (const button of document.querySelectorAll('[data-tab]')) button.classList.toggle('done', complete[button.dataset.tab]);
@@ -356,12 +413,12 @@ function closeSources() {
 function finishProbe(transaction, failed = false) {
   if (transaction !== probeTransaction) return;
   stopProbe();
-  if (failed) notice(t('probeFailed'), true);
+  if (failed) notice(t('probeFailed'), true, $(transaction.group + 'Picker'));
 }
 async function measureSources(group, transaction = null) {
   if (!transaction) {
     stopProbe();
-    transaction = {epoch:probeEpoch, attempts:0, deadline:performance.now() + probeBudgetMs};
+    transaction = {epoch:probeEpoch, group, attempts:0, deadline:performance.now() + probeBudgetMs};
     probeTransaction = transaction;
     probeDeadlineTimer = setTimeout(() => finishProbe(transaction, true), probeBudgetMs);
   }
@@ -430,7 +487,7 @@ function settingsState() {
   const stable = value => JSON.stringify(value, (_, v) => v && !Array.isArray(v) && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a],[b]) => a.localeCompare(b))) : v);
   try { dirty = stable(draftSettings()) !== stable(savedSettings); } catch {}
   $('settingsState').textContent = t(dirty ? 'unsaved' : 'saved');
-  $('nextModels').disabled = !targetValue();
+  validateTarget();
   $('selectedTarget').textContent = $('targetPlatform').value || t('selectTarget');
 }
 function restoreSettings() {
@@ -452,6 +509,7 @@ function restoreSettings() {
 }
 function renderCatalog() {
   const focused = $('products').contains(document.activeElement) ? document.activeElement.closest('[data-model]')?.dataset.model : null;
+  const cartFocus = [...$('cart').querySelectorAll('button')].indexOf(document.activeElement);
   const query = $('search').value.toLowerCase(), category = $('category').value, language = $('languageFilter').value;
   $('products').replaceChildren();
   const families = new Map(catalog.map(item => [item.id, [item]]));
@@ -499,6 +557,11 @@ function renderCatalog() {
    $('review').disabled = !selected.size || !targetValue();
   renderSteps();
   if (focused) $('products').querySelector(`[data-model="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
+  if (cartFocus >= 0) {
+    const controls = [...$('cart').querySelectorAll('button')];
+    (controls[Math.min(cartFocus, controls.length-1)] || $('draftCart')).focus();
+  }
+  sizeInventories();
 }
 async function unlockAudio() {
   if (!soundEnabled || document.hidden || !hostVisible) return false;
@@ -649,7 +712,7 @@ function restoreTaskFocus(root, focused, fallback) {
 }
 function renderJobs() {
   const downloads = jobs.filter(job => job.kind !== 'preparation');
-  const signature = JSON.stringify([downloads, locale, $('jobFilter').value]);
+  const signature = JSON.stringify([downloads, locale, $('jobFilter').value, [...operationMessages]]);
   if (signature === renderedJobs) return;
   renderedJobs = signature;
   const focused = captureTaskFocus($('jobs'));
@@ -680,6 +743,11 @@ function renderJobs() {
   restoreTaskFocus($('jobs'), focused, $('newTask'));
 }
 function jobActions(el, job) {
+  const message = operationMessages.get(job.id);
+  if (message) {
+    const feedback = node('p', message.text, 'operation-message' + (message.error ? ' error' : ''));
+    feedback.setAttribute('role','status'); el.append(feedback);
+  }
   const controls = node('div', undefined, 'actions');
   const control = operation => {
     const button = action(t(operation), async () => { await unlockAudio(); await api('/api/jobs/' + job.id + '/' + operation, 'POST', {}); if (operation === 'delete') beep('attention'); await refresh(); });
@@ -822,11 +890,18 @@ function renderJobDetail() {
   if (sameJob) for (const item of el.querySelectorAll('details[data-detail]')) if (expanded.has(item.dataset.detail)) item.open = expanded.get(item.dataset.detail);
   restoreTaskFocus(el, focused, $('backJobs'));
 }
-async function refresh(initial = false) {
-  if (polling || stopped) return; polling = true;
-  try {
+async function refresh(initial = false, signal) {
+  if (signal?.aborted) throw new DOMException('Refresh superseded', 'AbortError');
+  if (stopped) return;
+  if (signal && polling?.signal !== signal) polling?.controller.abort();
+  if (polling && !polling.controller.signal.aborted) return polling.task;
+  const controller = new AbortController(), abort = () => controller.abort(signal.reason);
+  signal?.addEventListener('abort', abort, {once:true});
+  if (signal?.aborted) abort();
+  const owner = {controller, signal};
+  const task = (async () => {
     const started = performance.now();
-    jobs = (await api('/api/jobs')).jobs;
+    jobs = (await api('/api/jobs', 'GET', undefined, controller.signal)).jobs;
     $('latency').textContent = `${Math.round(performance.now() - started)} ms`;
     const sounds = new Set();
     for (const job of jobs) if (job.kind !== 'preparation') {
@@ -841,7 +916,14 @@ async function refresh(initial = false) {
     if (kind) beep(kind);
     if (!document.hidden && hostVisible) soundRebaseline = false;
     renderJobs();
-  } catch (error) { $('latency').textContent = '— ms'; throw error; } finally { polling = false; }
+  })();
+  owner.task = task; polling = owner;
+  try { await task; }
+  catch (error) { if (polling === owner) $('latency').textContent = '— ms'; throw error; }
+  finally {
+    signal?.removeEventListener('abort', abort);
+    if (polling === owner) polling = null;
+  }
 }
 function renderConfirmation() {
   $('confirmationBody').replaceChildren(facts([[t('targetPlatform'), $('targetPlatform').value],
@@ -853,7 +935,7 @@ function renderConfirmation() {
   for (const id of selected) $('confirmationBody').append(node('p', catalog.find(item => item.id === id)?.title || id));
   $('confirmTask').disabled = !selected.size || !targetValue();
 }
-$('review').onclick = () => tab('confirmation');
+$('review').onclick = () => { if (validateTarget(true)) tab('confirmation'); };
 $('confirmTask').onclick = () => perform($('confirmTask'), async () => {
   if ($('includeEnvironments').checked && !hasWheel) throw Error(t('wheelMissing'));
   await unlockAudio();
@@ -861,14 +943,13 @@ $('confirmTask').onclick = () => perform($('confirmTask'), async () => {
   const job = await api('/api/jobs', 'POST', {selection:selection(), network:draft.network, export_directory:draft.export_directory, auto_import:embedded});
   notified.set(job.id, job.status);
   activeJobId = job.id; jobs.push(job); renderJobs(); wizardStarted = false; suspendedDraft = null; $('wizardNav').hidden = true; tab('orders');
-  notice(t('submitted'));
 });
 $('quit').onclick = () => perform($('quit'), async () => {
   if (embedded) { parent.document.getElementById('tab-offline').click(); return; }
   if (!confirm(t('quitConfirm'))) return;
   await api('/api/quit', 'POST', {}); stopped = true;
   for (const el of document.querySelectorAll('button,input,select,textarea')) el.disabled = true;
-  notice(t('closed'));
+  closeSources(); stopSounds(); pageConnection.close(t('closed'));
 });
 for (const id of ['search','category','languageFilter']) $(id).addEventListener(id === 'search' ? 'input' : 'change', renderCatalog);
 for (const id of ['backend','includeEnvironments']) $(id).onchange = invalidate;
@@ -879,7 +960,7 @@ for (const id of ['mirror','hfSource']) $(id).onchange = () => {
   // Keep this opening's pending measurement, observations and keyboard focus.
   sourceControls(); settingsState();
 };
-$('nextModels').onclick = () => { if (!targetValue()) return; renderCatalog(); tab('catalog'); };
+$('nextModels').onclick = () => { if (!validateTarget(true)) return; renderCatalog(); tab('catalog'); };
 $('backJobs').onclick = () => tab('orders');
 $('home').onclick = () => { defaultsMode = false; tab('orders'); };
 $('jobFilter').onchange = renderJobs;
@@ -894,7 +975,7 @@ $('newTask').onclick = () => perform($('newTask'), () => {
 $('defaults').onclick = () => perform($('defaults'), () => openView('settings'));
 $('resetSettings').onclick = restoreSettings;
 $('saveSettings').onclick = () => perform($('saveSettings'), async () => {
-  if (!targetValue()) throw Error(t('selectTarget'));
+  if (!validateTarget(true)) return;
   const previous = savedSettings?.work_directory;
   savedSettings = await api('/api/settings','POST',draftSettings());
   const data = await api('/api/catalog'); catalog = data.models;
@@ -943,13 +1024,17 @@ if (embedded) {
   window.addEventListener('message', event => {
     if (event.source !== parent || event.origin !== location.origin || event.data?.type !== 'localasr-download-view') return;
     const data = event.data;
+    if (Number.isFinite(data.viewportHeight))
+      document.documentElement.style.setProperty('--workspace-height', Math.max(240, data.viewportHeight) + 'px');
     if (typeof data.visible === 'boolean') {
       hostVisible = data.visible;
-      if (!hostVisible) { closeSources(); stopSounds(); soundRebaseline = true; }
+      pageConnection.setVisible(hostVisible);
+      if (!hostVisible) { embeddedReads.forEach(c => c.abort()); closeSources(); stopSounds(); soundRebaseline = true; }
     }
     if (['en','zh'].includes(data.locale)) locale = data.locale;
     if (['light','dark'].includes(data.mode)) document.documentElement.dataset.mode = data.mode;
     document.documentElement.dataset.theme = data.theme || 'material'; translate();
+    sizeInventories();
     reportHeight();
     if (data.view) openView(data.view, data.id, data.stage, data.models)
       .then(reportHeight).catch(error => notice(error.message, true));
@@ -959,12 +1044,15 @@ if (embedded) {
 document.addEventListener('pointerdown', event => { if (event.isTrusted) unlockAudio(); });
 document.addEventListener('keydown', event => { if (event.isTrusted) unlockAudio(); });
 translate();
-(async () => { try {
-  const data = await api('/api/catalog'); catalog = data.models; reference = data.benchmark_reference;
-  sources = await api('/api/sources'); sourceOptions();
-  savedSettings = await api('/api/settings'); restoreSettings();
+let initialized = false;
+pageConnection.start(async signal => {
+  if (initialized) { await refresh(false, signal); return; }
+  const read = path => api(path, 'GET', undefined, signal);
+  const data = await read('/api/catalog'); catalog = data.models; reference = data.benchmark_reference;
+  sources = await read('/api/sources'); sourceOptions();
+  savedSettings = await read('/api/settings'); restoreSettings();
   hasWheel = data.product_wheel_available; $('version').textContent = data.version; $('directory').textContent = data.work_directory;
-  translate(); await refresh(true);
+  translate(); await refresh(true, signal);
+  initialized = true;
   if (embedded) parent.localASRDownloadReady?.();
-} catch (e) { notice(e.message, true); } })();
-setInterval(() => refresh().catch(e => notice(e.message, true)), 1000);
+}, null, 1000);

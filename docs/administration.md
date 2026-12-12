@@ -8,6 +8,22 @@ recognition running. See [Windows SCM, systemd and Docker hosting](service-hosti
 
 ## Start and connect
 
+The HTML contains a readable connecting shell, including a reload link if scripts fail.
+Management opens only after health, authentication and required management data are ready.
+On connection loss, the last task snapshot is marked non-live, drafts remain in the page and
+backend operations are blocked. Read-only reconnection uses at most six failed attempts with
+bounded exponential delays, then requires **Retry**; hidden pages suspend polling. Recovery
+never resubmits a download, upload or import. If a submission's response was lost, check its
+task results before deciding to submit again. Expired sessions return to login; standalone
+downloads instead need their startup keyed URL. A browser that never received the HTML must
+use its own network-error/reload page; no service worker caches management state.
+
+Evaluation reference tables sort by clicking a column heading or pressing Enter/Space on it.
+Click again to reverse direction. Metrics use numeric values, successful/tested sorts by the
+success fraction, missing/non-finite values stay last in either direction and ties retain
+source order. Sorting persists through refresh, language changes and reference-group selection;
+it does not change the published measurements.
+
 Set a writable `OPENLOCALASR_DATA`, then start the service. The default address is `127.0.0.1:10095`.
 Open `/admin` and initialize a management password (12–1024 characters), confirming it on first launch.
 Subsequent visits log in with that password. A 30-minute Bearer session stays only in page/server memory,

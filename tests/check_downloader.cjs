@@ -45,7 +45,7 @@ async function main() {
     await page.locator('#defaults').click();
     await page.locator('#targetPlatform').selectOption('linux-amd64');
     await page.locator('#saveSettings').click();
-    await page.waitForFunction(() => document.querySelector('#notice').textContent === 'Saved and applied');
+    await page.locator('#network .operation-message').filter({hasText:'Saved and applied'}).waitFor();
     await page.locator('[data-tab="orders"]').click();
     await page.locator('#newTask').click();
     assert.equal(await page.locator('#targetPlatform').inputValue(),'linux-amd64');
@@ -121,7 +121,7 @@ async function main() {
     assert.deepEqual(errors,[]);
     page.on('dialog', dialog => dialog.accept());
     await page.locator('#quit').click();
-    await page.waitForFunction(() => /Downloader closed/.test(document.querySelector('#notice').textContent));
+    await page.waitForFunction(() => /Downloader closed/.test(document.querySelector('#connectionMessage').textContent));
     await new Promise(resolve => child.exitCode!==null ? resolve() : child.once('exit',resolve));
     assert.equal(child.exitCode,0,stderr);
     fs.writeFileSync(path.join(data,'report.json'),JSON.stringify({passed:true,

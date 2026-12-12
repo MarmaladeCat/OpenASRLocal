@@ -6,6 +6,13 @@ Current DashScope-compatible subset and product model management, not a complete
 
 ## Authentication and port
 
+Management-only `POST /v1/offline/packages/path` accepts exactly `{"path":"<absolute backend .zip or .tar.bz2 file>"}`.
+It returns 202 with the same import-job schema as upload; poll `GET /v1/offline/packages`.
+Invalid/missing/unreadable/non-regular/link paths return 400 without file contents; busy import
+admission returns the existing service-unavailable error. The server snapshots the source before
+the existing bounded validation/transactional import. Recognition keys receive 403; unauthenticated
+requests receive 401. Existing `POST /v1/offline/packages` binary upload remains unchanged.
+
 Default port 10095. All business HTTP/WS handshakes use `Authorization: Bearer <API Key>`, not Notes tokens. GET /health publicly returns service/model state.
 
 Initialize a management password in `/admin`; configuration/environment keys do not grant access.

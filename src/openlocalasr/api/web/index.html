@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>OpenLocalASR</title>
-  <link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/app.js"></script>
+  <link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/connection.js"></script><script defer src="/admin/app.js"></script>
 </head>
 <body>
 <div class="shell">
@@ -15,8 +15,8 @@
       <button id="refresh" data-i="refresh" hidden>Refresh</button><button id="logout" data-i="logout" hidden>Disconnect</button>
     </div>
   </header>
-  <p id="notice" role="status" aria-live="polite"></p>
-  <section id="login" class="login-card">
+  <section id="connection" role="status" aria-live="polite"><p id="connectionMessage">Connecting and loading service / 正在连接并加载服务… Retry if loading does not finish / 若一直停留，请重试。</p><a id="connectionRetry" href="">Retry / 重试</a></section>
+  <section id="login" class="login-card" data-connection-root inert>
     <h2 data-i="connect">Connect to your service</h2>
     <p id="authHelp"></p>
     <form id="loginForm">
@@ -25,7 +25,7 @@
       <button id="loginButton" class="primary" disabled data-i="connect">Connect to your service</button>
     </form>
   </section>
-  <div id="workspace" class="layout" hidden>
+  <div id="workspace" class="layout" data-connection-root inert hidden>
     <nav id="admin-nav" role="tablist" aria-label="Settings / 设置" aria-orientation="vertical">
       <div class="nav-links">
       <button id="tab-overview" role="tab" data-page="overview" aria-controls="page-overview" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span data-i="overview">Service status</span></button>
@@ -72,6 +72,12 @@
           <label><span data-i="importFile">Downloader package (.tar.bz2 / .zip, up to 32 GiB)</span><input id="importFile" type="file" accept=".tar.bz2,.zip,application/zip,application/x-bzip2" required></label>
           <div class="actions"><button class="primary" data-i="importPackage">Import package</button></div>
           <progress id="uploadProgress" max="100" value="0" hidden aria-label="Upload"></progress><p id="uploadStatus" role="status"></p>
+        </form>
+        <form id="pathImportForm" class="editor-card">
+          <label><span data-i="backendPackage">Complete backend package file path</span><input id="backendPackage" type="text" required spellcheck="false" aria-describedby="backendPackageHelp pathImportError"></label>
+          <p id="backendPackageHelp" data-i="backendPackageHelp">Path on the service machine, not your browser's machine. In a container use the mounted path inside that container. Only readable regular .tar.bz2 / .zip files without symbolic links are accepted.</p>
+          <button class="primary" data-i="importPath">Import from backend path</button>
+          <p id="pathImportError" role="alert"></p>
         </form>
         <h3 data-i="importJobs">Import results</h3><div id="importJobs" class="grid"></div>
         <h3 data-i="importedEnvironments">Imported dependency environments</h3><p data-i="importedHelp">Install an imported wheel set using this service's private Python, entirely offline. After checking, select its named environment in model settings. Different dependency fingerprints never overwrite one another.</p><div id="importedEnvironments" class="grid"></div>

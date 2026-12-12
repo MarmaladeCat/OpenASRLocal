@@ -242,7 +242,8 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
     async def authentication(request, handler):
         try:
             if request.path not in PUBLIC | {"/health", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/",
-                                            "/admin/downloads/", "/admin/downloads/app.js", "/admin/downloads/style.css"}:
+                                            "/admin/connection.js", "/admin/downloads/", "/admin/downloads/app.js",
+                                            "/admin/downloads/style.css", "/admin/downloads/connection.js"}:
                 authorization = request.headers.get("Authorization", "")
                 token = authorization[7:] if authorization.startswith("Bearer ") else ""
                 management = auth.authorized(token) if auth else bool(api_key and secrets.compare_digest(token.encode(), api_key.encode()))
@@ -328,6 +329,14 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
         if imports is None:
             raise RuntimeError("offline import requires runtime management")
         return web.json_response(await environments.start_bundle(imports.store, request.match_info["name"]), status=202)
+
+    async def offline_path(request):
+        if imports is None:
+            raise RuntimeError("offline import requires runtime management")
+        body = await request.json()
+        if not isinstance(body, dict) or set(body) != {"path"}:
+            raise ValueError("expected a backend package path")
+        return web.json_response(await imports.import_path(body["path"]), status=202)
 
     async def keys(request):
         if access_keys is None:
@@ -423,7 +432,8 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
 
     async def admin_page(request):
         assets = Path(__file__).with_name("web")
-        filename = {"/admin/app.js": "app.js", "/admin/style.css": "style.css"}.get(request.path, "index.html")
+        filename = {"/admin/app.js": "app.js", "/admin/style.css": "style.css",
+                    "/admin/connection.js": "connection.js"}.get(request.path, "index.html")
         response = web.FileResponse(assets / filename)
         response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -617,7 +627,7 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
             })
 
     app.router.add_get("/health", health)
-    for path in ("/", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css"):
+    for path in ("/", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/admin/connection.js"):
         app.router.add_get(path, admin_page)
     app.router.add_get("/v1/keys", keys)
     app.router.add_post("/v1/keys", keys)
@@ -638,6 +648,7 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
     app.router.add_get("/v1/models/{name}/download-commands", download_commands)
     app.router.add_get("/v1/offline/packages", offline_packages)
     app.router.add_post("/v1/offline/packages", offline_packages)
+    app.router.add_post("/v1/offline/packages/path", offline_path)
     app.router.add_post("/v1/offline/environments/{name}/install", install_offline_environment)
     app.router.add_post("/v1/models/{name}/runtime", model_runtime)
     app.router.add_get("/v1/deployments", deployments)

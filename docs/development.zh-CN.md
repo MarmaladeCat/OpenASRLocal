@@ -35,6 +35,10 @@ Linux 串行槽包含整个 session/进程组，leader 已退出也要清理拒�
 确认没有存活成员才释放。每个完整 wheel 校验后立即发布到内容寻址缓存，不受后续
 文件或依赖闭包失败影响；导入失败保留脱敏后的可操作原因。
 
+tar.bz2 压缩在读取前报告当前文件，按最多每秒两次报告字节增量，文件结束时补齐余量。
+打包阶段 `received` 表示未压缩输入字节，不是归档大小或已发布结果。压缩时状态为
+`building`；校验、回执持久化和原子发布完成前不会就绪。
+
 `api/downloader.py:register_download_routes` 将同一下载流程挂载到两种宿主。
 服务模型卡先打开共享可编辑设置向导，最后确认才提交自动导入任务。
 `application/download_sources.py` 维护预置来源，`source_latency.py` 按任务代理策略执行

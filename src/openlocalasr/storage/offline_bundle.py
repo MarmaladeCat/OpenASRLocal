@@ -12,6 +12,7 @@ import stat
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -304,6 +305,28 @@ def publish_bundle(temporary, output):
                 raise OSError(code, os.strerror(code), str(output))
 
 
+class _ProgressReader:
+    """Bounded byte deltas while tar compresses a member, at most twice per second."""
+    def __init__(self, source, name, progress):
+        self.source, self.name, self.progress = source, name, progress
+        self.pending = 0
+        self.reported_at = time.monotonic()
+        progress(name, 0)  # Select this member before its first compression write.
+
+    def read(self, size):
+        chunk = self.source.read(size)
+        self.pending += len(chunk)
+        if time.monotonic() - self.reported_at >= .5:
+            self.flush()
+        return chunk
+
+    def flush(self):
+        if self.pending:
+            self.progress(self.name, self.pending)
+            self.pending = 0
+            self.reported_at = time.monotonic()
+
+
 def write_bundle(payload, output, manifest, progress=None, receipt=None):
     if output.exists():
         raise ValueError("output package already exists")
@@ -318,9 +341,14 @@ def write_bundle(payload, output, manifest, progress=None, receipt=None):
                 info.size = len(data)
                 archive.addfile(info, io.BytesIO(data))
                 for name in manifest["files"]:
-                    archive.add(payload / name, arcname=name, recursive=False)
-                    if progress:
-                        progress(name, manifest["files"][name]["size"])
+                    with (payload / name).open("rb") as source:
+                        info = archive.gettarinfo(arcname=name, fileobj=source)
+                        if not info.isfile() or info.size != manifest["files"][name]["size"]:
+                            raise ValueError("bundle source changed before packaging")
+                        reader = _ProgressReader(source, name, progress) if progress else source
+                        archive.addfile(info, reader)
+                        if progress:
+                            reader.flush()
         else:
             with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
                 archive.writestr("manifest.json", canonical(manifest))

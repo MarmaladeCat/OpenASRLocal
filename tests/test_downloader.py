@@ -158,7 +158,7 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_key_protects_page_assets_api_exports_and_quit(self):
         async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as browser:
-            for path in ("/", "/app.js", "/style.css", "/api/catalog", "/api/jobs",
+            for path in ("/", "/app.js", "/style.css", "/connection.js", "/api/catalog", "/api/jobs",
                          "/api/sources", "/api/jobs/missing/export", "/?key=wrong"):
                 async with browser.get(self.server.make_url(path)) as response:
                     self.assertEqual(response.status, 401, path)

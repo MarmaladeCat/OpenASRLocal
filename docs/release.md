@@ -6,6 +6,25 @@ Independent shared ASR service **0.15.1**, public protocol v1. Product versions 
 
 ## Downloader fixes
 
+Download target validation is field-local and accessible. Draft carts and confirmation inventories
+scroll independently; operation feedback is attached to its field/task/action instead of a global
+header notice. Both consoles provide a readable bootstrap shell, required-data connection gates,
+bounded read-only reconnection and retained drafts/non-live task snapshots. Recovery never replays
+submissions. Browser closure leaves queue workers running; explicit standalone quit closes the
+service and retains recoverable task state.
+
+Offline packages support both browser upload and administrator-only backend file paths, with
+stable snapshots and the existing bounded, transactional validation pipeline. Evaluation table
+headers support stable numeric and keyboard sorting, with missing values last.
+
+Large tar.bz2 members report their current filename and bounded byte progress during
+compression, rather than leaving the previous member displayed until a whole file finishes.
+Permission failures cancel scheduled connection probes and invalidate older successful probes.
+
+Connection deadlines cover complete JSON responses. Manual recovery cancels superseded reads;
+automatic visibility/network wake-ups do not clear permission barriers. Authentication epochs
+isolate delayed responses and cleanup from a previous login, including upload/error paths.
+
 Model-card downloads first open editable basic/network settings before confirmation.
 The sidebar's New task entry resumes the draft, while the main-content three-step wizard has
 two connecting arrows. Version, backend RTT and defaults share the sidebar; narrow layouts avoid

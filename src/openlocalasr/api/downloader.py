@@ -547,8 +547,9 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
 
     async def page(request):
         filename = {prefix + "/": "index.html", prefix + "/app.js": "app.js",
-                    prefix + "/style.css": "style.css"}[request.path]
-        return web.FileResponse(assets / filename, headers={
+                    prefix + "/style.css": "style.css", prefix + "/connection.js": "connection.js"}[request.path]
+        asset = assets.parent / "web" / filename if filename == "connection.js" else assets / filename
+        return web.FileResponse(asset, headers={
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
             "connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
@@ -674,7 +675,7 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
     async def cleanup(app):
         await queue.close()
 
-    for path in ("/", "/app.js", "/style.css"):
+    for path in ("/", "/app.js", "/style.css", "/connection.js"):
         app.router.add_get(prefix + path, page)
     app.router.add_get(prefix + "/api/catalog", catalog)
     app.router.add_get(prefix + "/api/settings", settings)

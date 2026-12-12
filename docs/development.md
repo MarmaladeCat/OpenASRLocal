@@ -38,6 +38,11 @@ CLI ZIP and both manifest versions remain readable. The streaming tar importer s
 and transactional publication with ZIP, rejecting links, sparse files, extra members and traversal.
 Deleting tasks must retain shared models and user exports.
 
+During tar.bz2 compression, the current member is announced before reading it and byte deltas
+are reported at most twice per second, plus the final remainder. Packaging `received` counts
+uncompressed input bytes, not archive bytes or a published result. The worker uses `building`
+while compressing; checksums, receipt persistence and atomic publication still precede readiness.
+
 Service cards consume the same catalog metadata as the downloader. Grey-card selection opens
 the shared editable settings wizard; final confirmation submits one auto-import task.
 Imports expose validated model IDs while publishing. Deployment selection

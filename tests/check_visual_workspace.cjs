@@ -202,6 +202,39 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
       }
       report.layoutChecks.push({label,controlsReachable:controls.length,noDocumentOverflow:true});
     };
+    // A long, labelled catalog-selection fixture exercises the actual cart and
+    // confirmation DOM without submitting extra downloads.
+    for (const factor of [.8,1,1.25,1.5,2]) {
+      await zoom(download,factor);
+      await download.evaluate(async()=>{
+        await openView('new');
+        document.querySelector('#targetPlatform').value='linux-amd64';
+        selected=new Set(catalog.map(item=>item.id)); settingsState(); renderCatalog();
+      });
+      for (const step of ['network','catalog','confirmation']) {
+        await download.evaluate(step=>{tab(step);document.querySelector('main').scrollTop=0;scrollTo(0,0);},step);
+        const measurement=await download.evaluate(step=>{
+          const el=document.querySelector(step==='confirmation'?'#confirmationBody':innerWidth>900?'#draftCart':'#cart');
+          const main=document.querySelector('main'), before=main.scrollTop;
+          const bounds=el.getBoundingClientRect();el.scrollTop=el.scrollHeight;
+          return {step,width:innerWidth,height:innerHeight,top:bounds.top,bottom:bounds.bottom,
+            client:el.clientHeight,total:el.scrollHeight,scrolled:el.scrollTop,mainBefore:before,mainAfter:main.scrollTop};
+        },step);
+        assert(measurement.total>measurement.client,JSON.stringify(measurement));
+        assert(measurement.scrolled>0,JSON.stringify(measurement));
+        assert.equal(measurement.mainBefore,measurement.mainAfter);
+        if(measurement.width>900)assert(measurement.bottom<=measurement.height+1,JSON.stringify(measurement));
+        if(step!=='confirmation') {
+          await download.locator('#cart button').last().focus();
+          assert(await download.locator('#cart button').last().evaluate(el=>{
+            const r=el.getBoundingClientRect(), region=el.closest(innerWidth>900?'aside':'#cart').getBoundingClientRect();
+            return r.top>=region.top && r.bottom<=region.bottom;
+          }));
+        }
+        report.layoutChecks.push({label:'independent-cart-scroll',zoom:factor,...measurement});
+        await download.screenshot({path:path.join(data,`cart-${step}-zoom-${factor*100}.png`)});
+      }
+    }
     for(const language of ['en','zh'])for(const mode of ['light','dark']) {
       await admin.locator('#locale').selectOption(language);
       await admin.locator('#tab-appearance').click();await admin.locator('#colorMode').selectOption(mode);
@@ -235,6 +268,18 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
     }
     for(const [name,page] of [['admin',admin],['downloader',download]]) {
       await zoom(page,1);await page.setViewportSize({width:360,height:900});
+      if(name==='downloader')await page.evaluate(async()=>{
+        await openView('new'); document.querySelector('#targetPlatform').value='linux-amd64';
+        selected=new Set(catalog.map(item=>item.id)); settingsState(); renderCatalog();
+      });
+      if(name==='downloader')for(const step of ['network','catalog','confirmation']) {
+        await page.evaluate(step=>{defaultsMode=false;tab(step);},step);
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        const region=page.locator(step==='confirmation'?'#confirmationBody':'#cart');
+        await region.scrollIntoViewIfNeeded();
+        assert(await region.evaluate(el=>el.scrollHeight>el.clientHeight));
+        await page.screenshot({path:path.join(data,`cart-${step}-360.png`)});
+      }
       for(const language of ['en','zh'])for(const mode of ['light','dark']) {
          if(name==='admin') {
           await page.locator('#locale').selectOption(language);await page.locator('#tab-appearance').click();
