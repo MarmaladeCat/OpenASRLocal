@@ -400,7 +400,8 @@ def write_bundle(payload, output, manifest, progress=None, receipt=None):
             raise ValueError("bundle exceeds upload limit; split models and dependencies")
         # Persist a verifiable receipt BEFORE publication, so interruption after
         # publication (including final progress/hash delivery) is recoverable.
-        with open(temporary, "rb") as stream:
+        # Windows requires write access to flush the completed archive.
+        with open(temporary, "r+b") as stream:
             os.fsync(stream.fileno())
         if receipt is not None:
             receipt = Path(receipt)
