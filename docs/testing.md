@@ -6,7 +6,9 @@ Development/release acceptance follows this and [executable scenarios](../tests/
 
 ## Repository-local tests
 
-Protocol units: Python 3.10+. Real inference: Python 3.12. The headless service has no Node dependency; browser tests install product-owned Playwright/Chromium tools. Run `python scripts/test.py setup --suite ui`, then `python scripts/test.py run --suite ui` for login, sidebar/keyboard navigation, bilingual draft retention, model-paired settings, persistent Qwen deployments, key creation/rename/disable/enable/revoke, theme persistence, errors, logout and desktop/mobile layout. These use missing offline weights, not simulated recognition success.
+Protocol-only checks support Python 3.10+. Use Python 3.12 for the full `core`, `unit` and `ui` suites: even with fixture weights, dependency export, offline installation and the admin UI import scenario check the Python version. Real inference also requires Python 3.12. To select a prepared interpreter inside this repository, use `python scripts/test.py run --suite core --python <path-to-python>` and repeat for `unit` and `ui`.
+
+The headless service has no Node dependency; browser tests install product-owned Playwright/Chromium tools. Run `python scripts/test.py setup --suite ui`, then `python scripts/test.py run --suite ui` for login, sidebar/keyboard navigation, bilingual draft retention, model-paired settings, persistent Qwen deployments, key creation/rename/disable/enable/revoke, theme persistence, errors, logout and desktop/mobile layout. These use missing offline weights, not simulated recognition success.
 
 ```bash
 python scripts/test.py list --suite core
@@ -335,7 +337,7 @@ Commit reproducible Dockerfiles/Compose/scripts/locks. Exports/layers, VM disks/
 
 ## Screenshot provenance
 
-docs/images/linux-health.png: independent Linux amd64 source service/Chrome. windows-health.png: CPU ZIP under isolated Windows 11 amd64 Python 3.12/Edge. Both capture product **1.0**, with new ports/empty model directories, explicitly disabled startup model, real /health, browser zoom 200%. These remain capture-source versions, not 0.15.0 acceptance claims.
+docs/images/linux-health.png: independent Linux amd64 source service/Chrome. windows-health.png: CPU ZIP under isolated Windows 11 amd64 Python 3.12/Edge. Both capture product **1.0**, with new ports/empty model directories, explicitly disabled startup model, real /health, browser zoom 200%. These capture versions do not establish acceptance of current packages.
 
 Both intentionally show unconfigured, distinguishing API liveness/model readiness. No fake ready or real weights. Windows test Python used app-local VC++ DLLs; captures do not certify system runtime installation/inference. Originals/scripts stay in test-results/; public images have no private paths/keys.
 

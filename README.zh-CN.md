@@ -11,11 +11,13 @@
 若服务可直接读取导出包，可在成功任务上“复制文件路径”用于导入。每个模型有自己的部署卡；
 支持 CUDA 且探测到 `cuda:0` 时新部署默认选中它，多选 GPU 会创建独立副本。
 离线时，在联网机器运行以任务列表为首页的独立下载器，将生成的 tar.bz2 拷贝到目标机器，
-在“离线导入包”导入，仍兼容旧版 ZIP。完整包会在导入时逐模型自动安装并检查独立的
+在“离线导入包”导入。下载器与服务的产品版本必须一致，导入 ZIP 时也一样。完整包会在导入时逐模型自动安装并检查独立的
 CPU/CUDA 环境，部署时选择“自动”即可复用。
 独立下载器是同一下载流程的独立运行入口，无需安装或注册常驻服务。
 
-**0.15.1** · 本地模型下载、加载与推理服务。提供模型管理 HTTP API、HTTP 识别与 DashScope 兼容 WebSocket 子集；Portal 将其适配成统一客户端协议。它不是桌面录音或笔记软件。
+**1.0.0** · 本地模型下载、加载与推理服务。提供模型管理 HTTP API、HTTP 识别与 DashScope 兼容 WebSocket 子集；Portal 将其适配成统一客户端协议。它不是桌面录音或笔记软件。
+
+[GitHub 源码](https://github.com/MarmaladeCat/OpenASRLocal) · [服务与下载器安装包](https://github.com/MarmaladeCat/OpenASRLocal/releases)
 
 ## 文档导航
 
@@ -31,7 +33,7 @@ CPU/CUDA 环境，部署时选择“自动”即可复用。
 - **开发交付**：[开发与发布](docs/development.zh-CN.md)。
 - **验证标准**：[测试环境与约束](docs/testing.zh-CN.md)。
 - **模型对比**：[本地模型 FLEURS 评分与历史在线参考](docs/fleurs-200/README.zh-CN.md)。
-- **版本变化**：[0.15.1 版本说明](docs/release.zh-CN.md)。
+- **版本变化**：[1.0.0 版本说明](docs/release.zh-CN.md)。
 
 推理环境使用 Python 3.12；Linux DEB、Windows MSI 服务安装器自带 Python，独立下载器分别提供 Windows amd64、Linux amd64 和 Linux arm64 ZIP，也提供容器变体。模型与可选 CPU/CUDA 推理环境单独准备。`/admin` 网页管理无需服务器桌面、Electron 或 Node.js。
 

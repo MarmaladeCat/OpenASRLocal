@@ -6,6 +6,8 @@ Inference/release environments use **Python 3.12**. Protocol units can run on 3.
 
 ## Source environment
 
+Clone [OpenASRLocal](https://github.com/MarmaladeCat/OpenASRLocal) using `git@github.com:MarmaladeCat/OpenASRLocal.git` (SSH) or `https://github.com/MarmaladeCat/OpenASRLocal.git` (HTTPS). Run the commands below from the repository root. The product and package names remain `OpenLocalASR` and `openlocalasr`.
+
 ```bash
 OPENLOCALASR_PYTHON=python3.12 bash scripts/setup.sh
 bash scripts/download-model.sh funasr_sensevoice_small
@@ -80,7 +82,7 @@ and uses `OfflineImports.start_local`, retaining the original package. Both host
 Standalone downloader builds use `python scripts/build.py --deployment downloader-linux --arch amd64`
 in the pinned Linux container, or `--deployment downloader-windows --arch amd64` in the isolated
 Windows Python 3.12.10 environment. Both force private Python and the control-only wheel set;
-inference dependencies are selected later in the cart. They remain OpenLocalASR 0.15.1 artifacts.
+inference dependencies are selected later in the cart. They remain OpenLocalASR 1.0.0 artifacts.
 
 Each build directly releases `OpenLocalASR-Downloader-only_<version>_<os>_<arch>.zip`.
 `packaging/downloader/` supplies separate Windows/Linux launchers, bilingual `README.txt` and shared
@@ -162,7 +164,7 @@ with `-I -B`; the bootstrap loads only the service's product code. Never use ano
 Keep these separate from model activation and the worker protocol. No archive-provided scripts,
 venv copies or global pip installs are allowed. Network configuration belongs to the downloader
 process, never a manifest or persisted credential. See [offline package design/use](offline-packages.md).
-Change the schema explicitly if interoperability changes; keep product version 0.15.1.
+Change the schema explicitly if interoperability changes; its version is independent of the product version.
 
 Install optional product-owned engine environments through `scripts/install-engine.py`; see [shared service](shared-service.md). The control API does not import model frameworks. Worker settings and authentication use stdin; device binding precedes framework imports. File/realtime inference semantics are independent of HTTP/WS transport.
 
@@ -210,7 +212,7 @@ above **glibc 2.27**. The ZIP bundles non-glibc libraries; the host provides its
 The newer WeNet data wheel is a target artifact in `app/wheels/`, never imported by the downloader.
 Inference platform tags and native-service requirements remain glibc 2.36 / CPython 3.12.
 
-Version 0.15.1. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/0.15.1/ flat output: DEB/MSI installers, downloader ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
+Version 1.0.0. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/1.0.0/ flat output: DEB/MSI installers, downloader ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
 
 Offline installation, pip check, CPU imports, health, real HTTP/WS inference, and package acceptance are distinct. Record each; building is not acceptance.
 

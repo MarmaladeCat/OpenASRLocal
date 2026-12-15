@@ -2,14 +2,15 @@
 
 [English](user-guide.md) | **简体中文**
 
-OpenLocalASR **0.15.1** 通过 HTTP/WS 提供本地 ASR，在 `/admin` 提供网页管理。
+OpenLocalASR **1.0.0** 通过 HTTP/WS 提供本地 ASR，在 `/admin` 提供网页管理。
 可运行于无桌面服务器；录音客户端和桌面输入由独立产品负责。另见
 [管理与发布包](administration.zh-CN.md)、[共享推理](shared-service.zh-CN.md)、[API v1](API.zh-CN.md)。
 
 ## 安装与启动
 
 选择匹配系统和 CPU 架构的服务安装包：Linux amd64/arm64 DEB 或 Windows amd64 MSI。
-均自带 Python，模型与可选推理环境单独准备。安装前核对 `SHA256SUMS`。
+均自带 Python，模型与可选推理环境单独准备。安装前将软件包的 SHA-256 与 GitHub 上配套的
+`<文件名>.sha256` 或完整发行目录中 `SHA256SUMS` 的同名条目核对。
 Linux 服务基线为 Debian 12/glibc 2.36；Windows 需要匹配的 Visual C++ 运行库。
 NVIDIA CUDA 还需兼容宿主驱动。
 [独立下载器](offline-packages.zh-CN.md) 的主机要求独立，支持 Ubuntu 18.04/glibc 2.27 及以上。
@@ -19,16 +20,16 @@ NVIDIA CUDA 还需兼容宿主驱动。
 安装对应架构的包（ARM64 将 `amd64` 换成 `arm64`）：
 
 ```bash
-sudo apt install ./OpenLocalASR_0.15.1_linux_amd64.deb
+sudo apt install ./OpenLocalASR_1.0.0_linux_amd64.deb
 systemctl status openlocalasr
 ```
 
 ### Windows
 
-双击 `OpenLocalASR_0.15.1_windows_amd64.msi`，或在管理员终端执行：
+双击 `OpenLocalASR_1.0.0_windows_amd64.msi`，或在管理员终端执行：
 
 ```powershell
-msiexec /i OpenLocalASR_0.15.1_windows_amd64.msi
+msiexec /i OpenLocalASR_1.0.0_windows_amd64.msi
 ```
 
 两种安装器均注册自动启动的系统服务。在网页初始化管理密码，并为 Portal 单独创建识别 Key。
@@ -54,7 +55,8 @@ msiexec /i OpenLocalASR_0.15.1_windows_amd64.msi
    任务卡显示唯一 ID、实际阶段、逐资源进度和终态错误；点击阶段或“任务详情”进入与下载器共用的完整核实/进度页。
    在一个或多个卡片上点击“选择下载”，先确认可编辑的基本/网络设置，再创建一个模型与环境任务，按提交顺序串行执行，成功下载后自动导入。
    下载目标默认 CUDA，下载机没有显卡也可打包。准备 CPU 包时请改选 CPU。
-   离线可上传下载器 tar.bz2 或旧 ZIP，页面显示导入结果。
+   离线可上传同版本下载器生成的 tar.bz2 或 ZIP。请在**导入结果**中查看最新任务：
+   进度达到 100% 只表示浏览器已发送文件。若因另有导入任务正在运行而被拒绝，请等待该任务完成后重试。
    “网络与存储设置”提供与下载器一致的 PyPI、Hugging Face、PyTorch、直连/指定/启动环境代理、
    共享工作目录及导入包输出目录。非敏感默认值跨重启保存，代理凭据仅在当前会话生效。
    新任务保存独立快照，重试沿用原快照；失败任务要应用新来源，请在详情选择“用当前默认设置新建任务”。
@@ -88,7 +90,7 @@ AMD/Intel GPU 推理尚未实现，whisper.cpp 仅作参考，不是引擎依赖
 
 ## 连接 Portal
 
-在“接入与 Key”为 Portal 创建识别 Key 并立即复制（只显示一次），可按客户端重命名、停用、恢复或
+在“下游管理”为 Portal 创建识别 Key 并立即复制（只显示一次），可按客户端重命名、停用、恢复或
 永久撤销；这些 Key 无权修改管理设置。在 Portal 新增 LocalASR 实时或完整录音上游，填写可达地址
 及这个识别 Key，Portal 自动发现**当前活动模型**。实时使用 `ws://127.0.0.1:10095/api-ws/v1/inference`；文件使用
 `http://127.0.0.1:10095/api/v1/services/aigc/multimodal-generation/generation`。

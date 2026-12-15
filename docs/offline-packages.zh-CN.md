@@ -6,9 +6,11 @@
 若精简宿主没有任何信任根，则使用私有 pip 已携带的 Mozilla CA 证书包；
 HTTPS 证书校验始终启用。
 
-OpenLocalASR 0.15.1 将服务自带 Python、模型文件和独立推理环境分开管理。目标机器没有 Python
+OpenLocalASR 1.0.0 将服务自带 Python、模型文件和独立推理环境分开管理。目标机器没有 Python
 或无法联网时，Linux DEB、Windows MSI 均自带 Python。
 服务内置完整下载流程；需要在另一台机器准备资源时，使用匹配准备机器系统和架构的独立下载器 ZIP。
+下载器版本必须与接收端服务一致。导入 tar.bz2 和 ZIP 时都会检查清单中的产品版本。
+升级后请用配套下载器重新导出旧版离线包。
 安装后的 CLI 为 `openlocalasr-downloader`，源码入口为 `python scripts/downloader.py`。
 
 ## 下载器 WebUI（Windows / Linux）
@@ -57,7 +59,7 @@ checksum、安全解包及事务发布校验。复制中变化的文件会被拒
 联网下载需要可用的出站 DNS/HTTPS。Docker `--network none` 会禁止下载，即使浏览器仍能通过
 转发访问服务。模型的“离线加载”设置只影响推理权重加载，不禁止管理员明确发起下载。
 
-在联网机器解压 `OpenLocalASR-Downloader-only_0.15.1_<系统>_<架构>.zip`，
+在联网机器解压 `OpenLocalASR-Downloader-only_1.0.0_<系统>_<架构>.zip`，
 选择 `windows_amd64`、`linux_amd64` 或 `linux_arm64`。每包仅含对应平台运行时，
 根目录提供 `downloader.cmd`（Windows）或 `downloader.sh`（Linux）、一份双语 `README.txt`
 及存放私有 Python、依赖和许可证的 `app/`。请保留整个目录。
@@ -305,7 +307,7 @@ Linux 使用对应架构的 ELF 程序。下载器从发布 wheelhouse 或目标
 python scripts/downloader.py bundle \
   --model whisper_small --models-dir ./runtime/downloaded-models \
   --recipe examples/offline-whisper-cpu.json \
-  --product-wheel ./wheels/openlocalasr-0.15.1-py3-none-any.whl \
+  --product-wheel ./wheels/openlocalasr-1.0.0-py3-none-any.whl \
   --work-dir ./.cache/offline-work --output ./runtime/whisper-with-dependencies.zip \
   --tsinghua
 ```

@@ -191,13 +191,26 @@ async function main(){
       await page.locator('#importFile').setInputFiles(packagePath);
       const repeatUpload=page.waitForResponse(response=>response.url().endsWith('/v1/offline/packages')&&response.request().method()==='POST');
       await page.locator('#importForm button').click();
-      assert((await repeatUpload).ok());
+      assert.equal((await repeatUpload).status(),202);
       await page.waitForFunction(()=>!document.querySelector('#importForm button').disabled);
-      await page.waitForFunction(()=>document.querySelector('#importJobs').textContent.includes('Reused'));
+      // This fresh service appends results in submission order. The first job may also say "Reused".
+      const jobs=page.locator('#importJobs article');
+      await jobs.nth(1).locator('[data-model=whisper_small] [data-state=reused]').waitFor();
+      await jobs.nth(1).locator('[data-runtime]').waitFor();
       const damaged=path.join(data,'damaged.zip');fs.writeFileSync(damaged,'invalid');
       await page.locator('#importFile').setInputFiles(damaged);
+      await page.route('**/v1/offline/packages',route=>route.request().method()==='POST'
+        ? route.fulfill({status:409,json:{message:'Import slot busy'}}) : route.continue());
       await page.locator('#importForm button').click();
-      await page.waitForFunction(()=>document.querySelector('#importJobs').textContent.includes('damaged'));
+      await page.locator('#importForm .operation-message').filter({hasText:'Import slot busy'}).waitFor();
+      assert(await page.locator('#uploadProgress').isHidden());
+      assert.equal(await page.locator('#uploadStatus').textContent(),'');
+      await page.unroute('**/v1/offline/packages');
+      const damagedUpload=page.waitForResponse(response=>response.url().endsWith('/v1/offline/packages')&&response.request().method()==='POST');
+      await page.locator('#importForm button').click();
+      assert.equal((await damagedUpload).status(),202);
+      await jobs.nth(2).filter({hasText:'damaged'}).waitFor();
+      assert(await page.locator('#importForm .operation-message').isHidden());
       await page.screenshot({path:path.join(data,'offline-packages.png'),fullPage:true});
     }
     await page.locator('#tab-models').click();

@@ -6,10 +6,13 @@ Standalone launchers preserve explicitly configured `SSL_CERT_FILE` / `SSL_CERT_
 host's trusted roots. On a minimal host with no trusted roots, they use the Mozilla CA bundle
 already included with private pip. HTTPS certificate verification remains enabled.
 
-OpenLocalASR 0.15.1 separates the private Python service runtime, model files and independently
+OpenLocalASR 1.0.0 separates the private Python service runtime, model files and independently
 installed inference environments. The Linux DEB and Windows MSI include private Python.
 The service includes the complete downloader workflow. Use the standalone ZIP when preparing
 resources on another machine, matching the online preparation machine's OS/architecture.
+Match the downloader version to the receiving service. The importer checks the product version
+in the manifest for both tar.bz2 and ZIP files. After an upgrade, re-export older packages with
+the matching downloader.
 The installed CLI is `openlocalasr-downloader`; source users run `python scripts/downloader.py`.
 
 ## Downloader WebUI (Windows / Linux)
@@ -72,7 +75,7 @@ Online downloads require outbound DNS/HTTPS. Docker `--network none` prevents th
 browser reachability. A model's offline-loading setting concerns inference weights, not explicit
 administrator downloads.
 
-Extract `OpenLocalASR-Downloader-only_0.15.1_<os>_<arch>.zip` on an online machine.
+Extract `OpenLocalASR-Downloader-only_1.0.0_<os>_<arch>.zip` on an online machine.
 Choose `windows_amd64`, `linux_amd64` or `linux_arm64`. Each ZIP has one runtime and one launcher:
 `downloader.cmd` (Windows) or `downloader.sh` (Linux), one bilingual
 `README.txt`, and `app/` with private Python, dependencies and licenses. Keep the whole directory.
@@ -360,7 +363,7 @@ Use the matching **OpenLocalASR wheel from the release's `wheels/` directory**:
 python scripts/downloader.py bundle \
   --model whisper_small --models-dir ./runtime/downloaded-models \
   --recipe examples/offline-whisper-cpu.json \
-  --product-wheel ./wheels/openlocalasr-0.15.1-py3-none-any.whl \
+  --product-wheel ./wheels/openlocalasr-1.0.0-py3-none-any.whl \
   --work-dir ./.cache/offline-work --output ./runtime/whisper-with-dependencies.zip \
   --tsinghua
 ```

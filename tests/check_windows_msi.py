@@ -124,7 +124,7 @@ def main():
         health()
         request("/v1/admin/auth/login", {"password": password})
         checks.append("repair-retains-authentication")
-        # Give a test copy new MSI identities to exercise MajorUpgrade at fixed 0.15.0.
+        # Give a test copy new MSI identities to exercise MajorUpgrade at the same product version.
         upgrade = args.results / "same-version-upgrade.msi"
         shutil.copy2(current, upgrade)
         database = msilib.OpenDatabase(str(upgrade), msilib.MSIDBOPEN_TRANSACT)

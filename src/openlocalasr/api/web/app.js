@@ -1108,6 +1108,8 @@ $('importForm').onsubmit = event => {
   perform(event.submitter, async () => {
     const file = $('importFile').files[0], current = generation;
     if (!pageConnection.ready) throw new Error(t('disconnected'));
+    notice('', false, event.submitter);
+    $('uploadStatus').textContent = ''; $('uploadProgress').hidden = true;
     if (!file || file.size > 32 * 1024 ** 3) throw new Error(t('fileTooLarge'));
     $('uploadProgress').hidden = false; $('uploadProgress').value = 0;
     await new Promise((resolve, reject) => {
@@ -1137,6 +1139,12 @@ $('importForm').onsubmit = event => {
       };
       request.onloadend = () => { if (current === generation && uploadRequest === request) uploadRequest = null; };
       request.send(file);
+    }).catch(error => {
+      if (current === generation) {
+        $('uploadProgress').hidden = true;
+        $('uploadStatus').textContent = '';
+      }
+      throw error;
     });
   });
 };

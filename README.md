@@ -2,7 +2,9 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**0.15.1** · Local model download, loading, and inference service. Provides model-management HTTP, recognition HTTP, and a DashScope-compatible WebSocket subset. Portal adapts it to the unified client protocol. This is not a desktop recorder or notes application.
+**1.0.0** · Local model download, loading, and inference service. Provides model-management HTTP, recognition HTTP, and a DashScope-compatible WebSocket subset. Portal adapts it to the unified client protocol. This is not a desktop recorder or notes application.
+
+[Source on GitHub](https://github.com/MarmaladeCat/OpenASRLocal) · [Service and downloader packages](https://github.com/MarmaladeCat/OpenASRLocal/releases)
 
 On first launch, restrict access to the owner and open `http://127.0.0.1:10095/admin`.
 Enter your own management password twice. No password is assigned. Sign in with the same
@@ -10,7 +12,7 @@ password after a restart or upgrade.
 
 Online: select cards under **Available models → Available to download**, review network/storage settings, then prepare models and complete environments
 as one serial, automatically imported task. Offline: run the standalone task-list downloader on an online
-machine, copy its tar.bz2, and import it in **Offline packages** (legacy ZIPs remain supported).
+machine, copy its tar.bz2, and import it in **Offline packages**. Use the same product version for the downloader and service, including for ZIP imports.
 Both downloaders default to a CUDA target even on a machine without GPUs. Choose CPU for
 a CPU package; CPU-only models always get CPU environments. Qwen3-ASR 0.6B uses `qwen3_asr_06b`.
 Complete packages install and check a separate CPU/CUDA environment per model on import.
@@ -33,7 +35,7 @@ is an on-demand extraction of the same workflow; it does not require or register
 - **Develop/deliver:** [development/releases](docs/development.md).
 - **Verify:** [testing requirements](docs/testing.md).
 - **Compare models:** [FLEURS local-model scores and historical online references](docs/fleurs-200/README.md).
-- **Changes:** [0.15.1 release notes](docs/release.md).
+- **Changes:** [1.0.0 release notes](docs/release.md).
 
 Inference environments use Python 3.12. Linux DEB and Windows MSI service installers include private Python; the standalone downloader uses separate Windows amd64, Linux amd64 and Linux arm64 ZIPs. Container variants are also available. Models and optional CPU/CUDA inference environments remain separate. The `/admin` console needs no desktop, Electron or Node on the server.
 

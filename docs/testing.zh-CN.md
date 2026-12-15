@@ -172,7 +172,9 @@ venv/pip 安装。这些 wheel 只是夹具，不是真实引擎。浏览器覆�
 检查复制文件路径与目录、刷新、导出文件缺失和未完成重试。原生包还需在禁网环境验证下载器和导入。
 真实镜像/代理下载、模型推理、CUDA、Windows 需各自目标验收，不能由夹具检查代替。
 
-协议单元测试 Python 3.10+，真实推理使用 Python 3.12。无桌面服务不依赖 Node；浏览器测试安装产品自己的 Playwright/Chromium。执行 `python scripts/test.py setup --suite ui` 和 `python scripts/test.py run --suite ui`，覆盖登录、侧边栏/键盘导航、双语草稿、模型配套设置、Qwen 部署持久化、Key 创建/重命名/停用/启用/撤销、主题持久化、错误、退出及桌面/移动布局。使用缺失的离线权重，不模拟识别成功。
+仅测试协议时可用 Python 3.10+。完整运行 `core`、`unit` 和 `ui` 请用 Python 3.12：即便使用测试权重，依赖导出、离线安装和管理界面导入用例也会检查 Python 版本。真实推理同样要求 Python 3.12。可用 `python scripts/test.py run --suite core --python <解释器路径>` 选择本仓库内已准备好的解释器，`unit` 和 `ui` 同理。
+
+无桌面服务不依赖 Node；浏览器测试安装产品自己的 Playwright/Chromium。执行 `python scripts/test.py setup --suite ui` 和 `python scripts/test.py run --suite ui`，覆盖登录、侧边栏/键盘导航、双语草稿、模型配套设置、Qwen 部署持久化、Key 创建/重命名/停用/启用/撤销、主题持久化、错误、退出及桌面/移动布局。使用缺失的离线权重，不模拟识别成功。
 
 ```bash
 python scripts/test.py list --suite core
@@ -278,7 +280,7 @@ Dockerfile、Compose 模板、测试脚本与依赖锁属于可复现源码，�
 
 ## 使用手册配图来源
 
-`docs/images/linux-health.png`：Linux amd64 独立源码服务与 Chrome；`windows-health.png`：Windows 11 amd64 CPU ZIP 在隔离 Python 3.12 环境运行并用 Edge 查看。产品均为 1.0。使用新端口和空模型目录，显式关闭启动模型，再访问真实 `/health`；浏览器缩放 200% 以便阅读。
+`docs/images/linux-health.png`：Linux amd64 独立源码服务与 Chrome；`windows-health.png`：Windows 11 amd64 CPU ZIP 在隔离 Python 3.12 环境运行并用 Edge 查看。产品均为 1.0。使用新端口和空模型目录，显式关闭启动模型，再访问真实 `/health`；浏览器缩放 200% 以便阅读。截图来源版本不代表当前软件包已通过验收。
 
 两图均有意显示 unconfigured，说明 API 存活与模型就绪是两件事；没有模拟 ready，也没有加载真实权重。Windows 测试 Python 使用应用本地 VC++ DLL，不能把截图当作系统级运行库安装或真实推理验收。原始日志与脚本留 test-results/，公开图无私人路径和 Key。
 

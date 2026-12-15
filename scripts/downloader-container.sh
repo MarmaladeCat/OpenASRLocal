@@ -4,7 +4,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 DATA=${OPENLOCALASR_DOWNLOAD_DIRECTORY:-"$ROOT/LocalASREnv-0.15.0"}
 PORT=${OPENLOCALASR_DOWNLOAD_PORT:-10096}
-IMAGE=${OPENLOCALASR_DOWNLOADER_IMAGE:-openlocalasr:0.15.1-linux-amd64-none-cpu}
+IMAGE=${OPENLOCALASR_DOWNLOADER_IMAGE:-openlocalasr:1.0.0-linux-amd64-none-cpu}
 mkdir -p "$DATA"
 DATA=$(CDPATH= cd -- "$DATA" && pwd)
 exec docker run --rm --init -i \

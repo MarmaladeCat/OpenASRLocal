@@ -2,7 +2,7 @@
 
 **English** | [简体中文](user-guide.zh-CN.md)
 
-OpenLocalASR **0.15.1** serves local ASR models over HTTP/WS and provides a browser management
+OpenLocalASR **1.0.0** serves local ASR models over HTTP/WS and provides a browser management
 console at `/admin`. It runs on headless servers; recording clients and desktop input remain
 separate products. See [administration and packages](administration.md), [shared inference](shared-service.md)
 and [API v1](API.md).
@@ -11,7 +11,9 @@ and [API v1](API.md).
 
 Choose the matching service installer: Linux amd64/arm64 DEB or Windows amd64 MSI.
 Both include private Python; models and optional inference environments are separate.
-Check release `SHA256SUMS` before installation. The Linux service baseline is Debian 12/glibc 2.36; Windows requires
+Before installation, compare the package's SHA-256 with the matching `<filename>.sha256` on GitHub
+or its entry in `SHA256SUMS` in the full release directory.
+The Linux service baseline is Debian 12/glibc 2.36; Windows requires
 the matching Visual C++ runtime. NVIDIA CUDA additionally requires a compatible host driver.
 The [standalone downloader](offline-packages.md) supports Ubuntu 18.04/glibc 2.27+ independently.
 
@@ -20,16 +22,16 @@ The [standalone downloader](offline-packages.md) supports Ubuntu 18.04/glibc 2.2
 Install the matching architecture (use `arm64` instead of `amd64` on ARM64):
 
 ```bash
-sudo apt install ./OpenLocalASR_0.15.1_linux_amd64.deb
+sudo apt install ./OpenLocalASR_1.0.0_linux_amd64.deb
 systemctl status openlocalasr
 ```
 
 ### Windows
 
-Open `OpenLocalASR_0.15.1_windows_amd64.msi`, or install from an elevated terminal:
+Open `OpenLocalASR_1.0.0_windows_amd64.msi`, or install from an elevated terminal:
 
 ```powershell
-msiexec /i OpenLocalASR_0.15.1_windows_amd64.msi
+msiexec /i OpenLocalASR_1.0.0_windows_amd64.msi
 ```
 
 Both installers register an automatic system service. Initialize your management password in
@@ -64,7 +66,9 @@ Then:
    Choose **Select for download** on one or more cards, review basic/network settings and confirm to download models and
    their environments as one FIFO task. The default target is CUDA, even on a download machine
    without a GPU. Choose CPU for CPU packages. Successful downloads import automatically. Offline users
-   can upload the downloader's tar.bz2 or a legacy ZIP; import results remain visible.
+   can upload the downloader's tar.bz2 or a ZIP from the same product version. Check the latest
+   job in **Import results**: reaching 100% only means the browser sent the file. If the service
+   rejects the upload because another import is running, wait for that job to finish and retry.
    **Network & storage settings** opens the same settings used by the downloader: PyPI, Hugging Face,
    PyTorch, direct/explicit/process proxy, shared work directory and package output directory.
    Saved non-sensitive defaults survive restart; proxy credentials are session-only. New tasks take
@@ -109,7 +113,7 @@ implemented; whisper.cpp is a reference, not an engine dependency.
 
 ## Connect Portal
 
-In **Access & keys**, create and copy a recognition key for Portal. It is shown only once; you can
+In **Downstream management**, create and copy a recognition key for Portal. It is shown only once; you can
 rename, disable, re-enable or permanently revoke each key. These keys cannot modify management settings.
 In Portal, add LocalASR realtime or complete-recording upstream. Enter the reachable service URL
 and this recognition key. Portal discovers the **active model** automatically. Realtime uses
