@@ -4,9 +4,19 @@
 
 **0.15.1** · Local model download, loading, and inference service. Provides model-management HTTP, recognition HTTP, and a DashScope-compatible WebSocket subset. Portal adapts it to the unified client protocol. This is not a desktop recorder or notes application.
 
-Online: multiselect grey cards in **Available models**, review editable network/storage settings, then prepare models and complete environments
+On first launch, restrict access to the owner and open `http://127.0.0.1:10095/admin`.
+Enter your own management password twice. No password is assigned. Sign in with the same
+password after a restart or upgrade.
+
+Online: select cards under **Available models → Available to download**, review network/storage settings, then prepare models and complete environments
 as one serial, automatically imported task. Offline: run the standalone task-list downloader on an online
-machine, copy its tar.bz2, and import/install it in **Offline packages** (legacy ZIPs remain supported). The standalone downloader
+machine, copy its tar.bz2, and import it in **Offline packages** (legacy ZIPs remain supported).
+Both downloaders default to a CUDA target even on a machine without GPUs. Choose CPU for
+a CPU package; CPU-only models always get CPU environments. Qwen3-ASR 0.6B uses `qwen3_asr_06b`.
+Complete packages install and check a separate CPU/CUDA environment per model on import.
+Use **Copy file path** on a completed task if the service can read the archive directly.
+Deploy from each model's card with **Automatic**. CUDA-capable models initially select `cuda:0`
+when detected. Selecting several GPUs creates independent replicas. The standalone downloader
 is an on-demand extraction of the same workflow; it does not require or register a service.
 
 ## Documentation
@@ -30,7 +40,7 @@ Inference environments use Python 3.12. Linux DEB and Windows MSI service instal
 `/admin` and `/settings` share a bilingual sidebar for status, model selection/settings, access keys
 and themes. Environments follow the selected model; independently revocable recognition keys connect Portal.
 
-Initialize the management password in the browser after installation; configuration contains no keys.
+Service configuration contains no keys.
 Deploying loads the model onto selected hardware and measures a short synthetic workload before ready.
 Evaluation settings also show FLEURS corpus results with their test date and hardware,
 separately from the current deployment's synthetic speed probe. Online references retain their own date.

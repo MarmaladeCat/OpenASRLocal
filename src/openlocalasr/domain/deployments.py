@@ -30,11 +30,21 @@ def device_environment(device, environ=None):
         raise ValueError("invalid CUDA device selector")
     mask = env.get("CUDA_VISIBLE_DEVICES")
     if mask is not None:
-        visible = [part.strip() for part in mask.split(",") if part.strip() and part != "-1"]
+        visible = []
+        for part in mask.split(","):
+            part = part.strip()
+            if not re.fullmatch(r"\d+|GPU-[A-Za-z0-9-]+|MIG-[A-Za-z0-9/-]+", part) or part in visible:
+                break
+            visible.append(part)
         if selector.isdigit():
             if int(selector) >= len(visible):
                 raise ValueError("CUDA index is outside CUDA_VISIBLE_DEVICES")
             selector = visible[int(selector)]
+        elif selector.startswith("GPU-"):
+            matches = [uuid for uuid in visible if uuid.startswith(selector)]
+            if len(matches) != 1:
+                raise ValueError("CUDA UUID is ambiguous or outside CUDA_VISIBLE_DEVICES")
+            selector = matches[0]
         elif selector not in visible:
             raise ValueError("CUDA UUID is outside CUDA_VISIBLE_DEVICES")
     env["CUDA_VISIBLE_DEVICES"] = selector
@@ -54,7 +64,7 @@ class Deployment:
     auto_download: bool = True
     offline: bool = False
     python: str = ""
-    runtime: str = ""
+    runtime: str = "auto"
     hotwords: tuple = ()
     language: str = None
 
@@ -66,6 +76,8 @@ class Deployment:
             if not isinstance(data.get(field), str) or not NAME.fullmatch(data[field]):
                 raise ValueError(f"invalid deployment {field}")
         value = dict(data)
+        if value.get("python"):
+            value.setdefault("runtime", "")
         devices = value.get("devices", ["cpu"])
         if not isinstance(devices, (list, tuple)) or not 1 <= len(devices) <= 32:
             raise ValueError("devices must contain 1..32 replica devices")

@@ -48,10 +48,21 @@ async function main() {
     await page.locator('#network .operation-message').filter({hasText:'Saved and applied'}).waitFor();
     await page.locator('[data-tab="orders"]').click();
     await page.locator('#newTask').click();
+    await page.locator('#backend').waitFor();
+    assert.equal(await page.locator('#backend').inputValue(),'cuda');
     assert.equal(await page.locator('#targetPlatform').inputValue(),'linux-amd64');
-    const exportDirectory = path.join(data,'chosen-export');
+    await page.locator('#torchSource').selectOption('cpu');
+    assert.equal(await page.locator('#backend').inputValue(),'cpu');
+    await page.locator('#backend').selectOption('cuda');
+    assert.equal(await page.locator('#torchSource').inputValue(),'auto');
+    const exportDirectory = path.join(data,'chosen export 中文');
     await page.locator('#targetDirectory').fill(exportDirectory);
     await page.locator('#nextModels').click();
+    await page.locator('#search').fill('Qwen3-ASR 0.6B');
+    assert.deepEqual(await page.locator('#products .card').evaluateAll(cards=>cards.map(c=>c.dataset.model)),['qwen3_asr_06b']);
+    await page.screenshot({path:path.join(data,'qwen-cuda.png'),fullPage:true});
+    await page.locator('#search').fill('');
+    await page.locator('#backend').selectOption('cpu');
     await page.locator('#category').selectOption('realtime');
     assert.ok(await page.locator('#products .card').count()>0);
     assert.equal(await page.locator('#products .card:not([data-category="realtime"])').count(),0);
@@ -64,6 +75,7 @@ async function main() {
     assert.equal(await page.locator('#products .selected').count(),2);
     await page.locator('#locale').selectOption('zh');
     assert.equal(await page.locator('#cartCount').textContent(),'2');
+    assert.equal(await page.locator('#backend').inputValue(),'cpu');
     await page.locator('#locale').selectOption('en');
     await page.locator('[data-model="funasr_sensevoice_small"]').click();
     await page.locator('#includeEnvironments').uncheck();
@@ -78,9 +90,16 @@ async function main() {
     const jobs = await page.evaluate(() => fetch('/api/jobs').then(r=>r.json()));
     assert.equal(jobs.jobs.length,1);
     const job = jobs.jobs[0];
+    assert.equal(job.plan.models[0].device,'cpu');
     assert.equal(job.export_directory,exportDirectory);
     assert.equal(job.result.filename,job.id+'.tar.bz2');
     assert.ok(fs.existsSync(path.join(exportDirectory,job.result.filename)));
+    assert.equal(job.export_path,path.join(exportDirectory,job.result.filename));
+    assert.equal(await page.locator('.job .export-location code').textContent(),job.export_path);
+    await context.grantPermissions(['clipboard-read','clipboard-write'],{origin});
+    await page.locator('.job [data-control^="copyPath-"]').click();
+    await page.locator('.job .export-location [role=status]').filter({hasText:'Copied'}).waitFor();
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),job.export_path);
     const before = await page.evaluate(() => window.beepCount);
     assert.ok(before > 0, 'task state transition schedules a notification');
     await page.waitForTimeout(2200);
@@ -88,6 +107,11 @@ async function main() {
     await require('./check_notification_sound.cjs')(page,job,path.join(data,'notification-sound.json'));
     await page.locator('.job-select').click();
     assert.equal(await page.locator('#jobBody h2').textContent(),job.id);
+    assert.equal(await page.locator('#jobBody .export-location code').textContent(),job.export_path);
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
+    await page.locator('#jobBody [data-control^="copyDirectory-"]').click();
+    await page.evaluate(()=>delete navigator.clipboard);
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),exportDirectory);
     assert.equal(await page.locator('#jobBody .stage-track .done').count(),4);
     for (const stage of ['Details','Verify inventory','Download resources','Complete export']) {
       await page.locator('#jobBody .stage-track button').filter({hasText:stage}).click();
@@ -112,8 +136,17 @@ async function main() {
     assert.equal(imported.status,0,imported.stderr);
     await page.reload();
     await page.locator('.job[data-status="ready"]').waitFor();
+    assert.equal(await page.locator('.job .export-location code').textContent(),job.export_path);
     assert.equal(await page.evaluate(() => window.beepCount),0);
     assert.equal(await page.locator('html').getAttribute('data-mode'),'dark');
+    const moved = job.export_path + '.moved';
+    fs.renameSync(job.export_path,moved);
+    try {
+      await page.locator('.job .export-location').waitFor({state:'detached'});
+      assert.equal(await page.locator('.job a[download]').count(),0);
+      assert.doesNotMatch(await page.locator('.job .progress-summary').innerText(), /package is ready|导入包已准备好/);
+    } finally { fs.renameSync(moved,job.export_path); }
+    await page.locator('.job .export-location').waitFor();
     await page.locator('.job [data-control^="delete-"]').click();
     await page.waitForFunction(() => !document.querySelector('.job'));
     assert.ok(fs.existsSync(path.join(exportDirectory,job.result.filename)));

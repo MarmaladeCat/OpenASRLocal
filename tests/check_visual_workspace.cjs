@@ -139,10 +139,13 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
     });
     await admin.evaluate(()=>refresh());await download.evaluate(()=>refresh());
     await admin.locator('#tab-models').click();
+    await admin.locator('#modelSearch').fill('');
     await admin.locator(`[data-job="${'b'.repeat(32)}"] [data-action="stage-4"]`).click();
     await embedded.locator('#jobBody').filter({hasText:'b'.repeat(32)}).waitFor();
     assert.equal(await embedded.locator('#jobBody .job-progress progress').getAttribute('value'),null);
     assert.match(await embedded.locator('#jobBody').innerText(),/Local import has not completed/);
+    assert.equal(await embedded.locator('#jobBody .export-location').count(),0);
+    assert.equal(await download.locator('#jobs [data-status=error] .export-location').count(),0);
     await admin.locator('#tab-models').click();
     const zoom=async (page,factor)=>{
       await page.bringToFront();

@@ -4,6 +4,7 @@ import asyncio
 import errno
 import hashlib
 import io
+import json
 import shutil
 import sys
 import tarfile
@@ -18,9 +19,11 @@ from test_offline_bundles import fixture_model, fixture_wheel
 from openlocalasr import __version__
 from openlocalasr.api.downloader import DownloadQueue, live_session_group
 from openlocalasr.application.download_plan import make_plan
+from openlocalasr.application.environments import Environments
 from openlocalasr.application.offline_imports import OfflineImports
 from openlocalasr.entrypoints.dependency_inventory import download_locked
 from openlocalasr.entrypoints.download_worker import prepare
+from openlocalasr.entrypoints.environment_wheels import wheel
 from openlocalasr.storage.model_catalog import ModelDownloads
 from openlocalasr.storage.offline_bundle import BundleStore, create_collection, target_platform
 
@@ -320,13 +323,52 @@ print(json.dumps({{'phase':'models','item':'descendant'}}),flush=True)
                 store.import_bundle(invalid)
             self.assertFalse((self.root / "escaped").exists())
 
+    async def test_cuda_target_exports_without_visible_devices(self):
+        # Real child and offline prefix; tiny module fixtures, not GPU inference.
+        model = "qwen3_asr_06b"
+        source = self.queue.root / "models" / model
+        source.mkdir()
+        for name in ("config.json", "tokenizer_config.json", "preprocessor_config.json", "model.safetensors"):
+            (source / name).write_bytes(b"fixture")
+        product = fixture_wheel(self.root, "openlocalasr", __version__, "openlocalasr")
+        self.queue.product_wheel = str(product)
+        selection = {"models": [model]}
+
+        def fixture_wheels(destination, recipe, product_wheel, index, torch_index, *args, **kwargs):
+            self.assertEqual(torch_index, "https://download.pytorch.org/whl/cu128")
+            destination.mkdir(parents=True)
+            shutil.copyfile(product, destination / product.name)
+            fixture_wheel(destination, "qwen_asr", "0.0.6", "qwen_asr")
+            fixture_wheel(destination, "torchaudio", "2.9.1", "torchaudio")
+            wheel(destination, "torch", "2.9.1", {"torch/__init__.py": (
+                b"import os\nfrom types import SimpleNamespace\n"
+                b"assert os.environ['CUDA_VISIBLE_DEVICES'] == ''\n"
+                b"__version__ = '2.9.1+fixture'\nversion = SimpleNamespace(cuda='12.8')\n"
+                b"cuda = SimpleNamespace(device_count=lambda: 0, is_available=lambda: False)\n")})
+            return {"recipe": recipe, "target": target_platform()}
+
+        seed = {"id": "a" * 32, "kind": "download", "plan": make_plan(selection, self.queue.root / "models")}
+        with patch("openlocalasr.entrypoints.download_worker.prepare_wheels", fixture_wheels), \
+                patch("openlocalasr.entrypoints.download_worker.event"):
+            prepare(seed, NETWORK, self.queue.root, product)
+        job = self.queue.submit(selection, NETWORK)
+        await self.queue.tasks[job["id"]]
+        self.assertEqual(job["status"], "ready", job.get("error"))
+        runtime, = job["result"]["runtimes"]
+        self.assertFalse(runtime["check"]["device_available"])
+        self.assertFalse(runtime["check"]["inference_verified"])
+        with tarfile.open(Path(job["export_directory"]) / job["result"]["filename"]) as archive:
+            env, = json.load(archive.extractfile("manifest.json"))["environments"]
+        self.assertEqual((env["model"], env["recipe"]["engine"], env["recipe"]["device"]),
+                         (model, "qwen", "cuda"))
+
     async def test_real_worker_batch_models_and_environment_auto_import(self):
         fixture_model(self.queue.root / "models", "whisper_large_v3")
         wheelhouse = self.root / "wheelhouse"
         wheelhouse.mkdir()
         product = fixture_wheel(wheelhouse, "openlocalasr", __version__, "openlocalasr")
         self.queue.product_wheel = str(product)
-        selection = {"models": ["whisper_small", "whisper_large_v3"], "include_environments": True}
+        selection = {"models": ["whisper_small", "whisper_large_v3"], "include_environments": True, "device": "cpu"}
 
         def fixture_wheels(destination, recipe, *args, **kwargs):
             destination.mkdir(parents=True)
@@ -340,7 +382,18 @@ print(json.dumps({{'phase':'models','item':'descendant'}}),flush=True)
         with patch("openlocalasr.entrypoints.download_worker.prepare_wheels", fixture_wheels), \
                 patch("openlocalasr.entrypoints.download_worker.event"):
             prepare(seed, NETWORK, self.queue.root, product)
+        standalone = self.queue.submit(selection, NETWORK)
+        await self.queue.tasks[standalone["id"]]
+        self.assertEqual(standalone["status"], "ready", standalone["error"])
+        local = standalone["result"]["runtimes"]
+        self.assertEqual({r["model"] for r in local}, set(selection["models"]))
+        self.assertTrue(all(r["status"] == "ready" and not r["reused"] for r in local))
+        # The destination must be able to install without any source prefix.
+        shutil.rmtree(self.queue.root / "runtimes")
         self.queue.imports = OfflineImports(self.root / "bundles", ModelDownloads(self.root / "installed"))
+        archive = Path(standalone["export_directory"]) / standalone["result"]["filename"]
+        transferred = await self.queue.imports.install_archive(archive)
+        self.assertEqual({r["name"] for r in transferred["runtimes"]}, {r["name"] for r in local})
         job = self.queue.submit(selection, NETWORK, auto_import=True)
         original_import = self.queue.imports.store.import_bundle
 
@@ -353,7 +406,28 @@ print(json.dumps({{'phase':'models','item':'descendant'}}),flush=True)
             await self.queue.tasks[job["id"]]
         self.assertEqual(job["status"], "ready", job.get("error"))
         self.assertEqual(len(job["import_result"]["models"]), 2)
-        self.assertEqual(len(job["import_result"]["environments"]), 1)
+        self.assertEqual(len(job["import_result"]["environments"]), 2)
+        self.assertEqual(job["result"]["schema_version"], 3)
+        runtimes = job["import_result"]["runtimes"]
+        self.assertEqual({r["model"] for r in runtimes}, set(selection["models"]))
+        self.assertEqual(len({r["name"] for r in runtimes}), 2)
+        self.assertTrue(all(r["status"] == "ready" and r["check"]["imports"] for r in runtimes))
+        self.assertTrue(all(r["reused"] for r in runtimes))
+        restarted = Environments(self.queue.imports.environments.root)
+        first, second = runtimes
+        with self.assertRaisesRegex(ValueError, "another model"):
+            restarted.resolve(first["name"], "faster-whisper", ["cpu"], second["model"])
+        for runtime in runtimes:
+            self.assertEqual(restarted.automatic(runtime["model"], "whisper", "cpu"), runtime["name"])
+        module = next((restarted.root / first["name"]).rglob("faster_whisper/__init__.py"))
+        module.write_text("raise RuntimeError('damaged')")
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            await restarted.verify(first["name"])
+        await restarted.verify(second["name"])
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            restarted.automatic(first["model"], "whisper", "cpu")
+        repaired = await self.queue.imports.install_archive(archive)
+        self.assertEqual({r["model"] for r in repaired["runtimes"] if not r["reused"]}, {first["model"]})
         self.assertEqual(job["result"]["unique_wheels"], 2)
         self.assertTrue(all(item["installed"] for item in self.queue.imports.store.downloads.entries([])
                             if item["name"] in selection["models"]))

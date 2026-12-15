@@ -45,7 +45,10 @@ uses the control environment's optional FunASR CPU dependencies, independently o
 - `cuda:0`, `cuda:2` select indices in the **parent process's visible device list**. With
   `CUDA_VISIBLE_DEVICES=2,5`, `cuda:1` selects physical device 5. Inside that worker it becomes
   `cuda:0`. In a container, indices refer to the devices exposed to the container.
-- `cuda:GPU-...` selects a UUID. If a parent CUDA mask exists, the UUID must be explicitly in it.
+- `cuda:GPU-...` selects a UUID. A parent `CUDA_VISIBLE_DEVICES` mask can list full UUIDs or
+  unique `GPU-` prefixes in the desired order. Discovery stops at an ambiguous, unknown or
+  repeated entry. The service checks the masked inference interpreter's enumeration before
+  narrowing a UUID mask. A UUID outside that list cannot be selected.
 - `devices: ["cuda:0", "cuda:1"]` creates two independent model replicas, not tensor parallelism.
   Repeated CPU entries or GPU entries create additional independent replicas and consume additional RAM/VRAM.
 - `compute_type`: FunASR and this Zipformer artifact accept `default`/`float32`; Whisper accepts
@@ -85,8 +88,10 @@ at most 60 seconds / 4 MB JSON); offline adapters transcribe windows of at most 
 preview re-decodes. Window boundaries can lose context; this is not a long-file batch job API.
 Sherpa feeds file audio incrementally and flushes its decoder, then HTTP collects final segments.
 
-WS accepts continuous PCM. Offline adapters use energy VAD, up to 18-second segments, with
-1.2-second preview intervals; Sherpa keeps an independent streaming cache and model endpoints.
+WS accepts continuous PCM. Offline adapters use energy VAD and segments of up to 18 seconds.
+Where enabled, previews require 1.2 seconds of audio and elapsed time. A slow decode or burst
+upload skips stale previews, not audio. A segment endpoint takes priority over a preview.
+Sherpa keeps an independent streaming cache and model endpoints.
 Final sentence IDs increase and published finals never change. Sentence times are approximate;
 word arrays remain empty. A worker bounds real-time input to one hour and idle upload to 120
 seconds. Transport buffering is bounded and inference backpressures the sender. Disconnects do

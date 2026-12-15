@@ -6,6 +6,11 @@ Windows SCM、Linux systemd 和 Docker 托管同一套 HTTP/WS 应用与双语�
 监听已启动不代表模型就绪，后者由 `/v1/service` 报告。
 默认监听 `127.0.0.1:10095`；在 `/admin` 初始化管理密码，再创建识别 Key。
 
+**首次启动**：设置完成前仅监听回环地址，或通过可信隧道只允许管理员访问。
+首次成功提交即完成初始化，请让管理员本人在“创建管理密码”页输入两遍密码。
+启动器、部署脚本和监控应使用 `/health` 检查存活，不要调用 `/v1/admin/auth/setup` 预设或分发初始密码。
+升级时保留原配置路径和对应的 `.auth.sqlite3` 数据库。若已显示登录页，请用已有密码登录，登录后可自行修改。
+
 ## Windows MSI
 
 安装 `OpenLocalASR_0.15.1_windows_amd64.msi`。安装器将私有 Python 和程序放到
@@ -75,10 +80,30 @@ APT/dpkg 升级先停止服务、替换文件再重启。
 Docker 使用带持久数据/模型卷的 Compose；GPU 容器需兼容驱动和设备接入，
 Windows/Linux 原生部署也需兼容驱动。
 
+新建 Linux amd64 实例时，从更新后的产品目录构建轻量控制镜像，或加载配套部署包中的镜像。
+下面只透传一张已分配的 GPU，将 `GPU_UUID` 设为该卡完整的 `GPU-…` 标识。仅用 CPU 时去掉 `--gpus`。
+
+```bash
+python scripts/build.py --deployment docker --arch amd64 --engine none
+docker run -d --name localasr-checked -p 127.0.0.1:10195:10095 \
+  --gpus "device=${GPU_UUID:?set GPU_UUID}" -e NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+  -v localasr-state:/var/lib/OpenASR/localasr -v localasr-models:/models \
+  openlocalasr:0.15.1-linux-amd64-none-cpu
+```
+
+镜像名后缀描述控制包。到 `/admin` 将下载目标设为 **CUDA**，勾选完整环境，导入后以“自动”、
+容器内 `cuda:0` 部署。升级已有实例时，在维护窗口保留原数据卷、模型卷及其挂载路径并重建容器。
+只重启容器不能增加 GPU 透传。两个运行实例不可同时写同一份数据。旧任务无法匹配时，重新导入其归档。
+
+宿主运行 `nvidia-smi -L`，容器运行 `docker exec localasr-checked nvidia-smi -L`；仅容器失败时
+核对 NVIDIA Container Toolkit、设备请求与驱动能力。`GET /v1/devices` 仅列设备清单。
+核对所选环境的 Torch 构建、`device_available` 及 `GET /v1/deployments` 副本的 `placement`。
+驱动或 CUDA 不兼容仍会在执行内核或模型测速时失败；最后用真实音频验证识别。
+
 如果希望在 LocalASR 内部选卡，Docker 使用 `--gpus all`（或 GPU Compose 模板中的
 `count: all`），控制服务不要设置 `CUDA_VISIBLE_DEVICES`。设置
 `CUDA_DEVICE_ORDER=PCI_BUS_ID` 使数字编号顺序稳定，也可以使用状态页显示的 UUID。
-在模型的“副本设备”中填写 `cuda:0`、`cuda:5`，或逗号分隔的 `cuda:0,cuda:1`，然后部署。
+在模型卡勾选 GPU，或在“高级设置 → 副本设备”按顺序填写 `cuda:0,cuda:1` 等设备列表，然后部署。
 开放全部显卡不会在全部卡上加载模型，只有选中的副本分配模型显存；单个模型不会跨卡拆分。
 将容器从仅开放一张卡改成全部卡前，可用 `cuda:GPU-<UUID>` 保持原来的物理卡；
 重新创建后，原来的 `cuda:0` 可能对应另一张卡。

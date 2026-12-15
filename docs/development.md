@@ -34,7 +34,7 @@ independently of later wheel/closure success. Import failures retain sanitized a
 File-inventory transfers reuse only files matching approved lengths and hashes. Partial individual
 files restart; complete models and wheels survive export failures. The worker checkpoints the local
 model inventory before later stages. `write_bundle` writes manifest-first tar.bz2 for task exports;
-CLI ZIP and both manifest versions remain readable. The streaming tar importer shares validation
+CLI ZIP and manifest versions 1–3 remain readable. The streaming tar importer shares validation
 and transactional publication with ZIP, rejecting links, sparse files, extra members and traversal.
 Deleting tasks must retain shared models and user exports.
 
@@ -43,11 +43,13 @@ are reported at most twice per second, plus the final remainder. Packaging `rece
 uncompressed input bytes, not archive bytes or a published result. The worker uses `building`
 while compressing; checksums, receipt persistence and atomic publication still precede readiness.
 
-Service cards consume the same catalog metadata as the downloader. Grey-card selection opens
+Service cards consume the same catalog metadata as the downloader. Selecting downloadable cards opens
 the shared editable settings wizard; final confirmation submits one auto-import task.
 Imports expose validated model IDs while publishing. Deployment selection
 admits local models and discovered devices. Authentication, permission boundaries, environment
-installation and appearance retain their existing owners.
+installation and appearance retain their existing owners. Key deployment forms by artifact and
+profile; reconcile live replicas separately from unsaved devices. The backend resolves `export_path`
+from the same archive lookup used for download/import, including restored ZIP records.
 
 Embedded downloads pin the canonical target to the service host at route registration and reject
 foreign targets at settings, planning and task/preparation submission boundaries. Both hosts share
@@ -93,8 +95,8 @@ and `packaging/windows/` initializes persistent hosting state. MSI uses WiX 3.14
 
 `api/downloader.py` owns the keyed standalone server and cancellable child queue;
 `application/download_plan.py` derives recipes from the catalog, and
-`entrypoints/download_worker.py` prepares models, shared wheels and schema-v2 collections.
-The downloader's `api/downloader_web/` assets ship as package data. The importer accepts v1/v2
+`entrypoints/download_worker.py` prepares models, shared wheels and model-bound schema-v3 collections.
+The downloader's `api/downloader_web/` assets ship as package data. The importer accepts v1/v2/v3
 file schemas; HTTP/WS remain v1. Keep both launchers and packaged assets covered by native checks.
 
 `domain/benchmark_results.py` shares exact model-ID scores with Settings; `model_presentation.py`
@@ -148,7 +150,15 @@ Native build success must be followed by managed installation and real inference
 
 Offline transfer is implemented in `storage/offline_bundle.py` (schema, hashes, staging/conflicts),
 `application/offline_imports.py` (bounded upload/background work), `application/environments.py`
-(fresh offline venv installation), and `entrypoints/offline_cli.py` (online preparation).
+(offline installation), and `entrypoints/offline_cli.py` (online preparation).
+`application/runtime_prefix.py` selects uv, offline conda or venv for CPython 3.12.
+Run conda with a temporary private home and environment registry under the runtime root and
+use only its `.conda-pkgs/` offline cache. Older conda may ignore `CONDA_REGISTER_ENVS=false`.
+Fall back to venv if isolation fails or the private cache cannot supply Python 3.12.
+Create prefixes at the final path, install locked wheels with controller pip `--python`, and
+publish a checked `runtime.json` atomically. Maintain separate model/backend bindings. Verify
+the interpreter, prefix and installed content before reuse or deployment. Run probes and workers
+with `-I -B`; the bootstrap loads only the service's product code. Never use another model's prefix.
 Keep these separate from model activation and the worker protocol. No archive-provided scripts,
 venv copies or global pip installs are allowed. Network configuration belongs to the downloader
 process, never a manifest or persisted credential. See [offline package design/use](offline-packages.md).

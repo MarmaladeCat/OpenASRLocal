@@ -6,6 +6,13 @@ Windows SCM, Linux systemd and Docker host the same HTTP/WS application and bili
 A started listener is distinct from model readiness reported by `/v1/service`.
 The default listener is `127.0.0.1:10095`; initialize management in `/admin`, then create recognition keys.
 
+**First launch:** keep the port on loopback or limit access to the administrator through a
+trusted tunnel until setup is complete. The first successful submission sets the password.
+Let the owner type it twice in **Create management password**. Launchers, provisioning scripts
+and monitoring should use `/health` for liveness; do not call `/v1/admin/auth/setup` or distribute
+an initial password. Reuse the same configuration path and its `.auth.sqlite3` database across
+upgrades. If the sign-in screen appears, use the existing password; change it after signing in.
+
 ## Windows MSI
 
 Install `OpenLocalASR_0.15.1_windows_amd64.msi`. The installer places private Python and application
@@ -79,11 +86,35 @@ Do not copy venvs between machines. Uninstallation does not delete these private
 Use Compose with persistent data/model volumes for Docker; GPU hosting requires compatible drivers
 and container device integration. Native Windows/Linux use their own compatible drivers.
 
+For a fresh Linux amd64 instance, build the control-only image from the updated product checkout
+or load the matching image from the deployment kit. The example exposes one reserved GPU to the
+container; set `GPU_UUID` to its full `GPU-…` value. Omit `--gpus` for CPU-only hosting.
+
+```bash
+python scripts/build.py --deployment docker --arch amd64 --engine none
+docker run -d --name localasr-checked -p 127.0.0.1:10195:10095 \
+  --gpus "device=${GPU_UUID:?set GPU_UUID}" -e NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+  -v localasr-state:/var/lib/OpenASR/localasr -v localasr-models:/models \
+  openlocalasr:0.15.1-linux-amd64-none-cpu
+```
+
+The image suffix describes the control package. In `/admin` choose the **CUDA** download target,
+include complete environments, then deploy with **Automatic** and `cuda:0` inside this container.
+For an upgrade preserve the existing state and model mounts at the same paths and replace the
+container during maintenance. A restart alone cannot add GPU access. Never share writable state
+between two running services. If the old job has no usable binding, import its archive again.
+
+Check `nvidia-smi -L` on the host and `docker exec localasr-checked nvidia-smi -L` inside.
+If only the latter fails, check NVIDIA Container Toolkit, device requests and driver capabilities.
+`GET /v1/devices` is inventory only. Check the selected environment's Torch build, `device_available`
+and the final replica `placement` in `GET /v1/deployments`. A driver or CUDA incompatibility can
+still fail at kernel launch or model evaluation. Confirm recognition with real audio.
+
 To choose GPUs inside LocalASR, expose all cards with Docker `--gpus all` (or the GPU Compose
 template's `count: all`) and leave `CUDA_VISIBLE_DEVICES` unset on the control service.
 Set `CUDA_DEVICE_ORDER=PCI_BUS_ID` for predictable numeric ordering, or use the UUID shown on
-the status page. In a model's **Replica devices**, enter `cuda:0`, `cuda:5`, or a comma-separated
-list such as `cuda:0,cuda:1`, then deploy. Visibility does not load models on every card:
+the status page. Check the GPUs on the model card, or enter an ordered list such as `cuda:0,cuda:1`
+under **Advanced settings → Replica devices**, then deploy. Visibility does not load models on every card:
 only the selected replicas allocate model memory. A single model is not sharded across cards.
 When changing a container from one exposed card to all cards, preserve existing physical placement
 with `cuda:GPU-<UUID>` before recreating it; its previous `cuda:0` may identify a different card afterward.

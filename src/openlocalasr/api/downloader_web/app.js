@@ -23,6 +23,7 @@ Object.assign(zh, {
   total:'资源总大小（共享依赖去重）', preparingPlan:'正在核实版本与文件大小', prepared:'清单已核实',
   inventory:'核实模型文件', dependencies:'准备完整环境依赖', packaging:'校验并生成导入包',
   queued:'排队中', running:'执行中', ready:'已完成', error:'失败', cancelled:'已取消', starting:'准备中',
+  installing:'正在安装独立环境', target_install_required:'目标平台不同，将在导入时自动安装并检查',
   models:'模型下载', complete:'完成', preparing:'准备中', checking:'校验中', steps:'阶段',
   noJobs:'还没有下载任务', cancel:'取消任务', download:'保存导入包', retry:'请修正错误后重新核实',
   wheelMissing:'未找到匹配版本产品 wheel。请使用最新独立下载器，或提供 --product-wheel。',
@@ -37,7 +38,7 @@ Object.assign(zh, {
   realtimeBadge:'Realtime · 原生实时', segmentedBadge:'非 Realtime · WS 分段预览', auxiliaryBadge:'非 Realtime · 标点',
   adapter:'运行适配器（评测、文件和依赖对应此选项）', taskDirectory:'本任务目录', componentProgress:'组件下载进度',
   selectTarget:'请选择目标 OpenLocalASR 系统 / 架构',
-  importLocal:'导入本机', importStarted:'正在后台导入；请到“离线导入包”查看结果并安装环境。',
+  importLocal:'导入本机', importStarted:'正在后台导入并检查配套环境；请到“离线导入包”查看结果。',
   returnAdmin:'返回环境安装', embeddedTitle:'模型与环境下载',
   model:'模型', verifyStage:'核实清单', downloadStage:'下载资源', packageStage:'校验打包',
   filterJobs:'筛选任务', allJobs:'全部任务', activeJobs:'进行中', resourceProgress:'资源进度',
@@ -90,6 +91,7 @@ const en = {
   total:'Total resource size (shared dependencies deduplicated)', preparingPlan:'Verifying versions and file sizes', prepared:'Inventory verified',
   inventory:'Verify model files', dependencies:'Prepare complete environment', packaging:'Verify and create import package',
   queued:'Queued', running:'Running', ready:'Completed', error:'Failed', cancelled:'Cancelled', starting:'Starting',
+  installing:'Installing private environment', target_install_required:'Different target: installation and checks run automatically on import',
   models:'Model download', complete:'Complete', preparing:'Preparing', checking:'Checking', steps:'steps',
   noJobs:'No download jobs yet', cancel:'Cancel', download:'Save import package', retry:'Correct the error and prepare again',
   wheelMissing:'Matching product wheel not found. Use the latest standalone downloader or provide --product-wheel.',
@@ -107,7 +109,7 @@ const en = {
   environmentProxy:'Use process proxy environment', nextModels:'Next: select models', newTask:'Arrange another task',
   backJobs:'Back to tasks', adapter:'Runtime adapter (measurements, files and dependencies follow this choice)',
   taskDirectory:'Task directory', componentProgress:'Component download progress',
-  importLocal:'Import into this service', importStarted:'Import started. Open Offline packages to view results and install environments.',
+  importLocal:'Import into this service', importStarted:'Import and environment checks started. Open Offline packages to view results.',
   returnAdmin:'Return to environment installation', embeddedTitle:'Model and environment downloads',
   model:'Model', verifyStage:'Verify inventory', downloadStage:'Download resources', packageStage:'Check & package',
   filterJobs:'Filter tasks', allJobs:'All tasks', activeJobs:'In progress', resourceProgress:'Resource progress',
@@ -143,25 +145,35 @@ Object.assign(en, {settingsEyebrow:'CONNECTION & STORAGE', settingsIntro:'Choose
   imported:'Imported into this service', importPending:'Local import has not completed.', importResults:'Imported resources',
   snapshot:'Task source snapshot', retryHelp:'Retry keeps this task’s original sources. To use changed defaults, create a replacement task.',
   replacement:'New task with current defaults', settingsLink:'Network & storage settings',
+  legacySelection:'Some models are no longer offered. Review the selection or retry the original task to keep its exact files.',
   workHelp:'Shared caches use the work directory. Change it only when no task is active. Output can be set per task.',
   import:'Importing locally', running:'Running', packagingStage:'Build import package', reused:'Reused', light:'Light', dark:'Dark'});
 Object.assign(zh, {importStage:'导入本机', importWaiting:'导入时核实并发布到本机，成功后任务才完成。', imported:'已导入本机',
   importPending:'本机导入尚未完成。', importResults:'已导入资源', snapshot:'本任务来源快照',
   retryHelp:'重试沿用本任务原来源。更改默认设置后，请新建替代任务以应用新来源。', replacement:'用当前默认设置新建任务',
+  legacySelection:'部分模型已不再提供。请重新确认选择，或重试原任务以保留原始文件版本。',
   settingsLink:'网络与存储设置', workHelp:'共享缓存使用工作目录，仅在没有活动任务时可更改；输出目录可按任务指定。',
   import:'导入本机中', running:'执行中', packagingStage:'生成导入包', reused:'已复用', targetDirectory:'导入包输出目录（绝对路径）'});
 if (embedded) {
   Object.assign(zh, {title:zh.embeddedTitle, quit:zh.returnAdmin,
     targetPlatform:'当前服务宿主系统 / 架构',
-    ordersHelp:'任务依次核实、下载、生成导入包并导入本机。安装环境是独立操作，关闭页面不会停止任务。',
+    ordersHelp:'任务依次核实、下载、生成导入包并导入本机。完整包按模型安装环境，关闭页面不会停止任务。',
     footer:'LocalASR 内置下载 · 与独立下载器共用同一流程',
     wheelMissing:'服务缺少匹配版本产品 wheel；请配置 OPENLOCALASR_WHEELHOUSE 或使用完整安装包。'});
   Object.assign(en, {title:en.embeddedTitle, quit:en.returnAdmin,
     targetPlatform:'Current service host OS / architecture',
-    ordersHelp:'Verify, download, build a package and import locally, in order. Environment installation is separate. Closing this page leaves tasks running.',
+    ordersHelp:'Verify, download, build a package and import locally, in order. Complete packages install per-model environments. Closing this page leaves tasks running.',
     footer:'Built-in LocalASR downloads · Shared standalone workflow',
     wheelMissing:'Service product wheel missing; configure OPENLOCALASR_WHEELHOUSE or use a complete installer.'});
 }
+Object.assign(en, {exportedFile:'Exported package on the downloader host', copyPath:'Copy file path',
+  copyDirectory:'Copy directory', copied:'Copied', manualCopy:'Select the path and copy it manually.',
+  importHint:'In LocalASR → Offline packages, paste the full path if the service can read it. Otherwise transfer the file or upload it.',
+  missingExport:'Export unavailable on this host. The file may have been moved or changed.'});
+Object.assign(zh, {exportedFile:'已导出到下载器所在机器', copyPath:'复制文件路径',
+  copyDirectory:'复制目录', copied:'已复制', manualCopy:'请选中路径手动复制。',
+  importHint:'若 LocalASR 服务能读取此文件，在“离线导入包”粘贴完整路径即可。否则请先传输文件或上传导入。',
+  missingExport:'当前机器上无法使用此导出包，文件可能已移动或变更。'});
 let locale = navigator.language.startsWith('zh') ? 'zh' : 'en';
 let catalog = [], selected = new Set(), jobs = [], reference = null;
 let audio = null, stopped = false, polling = null, hasWheel = false, savedSettings = null;
@@ -668,7 +680,7 @@ function jobProgress(job) {
   const verified = Object.values(job.verification || {}), components = componentRows(job);
   const terminal = ['error','cancelled','paused','stopped'].includes(job.status);
   let text = t('queued');
-  if (job.status === 'ready') text = t(job.import_result ? 'imported' : 'finished');
+  if (job.status === 'ready') text = t(job.import_result ? 'imported' : job.export_path ? 'finished' : 'ready');
   else if (job.status !== 'queued') {
     if (stage === 'verification') text = `${t('verifiedItems')} · ${verified.filter(item => item.state === 'ready').length} / ${verified.length || '—'}`;
     else if (stage === 'packaging') text = `${t(job.auto_import ? 'packagingStage' : 'packageStage')} · ${size(job.received)} / ${size(job.total)}`;
@@ -733,6 +745,7 @@ function renderJobs() {
     head.setAttribute('aria-label', t('viewTask') + ' · ' + job.plan.models.map(m => m.title).join(' · '));
     head.append(node('h3', job.plan.models.map(m => m.title).join(' · ')), node('span', t(job.status) + (job.status === 'running' ? ' · ' + t(job.state === 'retrying' ? 'retrying' : job.phase) : ''), 'status-badge ' + job.status));
     el.append(head, resourceCounts(job), stageTrack(job), jobProgress(job));
+    showExport(el, job);
     if (job.error) el.append(node('p', job.error, 'error'));
     el.append(node('code', job.id), node('p', `${job.plan.target.os} / ${job.plan.target.arch}`, 'small'));
     jobActions(el, job);
@@ -741,6 +754,32 @@ function renderJobs() {
   if (!$('jobs').children.length) $('jobs').append(node('p', t(downloads.length ? 'noMatchingJobs' : 'noJobs'), 'empty-state'));
   renderJobDetail(); renderSteps();
   restoreTaskFocus($('jobs'), focused, $('newTask'));
+}
+function showExport(el, job) {
+  if (job.status !== 'ready' || job.kind === 'preparation') return;
+  if (!job.export_path) { el.append(node('p', t('missingExport'), 'error')); return; }
+  const box = node('div', undefined, 'export-location');
+  const code = node('code', job.export_path), controls = node('div', undefined, 'actions');
+  const feedback = node('span', '', 'small'); feedback.setAttribute('role', 'status');
+  for (const [label, value] of [['copyPath', job.export_path], ['copyDirectory', job.export_directory]]) {
+    const copy = action(t(label), async () => {
+      let copied = false;
+      try { await navigator.clipboard.writeText(value); copied = true; }
+      catch {
+        // Plain HTTP or a denied clipboard permission: keep a manual selection.
+        const range = document.createRange(), selection = window.getSelection();
+        range.selectNodeContents(code); range.setEnd(code.firstChild, value.length);
+        selection.removeAllRanges(); selection.addRange(range);
+        try { copied = document.execCommand('copy'); } catch { /* manual copy */ }
+      }
+      feedback.textContent = copied ? `${t(label)} · ${t('copied')}` : t('manualCopy');
+    });
+    copy.dataset.control = label + '-' + job.id;
+    controls.append(copy);
+  }
+  controls.append(feedback);
+  box.append(node('strong', t('exportedFile')), code, controls, node('p', t('importHint'), 'small'));
+  el.append(box);
 }
 function jobActions(el, job) {
   const message = operationMessages.get(job.id);
@@ -753,7 +792,7 @@ function jobActions(el, job) {
     const button = action(t(operation), async () => { await unlockAudio(); await api('/api/jobs/' + job.id + '/' + operation, 'POST', {}); if (operation === 'delete') beep('attention'); await refresh(); });
     button.dataset.control = operation + '-' + job.id; controls.append(button);
   };
-  if (job.status === 'ready') {
+  if (job.status === 'ready' && job.export_path) {
     if (embedded && !job.import_result) {
       const button = action(t('importLocal'), async () => {
         await api('/api/jobs/' + job.id + '/import', 'POST', {});
@@ -776,12 +815,16 @@ function jobActions(el, job) {
     const settings = action(t('settingsLink'), () => openView('settings'));
     settings.dataset.control = 'settings-' + job.id;
     const replacement = action(t('replacement'), async () => {
-        savedSettings = await api('/api/settings'); defaultsMode = false; restoreSettings();
-        wizardStarted = true; suspendedDraft = null;
-        selected = new Set(job.plan.models.map(model => model.id));
+        const models = job.plan.models.map(model => model.id);
+        await openView('new', null, null, models);
         $('includeEnvironments').checked = job.plan.environments.length > 0;
-        $('backend').value = job.plan.environments.some(group => group.recipe.device === 'cuda') ? 'cuda' : 'cpu';
-        $('wizardNav').hidden = false; $('nextModels').hidden = false; invalidate(); tab('network');
+        // A replacement carries the original target; a plain New task uses defaults.
+        const devices = job.plan.models.map(model => model.device).filter(Boolean);
+        if (devices.length && models.length === selected.size) {
+          $('backend').value = devices.includes('cuda') ? 'cuda' : 'cpu';
+          $('backend').onchange();
+        }
+        if (models.length !== selected.size) notice(t('legacySelection'), true, $('network'));
       });
     replacement.dataset.control = 'replacement-' + job.id;
     controls.append(settings, replacement);
@@ -844,6 +887,7 @@ function renderJobDetail() {
     node('p', `${t(job.status)} · ${job.plan.target.os} / ${job.plan.target.arch}`));
   if (job.created_at) el.append(node('p', `${t('created')} · ${new Date(job.created_at * 1000).toLocaleString(locale)}`, 'small'));
   el.append(resourceCounts(job), stageTrack(job), jobProgress(job));
+  showExport(el, job);
   if (job.error) el.append(node('p', job.error, 'error'));
   const stage = detailStage ?? ({verification:1, download:2, packaging:3, import:4, complete:job.auto_import ? 4 : 3}[stageOf(job)] ?? 1);
   if (stage === 0) {
@@ -873,8 +917,9 @@ function renderJobDetail() {
   }
   }
   if (stage === 3) {
-    el.append(node('h3', t(job.auto_import ? 'packagingStage' : 'packageStage')), node('code', job.export_directory || job.directory));
-    if (job.result) el.append(node('p', `${job.result.filename} · ${size(job.result.bytes)}`));
+    el.append(node('h3', t(job.auto_import ? 'packagingStage' : 'packageStage')));
+    if (job.status !== 'ready' && job.export_directory) el.append(node('p', t('targetDirectory')), node('code', job.export_directory));
+    if (job.status === 'ready') for (const runtime of job.result?.runtimes || []) el.append(node('p', `${runtime.model} · ${runtime.provider || ''} ${t(runtime.status)}`));
   }
   if (stage === 4) {
     el.append(node('h3', t('importStage')), node('p', t(job.import_result ? 'imported' : 'importPending')));
@@ -882,11 +927,12 @@ function renderJobDetail() {
       const result = job.import_result;
       for (const model of result.models || []) el.append(resourceLabel('model', model.id), node('p', t(model.status)));
       for (const environment of result.environments || []) el.append(resourceLabel('environment', environment.name));
+      for (const runtime of result.runtimes || []) el.append(node('p', `${runtime.model} · ${runtime.provider} · ${t(runtime.status)}`));
     } else if (job.stage === 'import' && job.status === 'running') el.append(node('p', t('importWaiting')));
   }
   jobActions(el, job);
   const directory = details(t('taskDirectory'), [node('code', job.directory || '—')]); directory.dataset.detail = 'directory'; el.append(directory);
-  if (job.result?.sha256) el.append(node('code', 'SHA-256 ' + job.result.sha256));
+  if (job.status === 'ready' && job.export_path && job.result?.sha256) el.append(node('code', 'SHA-256 ' + job.result.sha256));
   if (sameJob) for (const item of el.querySelectorAll('details[data-detail]')) if (expanded.has(item.dataset.detail)) item.open = expanded.get(item.dataset.detail);
   restoreTaskFocus(el, focused, $('backJobs'));
 }
@@ -927,12 +973,17 @@ async function refresh(initial = false, signal) {
 }
 function renderConfirmation() {
   $('confirmationBody').replaceChildren(facts([[t('targetPlatform'), $('targetPlatform').value],
+    [t('backend'), $('backend').value.toUpperCase()],
     [t('targetDirectory'), $('targetDirectory').value], [t('pypi'), $('indexUrl').value],
     [t('hfSource'), $('hfEndpoint').value], [t('torchIndex'), $('torchIndex').value || t('automatic')],
     [t('workDirectory'), $('workDirectory').value],
     [t('connectionMode'), t({direct:'direct',proxy:'explicitProxy',environment:'environmentProxy'}[$('connectionMode').value])],
     ...($('connectionMode').value === 'proxy' ? [[t('proxy'), safeSource($('proxy').value)]] : [])]));
-  for (const id of selected) $('confirmationBody').append(node('p', catalog.find(item => item.id === id)?.title || id));
+  for (const id of selected) {
+    const item = catalog.find(item => item.id === id);
+    const device = item?.execution.devices.includes($('backend').value) ? $('backend').value : 'cpu';
+    $('confirmationBody').append(node('p', `${item?.title || id} · ${device.toUpperCase()}`));
+  }
   $('confirmTask').disabled = !selected.size || !targetValue();
 }
 $('review').onclick = () => { if (validateTarget(true)) tab('confirmation'); };
@@ -952,9 +1003,20 @@ $('quit').onclick = () => perform($('quit'), async () => {
   closeSources(); stopSounds(); pageConnection.close(t('closed'));
 });
 for (const id of ['search','category','languageFilter']) $(id).addEventListener(id === 'search' ? 'input' : 'change', renderCatalog);
-for (const id of ['backend','includeEnvironments']) $(id).onchange = invalidate;
+$('includeEnvironments').onchange = invalidate;
+$('backend').onchange = () => {
+  const source = $('torchSource').value;
+  if (['cpu','cu124','cu128'].includes(source) && (source === 'cpu') !== ($('backend').value === 'cpu')) {
+    $('torchSource').value = 'auto'; sourceControls(); settingsState();
+  }
+  invalidate();
+};
 for (const id of ['recipes','hfEndpoint','indexUrl','torchIndex','proxy','targetDirectory','workDirectory']) $(id).oninput = () => { networkChanged(); settingsState(); };
-for (const id of ['torchSource','connectionMode','targetPlatform']) $(id).onchange = () => { networkChanged(); sourceControls(); settingsState(); };
+for (const id of ['torchSource','connectionMode','targetPlatform']) $(id).onchange = () => {
+  if (id === 'torchSource' && !defaultsMode && ['cpu','cu124','cu128'].includes($('torchSource').value))
+    $('backend').value = $('torchSource').value === 'cpu' ? 'cpu' : 'cuda';
+  networkChanged(); sourceControls(); settingsState();
+};
 for (const id of ['mirror','hfSource']) $(id).onchange = () => {
   // Preset selection does not change probe destinations or the connection policy.
   // Keep this opening's pending measurement, observations and keyboard focus.
@@ -1007,8 +1069,10 @@ async function openView(view, id, stage = null, models = []) {
     $('wizardNav').hidden = true; $('nextModels').hidden = true; tab('network');
   } else if (view === 'new') {
     savedSettings = await api('/api/settings'); defaultsMode = false; restoreSettings();
+    notice('', false, $('network'));
     wizardStarted = true; suspendedDraft = null;
-    $('backend').value = 'cpu'; $('includeEnvironments').checked = true;
+    $('backend').value = /\/cpu\/?$/.test(savedSettings.network.torch_index) ? 'cpu' : 'cuda';
+    $('includeEnvironments').checked = true;
     selected = new Set(models.filter(id => catalog.some(item => item.id === id)));
     $('wizardNav').hidden = false; $('nextModels').hidden = false; invalidate(); tab('network');
   } else {

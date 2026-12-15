@@ -53,11 +53,17 @@ Then:
 
 1. **Service status** shows readiness, active model and hardware (CPU or a discovered CUDA index),
    local available models and enabled downstream-key count; active recognition sessions are separate.
-2. **Available models** marks local models with a green edge and selected cards with an accent outline.
+2. In **Available models**, **Available locally** means the service found the model files. Check each
+    card's environment separately. **Available to download** lists selectable models without local files.
+   Use **Browse downloads** and **Back to local models** to move between the groups without losing
+   your search or selections. Cards summarize languages, file size and environment availability.
+   Open **Model details** for the inference mode, runtime versions, language list and CER/WER/RTF.
+   Opening details does not select a download. Details stay open during status refreshes.
    Task cards show their unique ID, actual stage, per-resource progress and terminal errors.
    Open a stage or **Task details** for the shared downloader's full inventory and progress view.
-    Select multiple uninstalled cards, review editable basic/network settings and confirm to download models and
-   their environments as one FIFO task. Successful downloads import automatically. Offline users
+   Choose **Select for download** on one or more cards, review basic/network settings and confirm to download models and
+   their environments as one FIFO task. The default target is CUDA, even on a download machine
+   without a GPU. Choose CPU for CPU packages. Successful downloads import automatically. Offline users
    can upload the downloader's tar.bz2 or a legacy ZIP; import results remain visible.
    **Network & storage settings** opens the same settings used by the downloader: PyPI, Hugging Face,
    PyTorch, direct/explicit/process proxy, shared work directory and package output directory.
@@ -70,16 +76,17 @@ Then:
     See [download sources](download-sources.md) for presets and backend RTT. New installations
     default to Direct. The logo returns to service status; version/protocol and backend RTT stay
     at the lower left.
-3. In **Model deployment**, select one local model card and a discovered device. Configure its name,
-   supported precision and capacity. Engine/environment follow the model and CPU/CUDA backend.
-   Install the paired or imported environment if needed; Qwen uses its own Transformers environment.
-   The default submits exactly one device. Historical multi-replica profiles are available only through
-   **Advanced replicas → Enable multiple replicas**. Download commands for missing or local models
-   remain available in a separate selector under **Available models → Download commands**.
+3. In **Model deployment**, choose devices directly on each model's card. New CUDA-capable profiles
+   start on `cuda:0` when visible; CPU-only models and hosts without visible GPUs start on CPU.
+   Select more GPUs to serve concurrent sessions with one full replica per card, not model sharding.
+   Each card keeps its own edits. **Advanced settings** contains the public name, precision, capacity,
+   compatible environments, repeated devices, hotwords and additional named profiles.
    GPU choices distinguish index (`cuda:0`) and stable UUID (`cuda:GPU-…`) bindings. Editing preserves
    the saved form exactly; a UUID follows its discovered GPU when indices change. A missing device
    stays selected and blocks saving until it returns or you explicitly select another device.
-4. Click **Deploy & activate** to save, select and actually load the model onto its configured hardware.
+4. Click **Deploy & activate** to save and load. The default single mode loads only the active profile;
+   **Save without switching** keeps another profile on standby. In shared mode all saved profiles
+   load and activation selects the default. Read the live replica badges separately from the device draft.
 5. Wait for `ready`; each replica first completes one warmup and three timed synthetic-audio inferences.
    **Evaluation results** shows load time, median inference, RTF and historical FLEURS references separately.
    Synthetic speed is not speech accuracy; historical results do not measure this computer.
@@ -174,9 +181,11 @@ Use `openlocalasr-download --help` for installation options. Refresh `/settings`
 | `zipformer_zh_en` | Native streaming | Chinese and English on CPU |
 | `firered_asr2` | Segmented | FireRedASR2-AED, Chinese dialects and code switching |
 | `fun_asr_nano` | Segmented | Fun-ASR-Nano-2512, Chinese, English and Japanese |
-| `qwen3_asr_0_6b` | Segmented | Smaller Qwen3-ASR |
+| `qwen3_asr_06b` | Segmented | Qwen-ASR toolkit, context keywords and language selection |
 | `vibevoice_asr` | Segmented | VibeVoice-ASR transcript only; HTTP retains its 60-second cap, with no speaker track |
 
-These seven installers reuse pinned Hub cache entries first and otherwise download directly from `https://hf-mirror.com` without system proxies. Only verified inference assets are installed; runtime is offline. The four WeNet U2 models also use native streaming. SenseVoice, Paraformer, Parakeet TDT v3, Whisper turbo and Qwen3-ASR 1.7B use segmented decoding here.
+Use the [downloader](offline-packages.md) for Qwen3-ASR 0.6B. Keep existing Transformers
+profiles and packages under their original `qwen3_asr_0_6b` ID. Their files are not interchangeable.
+The other six installers reuse pinned Hub cache entries first and otherwise download directly from `https://hf-mirror.com` without system proxies. Only verified inference assets are installed; runtime is offline. The four WeNet U2 models also use native streaming. SenseVoice, Paraformer, Parakeet TDT v3, Whisper turbo and Qwen3-ASR 1.7B use segmented decoding here.
 
 For the Linux x86-64 catalog use `bash scripts/setup.sh --cuda` (omit `--cuda` for CPU); build the four native WeNet runtimes with `bash scripts/build-wenet.sh`. CLI device policies are `cpu`, `single`, `all` or a comma-separated list of visible indices/UUIDs. Each selected GPU holds one replica for a different concurrent request. `/settings` selects an installed ASR; `/admin` also configures its deployment and queue. The Qwen `06b`/`17b` IDs use the separate qwen-asr engine and weights; the `_0_6b`/`_1_7b` IDs use the catalog Transformers environment. Zipformer works with its four core files; decoder hotwords additionally require the pinned `bpe.vocab`.

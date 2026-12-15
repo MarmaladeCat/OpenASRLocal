@@ -8,11 +8,14 @@ import uuid
 from pathlib import Path
 
 from ..storage.offline_bundle import MAX_UPLOAD, BundleStore
+from .environments import Environments
 
 
 class OfflineImports:
-    def __init__(self, root, downloads):
+    def __init__(self, root, downloads, environments=None):
         self.store = BundleStore(root, downloads)
+        self.environments = environments or Environments(Path(root).parent / "runtimes")
+        self.importing = False
         self.jobs = {}
         self.tasks = set()
         self.uploading = False
@@ -22,7 +25,7 @@ class OfflineImports:
                 "max_upload_bytes": MAX_UPLOAD}
 
     async def upload(self, request):
-        if self.uploading or self.tasks:
+        if self.uploading or self.tasks or self.importing:
             raise RuntimeError("another bundle upload/import is running")
         if request.content_type not in {"application/zip", "application/x-bzip2", "application/octet-stream"}:
             raise ValueError("upload a ZIP or tar.bz2 package")
@@ -61,7 +64,7 @@ class OfflineImports:
                 path.unlink(missing_ok=True)
 
     def start_local(self, path):
-        if self.uploading or self.tasks:
+        if self.uploading or self.tasks or self.importing:
             raise RuntimeError("another bundle upload/import is running")
         path = Path(path)
         identifier = uuid.uuid4().hex
@@ -82,7 +85,7 @@ class OfflineImports:
             raise ValueError("Select a .zip or .tar.bz2 package file.")
         if ".." in Path(value).parts:
             raise ValueError("Parent traversal is not allowed in package paths.")
-        if self.uploading or self.tasks:
+        if self.uploading or self.tasks or self.importing:
             raise RuntimeError("another bundle upload/import is running")
         self.uploading = True
         path = None
@@ -200,12 +203,32 @@ class OfflineImports:
             for handle in reversed(handles):
                 kernel.CloseHandle(handle)
 
+    async def install_archive(self, path, on_manifest=None):
+        if self.importing or self.uploading:
+            raise RuntimeError("another bundle upload/import is running")
+        self.importing = True
+        publication = asyncio.create_task(asyncio.to_thread(self.store.import_bundle, path, on_manifest))
+        try:
+            try:
+                result = await asyncio.shield(publication)
+            except asyncio.CancelledError:
+                await publication
+                raise
+            result["runtimes"] = []
+            for entry in result["environments"]:
+                if "model" not in entry:
+                    continue
+                job = await self.environments.start_bundle(self.store, entry["name"])
+                checked = await self.environments.wait_ready(job)
+                result["runtimes"].append({**checked, "model": entry["model"], "device": entry["device"]})
+            return result
+        finally:
+            self.importing = False
+
     async def _import(self, path, job, *, remove=True):
         try:
-            result = await asyncio.to_thread(self.store.import_bundle, path,
-                                            lambda manifest: job.update(
-                                                models=[item["id"] for item in manifest["models"]],
-                                                status="importing"))
+            result = await self.install_archive(path, lambda manifest: job.update(
+                models=[item["id"] for item in manifest["models"]], status="importing"))
             job.update(status="ready", result=result)
         except Exception as error:
             job.update(status="error", error=str(error) if isinstance(error, (ValueError, RuntimeError))

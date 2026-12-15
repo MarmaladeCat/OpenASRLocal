@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from openlocalasr.domain.model_registry import load_catalog
+from openlocalasr.domain.model_registry import LEGACY_MODELS, load_catalog
 from openlocalasr.storage.model_catalog import ModelDownloads, safe_extract
 from openlocalasr.storage.model_inventory import WENET_REPO, wenet_inventory
 
@@ -85,7 +85,7 @@ class DownloadTests(unittest.TestCase):
 
         downloads._update = record
         self.assertEqual(
-            {entry["name"] for entry in downloads.entries([])}, set(load_catalog(self.root))
+            {entry["name"] for entry in downloads.entries([])}, set(load_catalog(self.root)) - LEGACY_MODELS.keys()
         )
         self.assertFalse(downloads.entries([])[0]["installed"])
         downloads.start(NAME)

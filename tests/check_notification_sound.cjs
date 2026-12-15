@@ -39,6 +39,9 @@ module.exports = async (page, job, output) => {
   let state={...job,status:'queued'};
   await page.route('**/api/jobs',route=>route.request().method()==='GET'?route.fulfill({json:{jobs:[state]}}):route.continue());
   await page.evaluate(async()=>{
+    // The fixture drives each refresh explicitly. Suspend the periodic probe
+    // so it cannot supersede an in-flight read between two sound transitions.
+    pageConnection.setVisible(false);
     while(polling)await new Promise(resolve=>setTimeout(resolve,20));
     await refresh(true);
     window.soundCalls=[];
@@ -86,6 +89,7 @@ module.exports = async (page, job, output) => {
   assert.equal(await page.evaluate(()=>window.soundCalls.length),count,'gesture recovery has no backlog');
   await page.evaluate(()=>{beep=window.originalBeep;stopSounds();});
   await page.unroute('**/api/jobs');await refresh();
+  await page.evaluate(()=>pageConnection.setVisible(true));
   fs.writeFileSync(output,JSON.stringify({rendered,toggle:true,immediateStop:true,noProgressReplay:true,
     noPhaseCues:true,backgroundNoBacklog:true,gestureRecovery:true,
     scope:'OfflineAudioContext, controlled visibility fixture and isolated browser controls; no physical speaker acceptance'},null,2));

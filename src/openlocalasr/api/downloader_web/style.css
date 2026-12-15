@@ -145,6 +145,10 @@ aside>button { width:100%; }
 .job-progress { padding:14px 16px; border-radius:9px; background:var(--subtle); margin:14px 0; }
 .progress-summary { color:var(--text); font-weight:600; margin:0 0 6px; }
 .job-progress p:last-child { margin-bottom:0; }
+.export-location { padding:14px 16px; margin:14px 0; border:1px solid var(--line); border-radius:9px; }
+.export-location strong { color:var(--success); }
+.export-location code { white-space:pre-wrap; margin:8px 0; user-select:all; }
+.export-location p { margin:10px 0 0; }
 progress { width:100%; height:8px; accent-color:var(--accent); }
 .component { padding:14px 0; border-bottom:1px solid var(--line); }
 .component:last-child { border-bottom:0; }

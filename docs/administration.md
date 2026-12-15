@@ -25,17 +25,20 @@ source order. Sorting persists through refresh, language changes and reference-g
 it does not change the published measurements.
 
 Set a writable `OPENLOCALASR_DATA`, then start the service. The default address is `127.0.0.1:10095`.
-Open `/admin` and initialize a management password (12–1024 characters), confirming it on first launch.
+Until setup is complete, allow only the owner to access the service. Open `/admin`, enter
+a management password (12–1024 characters) twice and choose **Create password and sign in**.
+No password is assigned. Only one setup can succeed; other open setup pages return to sign-in.
 Subsequent visits log in with that password. A 30-minute Bearer session stays only in page/server memory,
 not browser storage. Logout invalidates it; restart invalidates all sessions. Change the password in
-**Access & keys** to invalidate other management sessions. Only a salted scrypt password hash is persisted.
+**Downstream management** to invalidate other management sessions. Only a salted scrypt password hash is persisted.
 Configuration files contain no credentials; `OPENLOCALASR_API_KEY` no longer authenticates the server.
 Management and recognition use separate Bearer credentials. HTML/assets, `/health` and setup/login
 endpoints are public; setup uses a short-lived page challenge. Remote management uses an HTTPS reverse
 proxy forwarding both HTTP and WS, or an SSH tunnel. The server never opens a local desktop window.
 
 An empty installation starts unconfigured, without downloading a default model. Select a model,
-prepare its paired environment, and choose **Deploy & activate**. Qwen3-ASR uses its own Transformers adapter;
+prepare its paired environment, and choose **Deploy & activate**. Use the Qwen-ASR toolkit for
+`qwen3_asr_06b` and native Transformers for `qwen3_asr_1_7b`;
 whisper.cpp is a design reference, not a dependency. AMD/Intel GPU execution is not enabled by
 the current CPU/CUDA package selectors.
 
@@ -75,47 +78,52 @@ Installing CUDA packages on a machine without a GPU is preparation only, not CUD
 ## Browser workflow
 
 - **Service status:** inspect the active model, readiness/errors, sessions, queue and CPU/GPU inventory.
-- **Model selection:** search the catalog, download weights or choose a model to configure.
+- **Available models:** search local files and downloadable models, then open a local deployment card.
+  Expand **Model details** for runtime versions, supported languages, inference mode and benchmark results.
   Complete offline artifacts belong under `models/<catalog-id>`; downloading does not activate them.
-- **Model settings:** deploy named profiles and select the active one. Engine and supported precision,
+- **Model deployment:** deploy named profiles and select the active one. Engine and supported precision,
   language and hotword options come from the model. Replica devices determine CPU/CUDA; there is no
-  independent engine/environment picker. `runtime: "auto"` selects `<model-engine>-<backend>` when
-  installed, otherwise the packaged/local interpreter. Models without a managed installer use their
-  packaged or locally configured runtime. An installation/import check is not inference readiness.
-- **Paired environment:** install from the selected model's settings. Online installation downloads
+  independent engine picker. `runtime: "auto"` prefers the model's checked CPU/CUDA binding.
+  A damaged binding requires repair by re-import. With no binding, legacy paired environments,
+  explicitly configured interpreters and engine-equipped packages are supported.
+- **Paired environment:** install from the model card's **Advanced settings**. Online installation downloads
   dependencies; the offline checkbox restricts pip to the release wheelhouse. Only engines whose
   complete dependencies are present can install offline. The installed product must have
   `OPENLOCALASR_WHEELHOUSE` pointing to its release wheels; installed service hosts set it automatically.
   Source checkouts can install from their own project metadata. Installation requires Python 3.12.
 - **Check environment:** verifies library imports and device availability, not model inference.
   CUDA environments may be installed with `device_available: false` and checked again on a GPU host.
-  Managed environments are in `runtimes/<engine>-<backend>/`; job progress and bounded pip output
+  Managed environments are in `runtimes/<environment-name>/`; job progress and bounded pip output
   are shown. Failed installations created by the job are removed. Stop the service before manually
   removing or replacing a managed environment; do not move venvs between machines.
 - **Deployment capacity:** choose the public name, artifact, replica devices, supported precision,
   threads, bounded queue, loading deadline, default language/hotwords and offline/download policy.
   One replica means one simultaneous inference session. **Deploy & activate** saves the profile and loads
-  it on the selected hardware. The HTTP API may also save standby profiles without `activate: true`.
+  it on the selected hardware. **Save without switching** preserves the current default and, in single
+  mode, leaves the other profile on standby. Shared mode loads all saved profiles. Use **New profile**
+  to keep a second configuration for the same model; use a unique public name.
   Updating or removing drains active sessions first. Edit/save a failed deployment to retry.
 - **Existing environments:** set an absolute `python` interpreter path in the local config instead
   of `runtime`. HTTP does not accept executable paths; editing a locally configured deployment
-  preserves its interpreter while the model stays unchanged. Changing model or devices in the browser
-  switches to automatic pairing. Leaving both blank in a local configuration uses the service interpreter
+  preserves its interpreter while the model stays unchanged. An explicit incompatible runtime must be
+  changed before saving. Leaving both blank in a local configuration uses the service interpreter
   (including engines bundled in its package). Explicit managed runtime names remain validated for compatibility.
 - **Appearance:** Material, GitHub, Nord and Rosé Pine themes with light/dark/system modes.
   Language and appearance preferences stay in this browser; navigation and language changes retain form drafts.
 
 ### Imported environments and GPU selectors
 
-After installing an offline environment, choose its full fingerprinted name in **Select compatible
-environment**. Automatic selection only targets the standard `<engine>-<backend>` name; it does not
-choose a custom imported environment. Changing replica devices keeps an explicitly selected environment
-when it remains compatible. Incompatible CPU-only environments reset to Automatic on a CUDA change.
+Use **Automatic** for an imported model package. CPU prefers the CPU binding and may reuse that
+model's CUDA build with GPUs hidden. GPU deployments require a CUDA build. To pin an older
+compatible build or use an unbound dependency package, select its full fingerprinted name.
 
 GPU indices refer to the devices visible inside the service/container, not the host's full list.
 A container exposing just one physical GPU uses `cuda:0`; `cuda:1` is not a second alias for that card.
-The status page also shows UUIDs for comparison with the host inventory. Multiple comma-separated GPU
-selectors create one complete model replica per card; they do not split a model across GPUs.
+New compatible profiles select `cuda:0` if discovered. Select several GPU checkboxes to create
+one full replica per card. **Advanced settings** accepts exact UUIDs and repeated, ordered selectors.
+UUID bindings follow the GPU across index changes, including when two GPUs have the same name.
+Adding a second GPU keeps the existing UUID; a new checkbox selection uses the current index.
+Switching cards or refreshing does not rewrite saved bindings. The replicas do not split one model.
 See [device placement and capacity](shared-service.md#devices-precision-and-capacity).
 
 ## Recognition keys and Portal

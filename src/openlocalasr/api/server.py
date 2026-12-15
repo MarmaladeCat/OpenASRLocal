@@ -194,7 +194,8 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
     if auth is None and administration:
         auth = ManagementAuth(administration.settings.path.with_suffix(".auth.sqlite3"))
     browser_auth = BrowserAuth(auth, listen_host) if auth else None
-    imports = OfflineImports(environments.root.parent / "offline-bundles", manager.downloads) if environments else None
+    imports = OfflineImports(environments.root.parent / "offline-bundles", manager.downloads,
+                             environments) if environments else None
     def service_description():
         state = manager.status()
         current = next((item for item in state.get("deployments", [])
@@ -291,6 +292,7 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
         from .downloader import open_queue, product_wheel, register_download_routes
 
         queue = open_queue(environments.root.parent / "downloads", product_wheel(environments.wheelhouse))
+        environments.remember_imports(imports.store, queue.jobs.values())
         register_download_routes(app, queue, prefix="/admin/downloads", imports=imports)
         async def close_imports(app):
             await imports.close()
@@ -307,9 +309,11 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
 
     async def models(request):
         catalog = load_catalog(manager.root) if hasattr(manager, "root") else {}
+        referenced = {d["model"] for d in administration.settings.data["deployments"]} if administration else set()
+        entries = manager.downloads.entries([], referenced=referenced)
         return web.json_response({**manager.status(), "servingMode": "shared" if administration and administration.shared else "single",
                                   "models_directory": str(getattr(manager.downloads, "root", "")),
-                                  "models": [{**item, "execution": execution(catalog[item["name"]])} for item in manager.downloads.entries([])
+                                  "models": [{**item, "execution": execution(catalog[item["name"]])} for item in entries
                                    if item["runtime"] in ENGINES and item["task"] == "asr"]})
 
     async def download_commands(request):
@@ -361,7 +365,8 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
         device = body.get("device", "cpu")
         if device not in profile["devices"] or profile["engine"] is None:
             raise ValueError("this model requires its packaged or locally configured runtime")
-        return web.json_response(environments.start(profile["engine"], device, body.get("offline", False)), status=202)
+        return web.json_response(environments.start(profile["engine"], device, body.get("offline", False),
+                                                    model=spec.name), status=202)
 
     async def activate(request):
         if administration:

@@ -5,6 +5,14 @@ import json
 import os
 import sys
 
+from ..application.runtime_prefix import isolated_env
+
+
+def gpu_uuid(value):
+    """Torch may omit the prefix used by nvidia-smi and CUDA_VISIBLE_DEVICES."""
+    value = str(value)
+    return value if value.startswith(("GPU-", "MIG-")) else "GPU-" + value
+
 
 def select_devices(policy, visible):
     if policy == "cpu":
@@ -34,10 +42,11 @@ async def devices(policy, runtime, python=None):
         return ["cpu"]
     probe = await asyncio.create_subprocess_exec(
         python or os.environ.get("OPENLOCALASR_INFERENCE_PYTHON", sys.executable),
-        "-c",
-        "import torch,json;print(json.dumps(['GPU-'+str(torch.cuda.get_device_properties(i).uuid)"
+        "-I", "-B", "-c",
+        "import torch,json;print(json.dumps([str(torch.cuda.get_device_properties(i).uuid)"
         " for i in range(torch.cuda.device_count())]))",
         stdout=asyncio.subprocess.PIPE,
+        env=isolated_env(),
     )
     try:
         output, _ = await asyncio.wait_for(probe.communicate(), 30)
@@ -47,4 +56,4 @@ async def devices(policy, runtime, python=None):
             await probe.wait()
     if probe.returncode:
         raise RuntimeError("Cannot enumerate CUDA devices in inference Python")
-    return select_devices(policy, json.loads(output))
+    return select_devices(policy, [gpu_uuid(uuid) for uuid in json.loads(output)])

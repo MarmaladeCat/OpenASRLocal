@@ -7,9 +7,11 @@ import os
 import secrets
 import socket
 import sys
+import sysconfig
 import time
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
+from importlib.machinery import PathFinder
 from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout
@@ -21,6 +23,7 @@ from ..domain.deployments import (
     device_environment,
     session_options,
 )
+from ..domain.environment_profiles import PROFILES
 from ..domain.model_registry import load_catalog
 from ..domain.model_settings import backend, engine_for, execution
 from ..foundation.paths import binary_path
@@ -29,6 +32,32 @@ from ..runtimes.devices import devices
 from ..runtimes.runtime_adapters import LibTorchRuntime
 from ..storage.model_catalog import ModelDownloads, local_capabilities, valid_weights
 from .benchmark import measure
+from .runtime_prefix import diagnostic, isolated_env
+
+
+async def replica_environment(requested, runtime, python):
+    """Expand UUID prefixes in the parent's order before narrowing any replica mask."""
+    parent = isolated_env()
+    mask = [part.strip() for part in parent.get("CUDA_VISIBLE_DEVICES", "").split(",")]
+    masked_uuids = any(t.startswith("GPU-") for t in mask) and any(d.startswith("cuda:") for d in requested)
+    masked_indices = any(t.isdigit() for t in mask) and any(d.startswith("cuda:GPU-") for d in requested)
+    if not (masked_uuids or masked_indices):
+        return parent
+    # Narrowing the raw mask first could expose a card after an invalid token.
+    try:
+        visible = await devices("all", runtime, python)
+    except (ValueError, RuntimeError, asyncio.TimeoutError) as error:
+        raise ValueError("Cannot enumerate CUDA devices; check the CUDA build, CUDA_VISIBLE_DEVICES, "
+                         "driver and Docker --gpus") from error
+    if len(visible) > len(mask) or len(set(visible)) != len(visible):
+        raise ValueError("CUDA enumeration does not match CUDA_VISIBLE_DEVICES")
+    for token, uuid in zip(mask, visible):
+        if token.isdigit():
+            continue
+        if not (token.startswith("GPU-") and len(token) > 4 and uuid.startswith(token)):
+            raise ValueError("CUDA enumeration does not match CUDA_VISIBLE_DEVICES")
+    parent["CUDA_VISIBLE_DEVICES"] = ",".join(visible)
+    return parent
 
 
 @dataclass
@@ -42,6 +71,9 @@ class Replica:
     requests: int = 0
     native_binary: bool = False
     stderr_task: object = None
+    stderr_tail: str = ""
+    runtime: str = ""
+    placement: dict = field(default_factory=dict)
     load_seconds: float = None
     benchmark: dict = field(default_factory=lambda: {"status": "pending"})
 
@@ -87,6 +119,7 @@ class ServiceManager:
                            "capabilities": local_capabilities(catalog[item.config.model], self.root / item.config.model),
                             "replicas": [{"device": r.device, "status": r.state,
                                           "sessions": int(r.busy), "requests": r.requests,
+                                          "runtime": r.runtime, "placement": r.placement,
                                           "load_seconds": r.load_seconds, "benchmark": r.benchmark}
                                          for r in item.replicas]})
         return result
@@ -119,7 +152,7 @@ class ServiceManager:
         if not spec or spec.task != "asr" or not valid_weights(self.root / name, spec.runtime):
             raise ValueError("select an installed ASR model")
         return Deployment(name=name, model=name, devices=await self.replica_devices(spec),
-                          auto_download=False)
+                          auto_download=False, runtime="auto")
 
     async def replica_devices(self, spec):
         if "cuda" not in capabilities(spec)["devices"]:
@@ -127,7 +160,13 @@ class ServiceManager:
         tokens = self.policy.split(",")
         if all(d == "cpu" or d.startswith("cuda:") for d in tokens):
             return tuple(tokens)
-        return tuple("cuda:" + d for d in await devices(self.policy, spec.runtime))
+        config = Deployment(spec.name, spec.name, devices=("cuda:0",), runtime="auto")
+        if self.environments:
+            await self.environments.migrate(spec.name, "cuda")
+            if runtime := self.runtime_name(config, spec):
+                await self.environments.verify(runtime)
+        python = self.inference_python(config, spec)
+        return tuple("cuda:" + d for d in await devices(self.policy, spec.runtime, python))
 
     def timeout(self, name):
         item = self.deployments.get(name)
@@ -146,7 +185,7 @@ class ServiceManager:
         spec = load_catalog(self.root).get(name)
         if not spec or spec.task != "asr":
             raise ValueError("unknown ASR model")
-        await self.deploy(Deployment(name=name, model=name))
+        await self.deploy(Deployment(name=name, model=name, runtime="auto"))
         self.active = name
 
     def validate(self, config, check_runtime=True):
@@ -162,20 +201,42 @@ class ServiceManager:
         if config.runtime and config.runtime != "auto" and check_runtime:
             if self.environments is None:
                 raise ValueError("runtime management is unavailable")
-            self.environments.resolve(config.runtime, spec.runtime, config.devices)
+            self.environments.resolve(config.runtime, spec.runtime, config.devices, spec.name)
         return spec
 
-    def inference_python(self, config, spec):
-        if config.runtime == "auto":
-            engine = engine_for(spec)
-            name = f"{engine}-{backend(config.devices)}"
-            if self.environments and any(item["name"] == name for item in self.environments.describe()["runtimes"]):
-                return self.environments.resolve(name, spec.runtime, config.devices)
-        elif config.runtime:
+    def runtime_name(self, config, spec):
+        if config.runtime not in ("auto", ""):
             if self.environments is None:
                 raise ValueError("runtime management is unavailable")
-            return self.environments.resolve(config.runtime, spec.runtime, config.devices)
-        return config.python or os.getenv("OPENLOCALASR_INFERENCE_PYTHON", sys.executable)
+            return config.runtime
+        if config.runtime == "auto" and not config.python and self.environments:
+            return self.environments.automatic(spec.name, engine_for(spec), backend(config.devices))
+        return ""
+
+    def inference_python(self, config, spec):
+        name = self.runtime_name(config, spec)
+        if name:
+            return self.environments.resolve(name, spec.runtime, config.devices, spec.name)
+        return self.local_python(config, spec)
+
+    def local_python(self, config, spec):
+        explicit = config.python or os.getenv("OPENLOCALASR_INFERENCE_PYTHON")
+        if explicit:
+            return explicit
+        if config.runtime == "auto" and self.environments:
+            # Retain deliberately engine-equipped Docker/native installations.
+            # Never use a user-site or PYTHONPATH hit to authorize fallback.
+            paths = [sysconfig.get_path(k) for k in ("purelib", "platlib")]
+            profile = PROFILES.get(engine_for(spec))
+            modules = list(profile["modules"]) if profile else []
+            if profile and (profile["torch"] or backend(config.devices) == "cuda"):
+                modules.extend(["torch", "torchaudio"])
+            available = (self.binary.is_file() if spec.runtime == "libtorch" else
+                         modules and all(PathFinder.find_spec(module, paths) for module in modules))
+            if not available:
+                raise ValueError(f"{spec.name}: no checked {backend(config.devices)} environment. "
+                                 "Download or import the complete package including dependencies.")
+        return sys.executable
 
     async def deploy(self, config):
         spec = self.validate(config, check_runtime=False)
@@ -206,20 +267,21 @@ class ServiceManager:
                             job = dict(self.downloads.jobs[spec.name])
                     if job["state"] != "ready":
                         raise ValueError(job["error"])
+            if config.runtime == "auto" and not config.python and self.environments:
+                await self.environments.migrate(spec.name, backend(config.devices))
+            runtime = self.runtime_name(config, spec)
+            if runtime:
+                await self.environments.verify(runtime)
+                python = self.environments.resolve(runtime, spec.runtime, config.devices, spec.name)
+            else:
+                python = self.local_python(config, spec)
             item.state = "loading"
+            parent = await replica_environment(config.devices, spec.runtime, python)
             for device in config.devices:
                 loading_started = time.perf_counter()
-                replica = Replica(device)
+                replica = Replica(device, runtime=runtime)
                 item.replicas.append(replica)
-                python = self.inference_python(config, spec)
-                selector = device
-                mask = os.getenv("CUDA_VISIBLE_DEVICES", "").split(",")
-                if device.startswith("cuda:GPU-") and any(d.strip().isdigit() for d in mask):
-                    # Match the physical UUID against what this masked
-                    # interpreter actually sees before narrowing its mask.
-                    visible = await devices("all", spec.runtime, python)
-                    selector = "cuda:" + str(visible.index(device[5:]))
-                env, resolved = device_environment(selector)
+                env, resolved = device_environment(device, parent)
                 env["OPENLOCALASR_FUNASR_DEVICE"] = "cpu" if resolved == "cpu" else "cuda"
                 env.update({"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
                             "HF_HUB_DISABLE_TELEMETRY": "1", "OMP_NUM_THREADS": str(config.threads)})
@@ -232,17 +294,22 @@ class ServiceManager:
                     await measure(replica, self.timeout(config.name), lambda: asyncio.sleep(.05))
                     replica.state = "ready"
                     continue
-                await self._spawn(replica, [python, "-c", BOOTSTRAP], env,
+                await self._spawn(replica, [python, "-I", "-B", "-c", BOOTSTRAP], env,
                                   stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
                 settings = {"runtime": spec.runtime, "directory": str(self.root / spec.name),
                             "device": resolved, "compute_type": config.compute_type,
                             "threads": config.threads, "token": replica.token}
-                replica.child.stdin.write(json.dumps(settings).encode() + b"\n")
-                await replica.child.stdin.drain()
-                line = await asyncio.wait_for(replica.child.stdout.readline(), config.load_timeout)
+                try:
+                    replica.child.stdin.write(json.dumps(settings).encode() + b"\n")
+                    await replica.child.stdin.drain()
+                    line = await asyncio.wait_for(replica.child.stdout.readline(), config.load_timeout)
+                except (BrokenPipeError, ConnectionResetError):
+                    line = b""
                 if not line:
-                    raise RuntimeError("worker exited during loading; inspect service stderr")
-                replica.port = json.loads(line)["port"]
+                    raise await self._load_failure(replica, spec)
+                ready = json.loads(line)
+                replica.port = ready["port"]
+                replica.placement = ready.get("placement", {})
                 await self._health(replica)
                 replica.load_seconds = time.perf_counter() - loading_started
                 replica.state = "evaluating"
@@ -266,12 +333,8 @@ class ServiceManager:
             replica.port = probe.getsockname()[1]
         replica.native_binary = True
         binary = self.binary
-        if config.runtime and config.runtime != "auto":
-            binary = self.environments.binary(config.runtime)
-        elif config.runtime == "auto" and self.environments and any(
-            item["name"] == "wenet-native-cpu" for item in self.environments.describe()["runtimes"]
-        ):
-            binary = self.environments.binary("wenet-native-cpu")
+        if replica.runtime:
+            binary = self.environments.binary(replica.runtime, spec.name)
         library_path = "PATH" if os.name == "nt" else "LD_LIBRARY_PATH"
         env[library_path] = str(binary.parent / "lib") + os.pathsep + env.get(library_path, "")
         command = LibTorchRuntime().command(str(directory), weight, replica.port, str(binary))
@@ -287,7 +350,7 @@ class ServiceManager:
                 writer.close()
                 await writer.wait_closed()
                 return
-            raise RuntimeError("WeNet binary exited while preparing")
+            raise await self._load_failure(replica, spec)
         await asyncio.wait_for(listen(), config.load_timeout)
         replica.state = "ready"
 
@@ -296,16 +359,28 @@ class ServiceManager:
             *command, env=env, stderr=asyncio.subprocess.PIPE, **pipes))
         try:
             replica.child = await asyncio.shield(spawning)
-            replica.stderr_task = asyncio.create_task(self._diagnostics(replica.child.stderr))
+            replica.stderr_task = asyncio.create_task(self._diagnostics(replica))
         except asyncio.CancelledError:
             replica.child = await spawning
             await self._stop(replica)
             raise
 
-    async def _diagnostics(self, stream):
+    async def _load_failure(self, replica, spec):
+        await asyncio.wait([replica.stderr_task], timeout=2)
+        detail = diagnostic(replica.stderr_tail.replace(replica.token, "[redacted]"))
+        hint = " Check the CUDA build, GPU mask, driver and Docker --gpus." if replica.device != "cpu" else ""
+        if not replica.runtime or "ModuleNotFoundError" in detail:
+            hint += " Import the complete model package including dependencies."
+        return RuntimeError(f"{spec.name} ({replica.device}, {replica.runtime or 'local Python'}): "
+                            f"worker exited during loading (code {replica.child.returncode}): "
+                            f"{detail or 'no diagnostic output'}.{hint}")
+
+    async def _diagnostics(self, replica):
         # A service has no console; give frameworks a real stderr pipe and drain it continuously.
-        while chunk := await stream.read(4096):
-            logging.getLogger("openlocalasr.worker").info(chunk.decode("utf-8", errors="replace").rstrip())
+        while chunk := await replica.child.stderr.read(4096):
+            text = chunk.decode("utf-8", errors="replace")
+            replica.stderr_tail = (replica.stderr_tail + text)[-4096:]
+            logging.getLogger("openlocalasr.worker").info(diagnostic(text.replace(replica.token, "[redacted]")))
 
     async def _health(self, replica):
         async with ClientSession(timeout=ClientTimeout(total=2)) as session:
@@ -404,7 +479,7 @@ class ServiceManager:
     async def _stop(self, replica):
         child = replica.child
         if child and replica.stderr_task is None and getattr(child, "stderr", None) is not None:
-            replica.stderr_task = asyncio.create_task(self._diagnostics(child.stderr))
+            replica.stderr_task = asyncio.create_task(self._diagnostics(replica))
         if child and child.returncode is None:
             if os.name == "nt":
                 # venv python.exe can be a redirector: terminate the complete owned tree.

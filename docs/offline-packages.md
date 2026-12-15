@@ -34,14 +34,19 @@ checksum, safe extraction and transactional publication checks as an upload. A c
 is rejected. The source file is retained; the snapshot is removed after import. No file content
 is returned by this endpoint. Allow disk space for the snapshot plus validated staging.
 
-For online preparation inside LocalASR, sign into `/admin` and multiselect grey cards in
-**Available models**, then review the editable basic/network settings and confirm. That submission queues the models with their complete environments and
+After export, both the task list and details show the final path on the downloader host.
+Use **Copy file path** for backend import, or **Copy directory** to find the archive for transfer.
+The task workspace and a browser's downloaded copy are separate. Reopening a completed task
+uses its original destination, even if defaults changed. Missing files cannot be copied from the task.
+
+For online preparation inside LocalASR, sign into `/admin` and select cards in
+**Available models → Available to download**, then review the editable basic/network settings and confirm. That submission queues the models with their complete environments and
 automatically imports the successful export. **Downloads** provides the full shared task list,
 settings and wizard, with the target fixed to this service host. New embedded tasks automatically
 import after packaging; a separate fifth stage shows actual import state/results, not export readiness.
 Legacy completed exports still offer **Import into this service**, without download/re-upload.
-Open **Offline packages** to
-follow import results and install environments, then choose one in **Model deployment**.
+For complete packages, import includes offline installation and checks. In **Model deployment**
+leave the environment on **Automatic**. A weights-only task installs no dependencies.
 
 The embedded and standalone interfaces share the queue, resolver, transfer verification and assets.
 Embedded APIs use management authentication; recognition keys cannot download or import.
@@ -139,8 +144,14 @@ WebSocket preview alone does not make a model realtime. Compact cards show model
 support, inference engine, main languages, total model-file size and exact-adapter FLEURS metrics.
 Unknown observations stay unknown. Click a card (or press Space/Enter) to toggle selection;
 selected cards are green and unselected cards grey.
+For Qwen3-ASR 0.6B both downloaders offer `qwen3_asr_06b` (`Qwen/Qwen3-ASR-0.6B`,
+Qwen-ASR toolkit, context keywords and language selection). The previous `qwen3_asr_0_6b`
+uses `Qwen/Qwen3-ASR-0.6B-hf` with native Transformers. Its checkpoint, processor and
+environment are different. Keep the original ID and folder for existing profiles, archives,
+cached files and retries. They remain usable without conversion or an automatic second download.
+Do not rename the files or select both formats in one new task.
 Qwen3-ASR 1.7B offers one download choice: the Transformers adapter (`qwen3_asr_1_7b`),
-which shares its environment with Voxtral. Existing toolkit-based deployments/imports remain supported.
+with its own environment even when downloading Voxtral too. Existing toolkit-based deployments/imports remain supported.
 Adapter variants have separate cards; exact model IDs, measurements and dependencies remain distinct.
 
 The home page is the task list. **New task** opens three steps: basic target/network/export settings,
@@ -148,7 +159,11 @@ model multiselection, then confirmation of all selected models. Confirming retur
 The lower-left **Default settings** prefill future tasks; the latency above it measures an authenticated
 backend round-trip. Language and light/dark controls are in the upper-right.
 
-Select CPU/CUDA and whether to include environments before confirmation.
+New standalone and embedded tasks target **CUDA** by default. No GPU is required on the
+download machine. Choose **CPU** for CPU packages; a saved CPU PyTorch source also starts
+new tasks on CPU. CPU-only models always use CPU, even in a mixed selection. Check the effective
+device for each model and whether to include environments before confirming. The download
+target does not select a deployment device or establish GPU readiness.
 Task details start with the full unique ID and four clickable stages: **Details**, **Verify inventory**,
 **Download resources**, **Complete export**. Completed stages turn green; opening a task follows its
 current execution stage. Verification results automatically continue after success, even when
@@ -197,8 +212,8 @@ After verification, the same worker transfers the approved wheel files, verifies
 without network access and exports the collection. Metadata and complete caches are reused.
 Each new task verifies its saved selection and source snapshot. Editing another selection or settings
 does not cancel or change submitted tasks. A changed prepared model/dependency
-cache is rejected rather than silently exporting different content. Compatible engine/backend/recipe
-selections share one environment; CPU-only models remain CPU. Preparation progress describes real
+cache is rejected rather than silently exporting different content. Identical dependencies share
+wheel bytes only; CPU-only models remain CPU. Preparation progress describes real
 inventory/dependency stages; no percentage is invented during dependency resolution. Shared wheel and
 pip caches avoid repeated transfers. Metadata resolution can still contact the configured index.
 
@@ -257,9 +272,15 @@ credentials are not stored in job records or transfer packages.
 
 Dependencies are prepared for the saved destination platform, independently of the downloader host.
 Model-only collections are portable.
-The generated schema-v2 collection imports into the accompanying LocalASR 0.15.1; the importer
-also accepts the earlier schema-v1 CLI packages. Update the service from the same release before
-using v2 collections.
+For a complete package on a compatible CPython 3.12 host, the standalone downloader must install
+and check each model in its own `<work-dir>/runtimes/` prefix before reporting success. A failed
+install or check fails the task. Embedded auto-import performs these checks in the service before
+the task completes. A different OS, architecture or incompatible Python or libc defers standalone
+installation to import on the target (`target_install_required`). For example, Linux x86_64 with
+glibc 2.31 can export for the standard Linux x86_64 target (glibc ≥ 2.36), but cannot prepare
+a local runtime for that target. The archive is ready for transfer, not for local inference.
+In both cases transfer the archive only: it carries a portable, locked wheel set, not absolute
+paths, scripts from a venv or a dependency on the download machine. Use a matching updated service.
 
 ## Find models already on disk
 
@@ -274,10 +295,7 @@ pointers are rejected. Discovery is not a complete hash audit or inference test.
 FunASR IDs must first be registered in the server's local `catalog.json`; an import never rewrites
 that file. Unknown directories are not guessed to be models.
 
-Available models support batched downloads. Deployment provides **Download commands** for the selected local model, with POSIX sh, PowerShell
-and Windows cmd formatting. For Hugging Face artifacts, choose `hf download` or run every `curl`
-or `wget` command in that tool's group. Commands include the catalog revision and destination.
-The HF command sets `HF_ENDPOINT`; the product downloader also checks upstream file hashes.
+Available models support batched downloads. The product downloader checks upstream file hashes.
 ModelScope manifests, archive extraction and multi-resource models use the product downloader.
 `git clone` alone is not offered as a complete recipe: Git LFS objects and the selected revision
 must also be materialized. If preparing with Git manually, remove `.git` and put actual weights
@@ -349,8 +367,8 @@ python scripts/downloader.py bundle \
 
 For native releases substitute `sh downloader.sh` or `downloader.cmd` for
 `python scripts/downloader.py`, and place your recipe next to the package. Omit `--model` for a
-dependencies-only package. The CLI `bundle` command writes schema v1 with at most one environment;
-the WebUI writes schema v2 with multiple environments and shared wheels. Weight-only ZIPs are
+dependencies-only package. The CLI `bundle` command with models and a matching recipe and the WebUI
+write schema v3 for complete packages. Single-resource CLI bundles use v1; WebUI weights-only bundles use v2. Weight-only ZIPs are
 platform-independent.
 
 The downloader resolves dependencies, builds wheels for source-only packages on the online machine,
@@ -381,13 +399,16 @@ proxy credentials are not written into the bundle manifest. An explicit proxy ov
    streamed with progress; server-side validation/import continues as a background job.
 2. The result lists imported/reused models and the dependency environment identity. Invalid packages
    report an error. Models become visible immediately through refresh.
-3. For a dependency package, click **Install offline environment**. The service creates a fresh venv
-   using its private Python, installs only the imported wheels, runs `pip check` and imports the
-   selected engine. A failed installation removes only the new environment; the wheel set remains
-   available for retry.
-4. In **Model settings → Select compatible environment**, select the content-addressed name.
-   The existing automatic paired selection is unchanged. Imported custom environments are never
-   silently selected for existing deployments. Deploy & activate performs actual model loading.
+3. The service creates a separate final prefix per model, trying **uv → offline conda → venv**.
+   Only prefix creation falls back. Locked wheels install without indexes or dependency resolution;
+   `pip check`, isolated imports and CPU/CUDA build checks precede publication. Installation failure
+   fails the task; retry the task or re-import. Verified weights and wheel sets are retained.
+4. **Automatic** reuses the last successfully bound environment for this exact model and backend.
+   CPU can also use that model's CUDA build with GPUs hidden. CUDA never uses a CPU-only build.
+   For a dependencies-only package, open the compatible local model card's **Advanced settings**,
+   choose the matching backend, use **Install offline environment** and select its full name.
+   Only **Deploy & activate** loads the model and benchmarks inference. A CUDA build may install
+   with `device_available: false`; see [container GPU access](service-hosting.md).
 
 Upload is limited to 32 GiB; expanded data to 64 GiB and 100,000 files. Split large collections into
 model-only and dependency-only ZIPs. Allow disk space for the archive, staging, destination model
@@ -403,7 +424,7 @@ For streaming tar.bz2 import, `manifest.json` is the first member. Only regular,
 are accepted; links, duplicate paths, extras, unsafe names and hash/size mismatches fail before publication.
 The manifest records:
 
-- format `openlocalasr-offline`, schema version `1` (CLI) or `2` (WebUI collection), product version
+- format `openlocalasr-offline`, schema version `1`, `2` or `3`, product version
   and UTC creation time; these file schema versions do not change public HTTP protocol v1;
 - model ID, adapter/runtime, repository and catalog revision;
 - optional engine/device/requirements/constraints recipe and OS/architecture/Python/glibc target;
@@ -412,7 +433,14 @@ The manifest records:
 Schema v2 has an `environments` array instead of the single `environment`; each item has `recipe`,
 `target` and `wheels` (references into the shared file inventory). Import normalizes each environment
 to an independently installable content-fingerprinted set. All sets are validated before publication,
-and the import result lists every environment. Install/select the matching environment for each model.
+and the import result lists every environment. Schema v3 adds the exact `model` ID to each item
+and requires one compatible item per model. Only wheel files are deduplicated. Older grouped
+packages are split by matching adapter on import. If two v2 environments match the same model
+and backend, import stops before publishing any files or changing bindings. Re-export with v3
+model IDs or keep only one recipe per engine and backend. CPU and CUDA are separate backends.
+After an upgrade, an unambiguous previous
+embedded auto-import receipt can recover a missing prefix from verified local wheels. For a
+missing or ambiguous association, or after moving service directories, re-import the desired archive.
 
 The service checks product version, known model metadata, dependency target, complete inventory,
 file types, sizes and hashes before publishing anything. Links, traversal, duplicate/case-colliding
@@ -424,7 +452,7 @@ ID rejects the whole import before publication, retaining the current model. The
 overwrite. Resolve a conflict locally after considering deployed models; rename neither catalog
 IDs nor installed environments blindly.
 
-An environment's recipe, target and complete wheel inventory produce a SHA-256 fingerprint.
+The model ID (when bound), recipe, target and complete wheel inventory produce a SHA-256 fingerprint.
 Names use `<engine>-<device>-<first-20-hex>` and compare the full fingerprint/content on reuse.
 Different dependencies coexist. Publication uses same-filesystem directory renames. A handled
 failure rolls back only the directories created by that import. A power loss may leave staging or

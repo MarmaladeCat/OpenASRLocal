@@ -20,6 +20,14 @@ setup creates protocol environment under .cache/functional/. Prepare real depend
 
 ## Required coverage
 
+Check both new-task entry points in the service and the standalone wizard on a host without
+visible GPUs. Expect one Qwen3-ASR 0.6B option (`qwen3_asr_06b`), CUDA by default, explicit CPU
+preserved, and CPU-only recipes in mixed plans. Test the original Transformers ZIP separately:
+re-import must reuse its files, and relabelling it as the toolkit model must fail.
+On an isolated fresh service, check two empty password fields and no automatic setup request.
+Race two setup pages, verify a single winner, and require sign-in after restart. Never use
+the test setup fixture to provision a service for a user.
+
 `ui/resilient-ui` uses owned HTTP/browser/worker processes and cached fixture packages to check
 field-local target validation, script/API bootstrap failure, stale-state gates, retained drafts,
 manual recovery without repeated imports, healthy-page setup-challenge reuse (without exhausting
@@ -84,10 +92,14 @@ retry the same ID, and check Linux TERM-resistant descendants with both live and
 while another FIFO job waits. Wheel failure checks preserve individually verified files.
 Tar-specific tests cover two distinct environments sharing wheels, duplicates, traversal, extras,
 missing members, modified hashes, sparse headers, truncation and manifest bounds.
-Keyboard browser checks preserve selected-card focus through rerender/polling. Default deployment
-submits one discovered device; multiple replicas require an explicit advanced opt-in.
+Keyboard browser checks preserve selected-card focus through rerender/polling. New compatible cards
+prefer visible `cuda:0`, otherwise CPU. Direct GPU multiselection submits ordered independent replicas.
+Verify independent form drafts, no duplicate profile overwrite, and per-replica live state.
 Admin Chromium also edits CPU/index/UUID profiles with simulated GPU discovery and intercepted saves,
-checking exact binding preservation, index reorder, missing/reconnected devices and bilingual errors.
+checking exact binding preservation, missing/reconnected devices and bilingual errors. Swap indices
+between identically named GPUs, verify keyboard focus and drafts, then deselect or add a GPU and
+inspect the submitted UUID/index order. Check that opening **Model details** preserves selection,
+focus and disclosure state across status refreshes and that both model sections are reachable.
 The same regression runs against packaged admin assets; it does not establish GPU inference.
 
 The standalone and owned-service browser journeys also run `check_task_focus.cjs`: controlled HTTP
@@ -118,7 +130,14 @@ light/dark mode. The 360px check uses viewport emulation and is explicitly not b
 Original screenshots and machine-readable measurements live under `test-results/visual-workspace-*/`.
 The check uses its own browser profile and stops its own services; it does not touch a user browser.
 
-Downloader: `core/downloader-workflow` covers cart grouping, shared-wheel v2 import/reuse,
+For complete downloads, verify distinct prefixes for two models of the same engine, standalone
+export followed by destination installation without the original prefixes, embedded auto-import,
+restart reuse, corrupt module repair, cancellation/retry and rejection of foreign owners. Test
+foreign targets without executing wheels. Fixture wheels exercise installation, not inference.
+For CUDA acceptance check the assigned UUID after container masking, execute real recognition
+and also check the no-GPU failure path; do not infer GPU success from a CUDA wheel version.
+
+Downloader: `core/downloader-workflow` covers per-model plans, shared-wheel v2/v3 import/reuse,
 authentication on all resources, cross-origin rejection, cache ownership and child cancellation.
 `ui/downloader-browser` exercises Chromium cart/plan, language retention, desktop/mobile layout,
 completion Web Audio oscillator, real fixture export/import, reload and explicit server exit.
@@ -198,7 +217,9 @@ Offline bundles: `core` includes `offline-bundles`, covering manifest/checksum f
 paths/links, platform mismatch, repeated import, model conflicts, rollback, authenticated HTTP
 upload/refresh/commands and actual venv/pip installation with tiny test-only wheels. These wheels
 are fixtures, not real engines. The browser suite covers upload/reuse/error, offline installation,
-command display/shell choice and bilingual custom-environment selection. Native package acceptance
+per-model import results and bilingual custom-environment selection. Check both hosts show the
+completed file path; test copied file/directory, reload, missing exports and unfinished retries.
+Native package acceptance
 must additionally exercise the packaged downloader and imports with networking disabled. Real
 dependency downloads through mirrors/proxies, genuine model inference, CUDA and Windows need
 their own target acceptance; fixture checks do not substitute for those.

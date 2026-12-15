@@ -54,21 +54,21 @@
       "id": "downloader-browser",
       "suite": "ui",
       "title": "Downloader shopping cart, progress, sound and shutdown",
-      "expected": "Real Chromium checks keyed entry, bilingual cart, grouping, mobile layout, completion oscillator, fixture export/import and process exit; not physical speaker or real inference acceptance.",
+      "expected": "Real Chromium checks keyed entry, bilingual cart, grouping, mobile layout, completion oscillator, fixture export/import, copying the actual host path and directory, reload and process exit; not physical speaker or real inference acceptance.",
       "command": ["node", "tests/check_downloader.cjs", "{python}"]
     },
     {
       "id": "downloader-workflow",
       "suite": "core",
       "title": "Keyed downloader, shopping cart and shared-wheel collections",
-      "expected": "Authentication on all resources, environment deduplication, v2 import compatibility, owned child cancellation and restart-safe export; cached fixture weights, not real inference.",
+      "expected": "Authentication, per-model prefixes in standalone and embedded downloads, wheel deduplication, v2/v3 import, corruption repair, child cancellation and restart-safe export; cached fixture weights, not real inference.",
       "command": ["{python}", "-m", "unittest", "-v", "test_downloader", "test_task_lifecycle", "test_download_inventory", "test_dependency_inventory", "test_source_latency", "test_model_catalog"]
     },
     {
       "id": "offline-bundles",
       "suite": "core",
       "title": "Offline package transfer, conflicts and isolated installation",
-      "expected": "Hashed ZIP import, local refresh, authenticated upload, rollback, target checks and actual venv/pip installation using tiny test-only wheels; not real model inference.",
+      "expected": "Hashed ZIP import, local refresh, authenticated upload, rollback, target/owner validation, legacy binding recovery and isolated pip installation with test-only wheels; not real model inference.",
       "command": ["{python}", "-m", "unittest", "-v", "test_offline_bundles"]
     },
     {
@@ -82,7 +82,7 @@
       "id": "web-administration",
       "suite": "ui",
       "title": "浏览器管理、双语、持久化与移动布局",
-      "expected": "真实浏览器验证侧边栏/键盘导航、双语草稿、模型配套选项、主题持久化、独立识别 Key 生命周期、Qwen 配置、错误、响应式布局及退出；不代表模型推理验收。",
+      "expected": "真实浏览器验证侧边栏/键盘导航、模型详情与分区跳转、独立部署草稿、导入归属与导出路径、主题持久化、识别 Key 生命周期、Qwen 配置、错误、响应式布局及退出；模拟 GPU 探测及拦截提交验证默认设备、多选及同名 GPU 换序后的 UUID 绑定，不代表硬件推理验收。",
       "command": ["node", "tests/check_admin.cjs", "{python}"]
     },
     {

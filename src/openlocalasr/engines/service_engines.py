@@ -2,6 +2,7 @@
 
 import logging
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 
 from ..domain.model_registry import NATIVE_STREAMS
@@ -28,7 +29,8 @@ class OfflineSession:
         self.total = 0
         self.segmenter = Segmenter(self, SimpleNamespace(
             speech_db=-52, min_speech_ms=260, min_segment_ms=600,
-            partial_interval_ms=1200, final_silence_ms=800, max_segment_ms=18000))
+            partial_interval_ms=1200, final_silence_ms=800, max_segment_ms=18000),
+            preview_clock=monotonic)
 
     def transcribe(self, pcm):
         return self.engine.transcribe(pcm, self.options)
@@ -230,8 +232,9 @@ class CatalogEngine:
             raise ValueError("this adapter has no per-session language or hotword support")
         if mode == "file":
             return CatalogSession(Utterance(self.model))
-        decoder = NativeStream if self.runtime in NATIVE_STREAMS else Segmenter
-        return CatalogSession(decoder(self.model, self.args))
+        if self.runtime in NATIVE_STREAMS:
+            return CatalogSession(NativeStream(self.model, self.args))
+        return CatalogSession(Segmenter(self.model, self.args, preview_clock=monotonic))
 
 
 def load_engine(runtime, directory, device, precision, threads):

@@ -1,11 +1,11 @@
-"""Catalog-backed shopping cart and exact-compatible environment grouping."""
+"""Catalog-backed shopping cart with one runtime per selected model."""
 
 import hashlib
 
 from ..domain.benchmark_results import model_result, reference_results
 from ..domain.environment_profiles import PROFILES, describe, supported, title
 from ..domain.model_presentation import presentation
-from ..domain.model_registry import load_catalog
+from ..domain.model_registry import LEGACY_MODELS, check_model_selection, load_catalog
 from ..domain.model_settings import execution
 from ..storage.model_catalog import valid_weights
 from ..storage.model_inventory import pinned_inventory
@@ -13,15 +13,12 @@ from ..storage.offline_bundle import canonical, target_platform, validate_recipe
 from .download_target import download_target
 
 MODEL_FAMILIES = {
-    "qwen3_asr_0_6b": "qwen3_asr_06b", "qwen3_asr_06b": "qwen3_asr_06b",
     "qwen3_asr_1_7b": "qwen3_asr_17b", "qwen3_asr_17b": "qwen3_asr_17b",
     "sensevoice_small": "funasr_sensevoice_small", "funasr_sensevoice_small": "funasr_sensevoice_small",
 }
 
-# Keep existing service deployments/imports compatible, but offer one 1.7B
-# implementation in the downloader. The Transformers adapter shares the catalog
-# environment with Voxtral; the toolkit adapter has a separate dependency stack.
-HIDDEN_DOWNLOAD_MODELS = {"qwen3_asr_17b"}
+# Adapter IDs, not card families, own runtimes.
+HIDDEN_DOWNLOAD_MODELS = {*LEGACY_MODELS, "qwen3_asr_17b"}
 
 
 def model_size(spec):
@@ -52,7 +49,9 @@ def make_plan(body, models_dir, torch_index=""):
         not isinstance(name, str) for name in selection
     ):
         raise ValueError("select 1..100 catalog models")
-    device = body.get("device", "cpu")
+    check_model_selection(selection)
+    # This is the package destination, independent of the host's visible GPUs.
+    device = body.get("device", "cpu" if torch_index.rstrip("/").endswith("/cpu") else "cuda")
     include = body.get("include_environments", True)
     if device not in {"cpu", "cuda"} or type(include) is not bool:
         raise ValueError("invalid backend or environment policy")
@@ -60,7 +59,7 @@ def make_plan(body, models_dir, torch_index=""):
     if not isinstance(recipes, dict) or set(recipes) - set(PROFILES):
         raise ValueError("unknown recipe engine")
     catalog = load_catalog(models_dir)
-    models, groups = [], {}
+    models, groups = [], []
     for name in sorted(set(selection)):
         spec = catalog.get(name)
         if spec is None:
@@ -84,10 +83,10 @@ def make_plan(body, models_dir, torch_index=""):
             if not isinstance(overrides, dict) or set(overrides) - {"requirements", "constraints"}:
                 raise ValueError("recipe customization accepts requirements and constraints only")
             recipe = validate_recipe({"engine": engine, "device": backend, **overrides})
-            signature = hashlib.sha256(canonical(recipe)).hexdigest()
-            groups.setdefault(signature, {"id": signature, "recipe": recipe, "models": [],
-                                           "title": title(engine, torch_index)})["models"].append(name)
-    return {"models": models, "environments": list(groups.values()), "target": target,
+            signature = hashlib.sha256(canonical([name, recipe, target])).hexdigest()
+            groups.append({"id": signature, "recipe": recipe, "models": [name],
+                           "title": title(engine, torch_index)})
+    return {"models": models, "environments": groups, "target": target,
             "known_weight_bytes": sum(item["known_weight_bytes"] or 0 for item in models),
             "unknown_weight_sizes": sum(item["known_weight_bytes"] is None for item in models),
             "shared_wheels": True}

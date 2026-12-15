@@ -95,6 +95,7 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         async with self.client.get(self.server.make_url('/v1/models')) as response:
             catalog = {item['name']: item for item in (await response.json())['models']}
         self.assertEqual(catalog['qwen3_asr_06b']['execution']['engine'], 'qwen')
+        self.assertNotIn('qwen3_asr_0_6b', catalog)
         self.assertEqual(catalog['funasr_sensevoice_small']['execution']['precisions']['cuda'], ['default', 'float32'])
         self.assertEqual(catalog['zipformer_zh_en']['execution']['devices'], ['cpu'])
         self.assertEqual(catalog['voxtral_realtime']['execution']['precisions']['cpu'], ['default'])
@@ -102,7 +103,7 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
             async with self.client.post(self.server.make_url('/v1/models/qwen3_asr_06b/runtime'),
                                         json={'device': 'cpu', 'offline': True}) as response:
                 self.assertEqual(response.status, 202)
-            start.assert_called_once_with('qwen', 'cpu', True)
+            start.assert_called_once_with('qwen', 'cpu', True, model='qwen3_asr_06b')
             for model, body in [('zipformer_zh_en', {'device': 'cuda'}), ('unknown', {}),
                                 ('qwen3_asr_06b', {'device': 'cpu', 'engine': 'whisper'})]:
                 async with self.client.post(self.server.make_url(f'/v1/models/{model}/runtime'), json=body) as response:
@@ -113,6 +114,17 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         }) as response:
             self.assertEqual(response.status, 400)
         self.assertFalse(self.settings.path.exists())
+
+    async def test_legacy_qwen_profile_keeps_its_adapter_even_with_missing_weights(self):
+        legacy = "qwen3_asr_0_6b"
+        await self.admin.change("save", {"name": "existing", "model": legacy, "offline": True})
+        self.assertEqual(Settings(self.settings.path).data["deployments"][0]["model"], legacy)
+        async with self.client.post(self.server.make_url("/v1/models/refresh")) as response:
+            models = {item["name"]: item for item in (await response.json())["models"]}
+        self.assertEqual(models[legacy]["execution"]["engine"], "transformers")
+        self.assertFalse(models[legacy]["downloadable"])
+        self.assertFalse(models[legacy]["installed"])
+        self.assertEqual(models["qwen3_asr_06b"]["execution"]["engine"], "qwen")
 
     async def test_automatic_binding_and_local_interpreter_do_not_cross_models(self):
         directory = self.root / 'runtimes/qwen-cpu'
@@ -212,6 +224,28 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         await self.admin.change("default", "west")
         self.assertEqual(self.manager.active, "west")
         self.assertEqual(set(self.manager.deployments), {"east", "west"})
+
+    async def test_shared_http_replica_lists_persist_per_model_without_false_readiness(self):
+        self.admin.shared = True
+        profiles = [
+            {"name": "first", "model": "whisper_small", "devices": ["cpu", "cpu"]},
+            {"name": "second", "model": "qwen3_asr_06b", "devices": ["cuda:1", "cuda:0"]},
+        ]
+        for profile in profiles:
+            async with self.client.post(self.server.make_url("/v1/deployments"), json={
+                **profile, "offline": True, "activate": True, "runtime": "auto"
+            }) as response:
+                self.assertEqual(response.status, 202)
+            await self.manager.deployments[profile["name"]].task
+        restored = json.loads(json.dumps(Settings(self.settings.path).public()))
+        self.assertEqual(restored["default"], "second")
+        async with self.client.get(self.server.make_url("/v1/models")) as response:
+            state = await response.json()
+        self.assertEqual(state["servingMode"], "shared")
+        for records in (restored["deployments"], state["deployments"]):
+            self.assertEqual([{key: item[key] for key in profiles[0]} for item in records], profiles)
+        self.assertEqual([item["status"] for item in state["deployments"]], ["error", "error"])
+        self.assertFalse(any(item["replicas"] for item in state["deployments"]))  # Missing weights.
 
     async def test_explicit_deploy_activates_hardware_profile_and_persists_selection(self):
         await self.admin.change('save', {'name':'first', 'model':'whisper_small', 'offline':True})

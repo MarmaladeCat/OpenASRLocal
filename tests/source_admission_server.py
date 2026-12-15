@@ -1,12 +1,12 @@
 """Owned listener: replace only outbound HEAD transport, retain real admission/API."""
 import asyncio
-from contextlib import asynccontextmanager
 import json
 import os
-from pathlib import Path
 import runpy
 import sys
 import time
+from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 from aiohttp import ClientSession

@@ -87,9 +87,15 @@ async def check(args, audio):
             report["control_packages"][package] = importlib.metadata.version(package)
         except importlib.metadata.PackageNotFoundError:
             pass
-    if args.engine_python:
+    replica = manager.describe()[0]["replicas"][0]
+    report.update(runtime=replica["runtime"], placement=replica["placement"])
+    python = args.engine_python
+    if replica["runtime"]:
+        spec = manager.downloads.catalog[args.model]
+        python = environments.resolve(replica["runtime"], spec.runtime, ["cpu"], args.model)
+    if python:
         report["engine_packages"] = json.loads(subprocess.check_output([
-            args.engine_python, "-c",
+            python, "-I", "-B", "-c",
             "import importlib.metadata as m,json; names={d.metadata['Name'] for d in m.distributions()}; print(json.dumps({name: m.version(name) for name in names if name.lower().replace('_','-') in {'torch','funasr','qwen-asr','transformers','huggingface-hub','tokenizers','numpy','faster-whisper','ctranslate2','sherpa-onnx'}}))",
         ], text=True))
     else:

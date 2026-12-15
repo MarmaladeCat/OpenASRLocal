@@ -9,7 +9,9 @@ import threading
 import time
 from pathlib import Path
 
-from ..foundation.paths import models_directory
+from ..application.environments import Environments
+from ..application.runtime_prefix import isolated_env, record_for, verify_record
+from ..foundation.paths import data_directory, models_directory
 
 
 class PunctuationRuntime:
@@ -19,6 +21,7 @@ class PunctuationRuntime:
         self.state = "missing"
         self.error = ""
         self.closed = False
+        self.failed_binding = None
         self.port = int(os.environ.get("OPENLOCALASR_PUNCTUATION_PORT", "10097"))
 
     def model_directory(self):
@@ -27,7 +30,9 @@ class PunctuationRuntime:
 
     def ensure(self):
         with self.lock:
-            if self.closed or self.state in ("loading", "error"):
+            if self.closed or self.state == "loading":
+                return
+            if self.state == "error" and self.failed_binding == self.binding():
                 return
             if self.child is not None:
                 if self.child.poll() is None:
@@ -38,25 +43,40 @@ class PunctuationRuntime:
             if not (model / "model.pt").is_file() or not (model / "config.yaml").is_file():
                 self.state = "missing"
                 return
-            self.state = "loading"
+            self.state, self.error = "loading", ""
+            self.failed_binding = self.binding()
             thread = threading.Thread(target=self._start, args=(model,), daemon=True)
             thread.start()
 
+    def binding(self):
+        environments = Environments(data_directory() / "runtimes")
+        for backend in ("cpu", "cuda"):
+            name = environments.binding("funasr_ct_punc", backend)
+            if name:
+                try:
+                    return name, (environments.root / name / "runtime.json").stat().st_mtime_ns
+                except OSError:
+                    return name, None
+        return None
+
     def _start(self, model):
         try:
-            env = dict(os.environ)
-            env.pop("LD_LIBRARY_PATH", None)
-            env["PYTHONPATH"] = (
-                str(Path(__file__).resolve().parents[2]) + os.pathsep + env.get("PYTHONPATH", "")
-            )
+            env = isolated_env()
+            env.update(CUDA_VISIBLE_DEVICES="", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+            environments = Environments(data_directory() / "runtimes")
+            name = environments.automatic(model.name, "funasr", "cpu")
+            if name:
+                python = environments.resolve(name, "funasr", ("cpu",), model.name)
+                directory = environments.root / name
+                verify_record(directory, record_for(directory))
+            else:
+                python = os.environ.get("OPENLOCALASR_INFERENCE_PYTHON", sys.executable)
             with self.lock:
                 if self.closed:
                     return
                 self.child = subprocess.Popen(
                     [
-                        os.environ.get("OPENLOCALASR_INFERENCE_PYTHON", sys.executable),
-                        "-m",
-                        "openlocalasr.runtimes.punctuation_worker",
+                        python, "-I", "-B", str(Path(__file__).with_name("punctuation_worker.py")),
                         "--model-dir",
                         str(model),
                         "--port",

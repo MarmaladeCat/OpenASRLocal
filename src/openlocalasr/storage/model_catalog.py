@@ -13,7 +13,7 @@ from urllib.parse import quote, urlencode, urlparse
 from urllib.request import urlopen
 
 from ..domain.deployments import capabilities
-from ..domain.model_registry import ASSETS, CHECKPOINTS, NATIVE_STREAMS, load_catalog
+from ..domain.model_registry import ASSETS, CHECKPOINTS, LEGACY_MODELS, NATIVE_STREAMS, load_catalog
 from ..foundation.download_errors import download_error_message
 from ..foundation.model_http import open_model_url
 
@@ -207,7 +207,7 @@ class ModelDownloads:
             self._update(name, state=previous)
         return response
 
-    def entries(self, installed):
+    def entries(self, installed, *, referenced=()):
         installed_by_name = {item["name"]: item for item in installed}
         with self.lock:
             jobs = {name: dict(job) for name, job in self.jobs.items()}
@@ -228,6 +228,8 @@ class ModelDownloads:
                     "modelFile": file,
                     "size": (self.root / name / file).stat().st_size,
                 }
+            if name in LEGACY_MODELS and not local and name not in referenced and name not in jobs:
+                continue
             result.append(
                 {
                     **(local or {"name": name, "modelFile": "", "size": 0}),
@@ -243,7 +245,7 @@ class ModelDownloads:
                         else "segmented"
                     ),
                     "installed": local is not None,
-                    "downloadable": name in catalog,
+                    "downloadable": name in catalog and name not in LEGACY_MODELS,
                     "download": jobs.get(name),
                     "capabilities": local_capabilities(spec, self.root / name) if spec and spec.task == "asr" else {},
                     "revision": spec.revision if spec else "",

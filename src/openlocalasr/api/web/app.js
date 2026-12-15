@@ -1,8 +1,9 @@
 /* Credentials stay in memory. Server text is rendered with textContent, never HTML. */
 const $ = id => document.getElementById(id);
-const english = Object.fromEntries([...document.querySelectorAll('[data-i]')].map(el => [el.dataset.i, el.textContent]));
+const english = Object.fromEntries([...document.querySelectorAll('[data-i]'),
+  ...$('deploymentForm').content.querySelectorAll('[data-i]')].map(el => [el.dataset.i, el.textContent]));
 Object.assign(english, {
-  onlineDownloads:'Downloads', onlineHelp:'Download models and complete environments here, then import directly into this service. Install imported environments in Offline packages and select one before deployment.',
+  onlineDownloads:'Downloads',
   edit: 'Edit', remove: 'Remove deployment', default: 'Set active', download: 'Download weights',
   installed: 'Weights installed', missing: 'Weights missing', saved: 'Profile saved; active models prepare in the background.',
   current: 'Packaged / local configuration', disconnected: 'Disconnected', deleted: 'Deployment removed',
@@ -13,7 +14,7 @@ Object.assign(english, {
   single: 'Single active model', shared: 'Shared multi-model service', none: 'None', queued: 'Queued',
   engine: 'Engine', environment: 'Environment', capability: 'Recognition', file: 'File', realtime: 'Realtime',
   native_streaming: 'Native streaming', offline_segments: 'Segmented recognition', unsupported: 'Not supported by this model',
-  context_prompt: 'Context keywords', decoder_bias: 'Decoder hotwords', noGPU: 'No NVIDIA GPU discovered',
+  context_prompt: 'Context keywords', decoder_bias: 'Decoder hotwords', noGPU: 'No visible NVIDIA GPU. Check the driver, CUDA_VISIBLE_DEVICES and container GPU access (--gpus).',
   cpuCores: 'Logical CPU cores', runtimeMissing: 'Matching managed environment not installed',
   runtimeReady: 'Matching managed environment installed', packaged: 'This model uses its packaged or locally configured runtime.',
   installing: 'Installing', copied: 'Key copied', copyFailed: 'Clipboard unavailable. Select and copy the displayed key.',
@@ -24,7 +25,7 @@ Object.assign(english, {
   downloadStarted: 'Model download started.', environmentChecked: 'Environment checked. This is not a model inference test.'
 });
 const chinese = {
-  onlineDownloads:'在线下载', onlineHelp:'在此下载模型与完整环境，完成后直接导入本机。在“离线导入包”中安装已导入环境，部署前选择对应环境。',
+  onlineDownloads:'在线下载',
   settings:'管理设置', subtitle:'本地模型 · 共享推理服务', refresh:'刷新', logout:'断开连接', connect:'连接服务',
   overview:'服务状态', models:'模型选择', deployments:'模型设置', access:'接入与 Key', appearance:'外观',
   headless:'关闭浏览器不会停止识别服务。服务就绪、环境检查与硬件发现分别展示。',
@@ -33,7 +34,7 @@ const chinese = {
   modelHelp:'选择模型后配置。推理引擎、配套环境与支持的设置跟随模型；已下载权重不代表服务已就绪。', searchModels:'查找模型',
   persist:'配置保存到服务器，启动时恢复。更新部署前会等待当前会话结束。', editDeployment:'新建 / 编辑模型配置',
   name:'配置名称 / 对外模型名称', model:'模型制品', replicas:'副本设备（逗号分隔）', precision:'模型推理精度',
-  runtime:'模型配套推理环境', runtimeHelp:'引擎由模型确定，CPU/CUDA 由副本设备确定。已安装时使用匹配的托管环境，否则使用发布包或本地配置的解释器。加载失败会明确展示。',
+  runtime:'模型配套推理环境', runtimeHelp:'自动匹配本模型已检查的推理环境。CUDA 环境也可用于 CPU；CPU 环境不能用于 GPU。若仅有权重，请下载含完整环境的包。',
   install:'安装配套环境', check:'检查环境', runtimeOffline:'仅使用此发布包的离线依赖安装',
   threads:'每副本 CPU 线程数', queue:'等待队列容量', queueTime:'排队超时（秒）', loadTime:'加载超时（秒）',
   language:'默认识别语言（可选）', hotwords:'默认热词（每行一个）', autoDownload:'自动下载缺失模型', offline:'离线：仅使用本地权重',
@@ -50,7 +51,7 @@ const chinese = {
   configure:'配置模型', noModels:'没有匹配的模型', unconfigured:'未配置', ready:'就绪', loading:'加载中', preparing:'准备中', draining:'等待会话结束',
   error:'错误', standby:'待机', single:'单活动模型', shared:'多模型共享服务', none:'无', queued:'排队', engine:'引擎', environment:'推理环境',
   capability:'识别能力', file:'文件', realtime:'实时', native_streaming:'原生流式', offline_segments:'分段识别', unsupported:'此模型不支持',
-  context_prompt:'上下文关键词', decoder_bias:'解码热词', noGPU:'未发现 NVIDIA GPU', cpuCores:'CPU 逻辑核心',
+  context_prompt:'上下文关键词', decoder_bias:'解码热词', noGPU:'未发现可见 NVIDIA GPU，请检查驱动、CUDA_VISIBLE_DEVICES 和容器 GPU 透传（--gpus）。', cpuCores:'CPU 逻辑核心',
   runtimeMissing:'尚未安装匹配的托管环境', runtimeReady:'已安装匹配的托管环境', packaged:'此模型使用配套发布包或本地配置的推理环境。',
   installing:'安装中', copied:'Key 已复制', copyFailed:'剪贴板不可用，请选中并复制页面中的 Key。',
   noKeys:'尚无识别 Key，可创建后供 Portal 接入。', enabled:'已启用', disabled:'已停用', revoked:'已撤销', disable:'停用', enable:'启用', revoke:'撤销',
@@ -61,40 +62,36 @@ const chinese = {
 function preference(name, fallback) { try { return localStorage.getItem(name) || fallback; } catch { return fallback; } }
 function remember(name, value) { try { localStorage.setItem(name, value); } catch { /* private browser */ } }
 let locale = preference('openlocalasr-language', navigator.language.startsWith('zh') ? 'zh' : 'en');
-let key = '', snapshot = null, generation = 0, pendingRefresh = null, editingRuntime = 'auto';
+let key = '', snapshot = null, generation = 0, pendingRefresh = null;
 let authStatus = null, referenceCache = null, authStatusCheckedAt = -Infinity;
-let commandData = null, uploadRequest = null;
+let uploadRequest = null;
 Object.assign(english, {
-  offlinePackages:'Offline packages', downloadCommands:'Download commands', refreshModels:'Refresh local models',
+  offlinePackages:'Offline packages', refreshModels:'Refresh local models',
   modelDirectoryHelp:'Place complete model files under this server directory / model ID, then refresh. Directory discovery does not verify recognition quality.',
-  commandsHelp:'Run all commands for one tool on the machine holding the model directory. The product downloader verifies upstream hashes. Git clone alone may leave LFS pointers. Review the destination when downloading on another machine.',
-  commandShell:'Command shell', copyCommands:'Copy commands', commandsCopied:'Commands copied',
-  commandsCopyFailed:'Clipboard unavailable. Select and copy the displayed commands.',
   offlineHelp:'Prepare models and dependencies with openlocalasr-downloader on an online machine. Import its ZIP here. Identical content is reused; conflicting models are rejected and custom environments remain isolated. Import only packages from trusted sources: dependency wheels contain executable code.',
   importFile:'Downloader package (.zip, up to 32 GiB)', importPackage:'Import package', importJobs:'Import results',
-  importedEnvironments:'Imported dependency environments', importedHelp:"Install an imported wheel set using this service's private Python, entirely offline. After checking, select its named environment in model settings. Different dependency fingerprints never overwrite one another.",
   runtimeSelection:'Select compatible environment', automaticEnvironment:'Automatic paired environment',
-  importedSelection:'Imported environments are listed below. Automatic only selects the standard paired environment; select an imported environment explicitly before deploying.',
+  importedSelection:'For an unbound wheel collection, select the checked environment explicitly.',
   noImports:'No packages imported yet.', verifying:'Verifying package', uploadComplete:'Upload complete; verifying and importing in the background.',
   uploading:'Uploading', installImported:'Install offline environment', packageImported:'Package imported',
   imported:'Imported', reused:'Reused', fileTooLarge:'Package exceeds 32 GiB.', uploadFailed:'Upload failed or interrupted.'
 });
 Object.assign(chinese, {
-  offlinePackages:'离线导入包', downloadCommands:'下载命令', refreshModels:'刷新本地模型',
+  offlinePackages:'离线导入包', refreshModels:'刷新本地模型',
   modelDirectoryHelp:'将完整模型文件放到以下服务端目录 / 模型 ID 下，然后刷新。目录发现不代表已验证识别效果。',
-  commandsHelp:'在模型目录所在机器上，执行同一种工具的全部命令。专用下载器校验上游哈希。仅 git clone 可能留下 LFS 指针；在其他机器下载时请修改目标目录。',
-  commandShell:'命令终端', copyCommands:'复制命令', commandsCopied:'命令已复制', commandsCopyFailed:'剪贴板不可用，请选中并复制显示的命令。',
   offlineHelp:'在联网机器上使用 openlocalasr-downloader 准备模型和依赖，在此导入其 ZIP 包。相同内容复用，冲突模型拒绝覆盖，定制环境隔离保存。仅导入可信来源的包：依赖 wheel 包含可执行代码。',
   importFile:'下载器导入包（.zip，最大 32 GiB）', importPackage:'导入包', importJobs:'导入结果',
-  importedEnvironments:'已导入的依赖环境', importedHelp:'使用服务自带的 Python 全离线安装已导入的 wheel 集合。检查完成后，在模型设置中选择对应环境。不同依赖指纹的环境不会互相覆盖。',
   runtimeSelection:'选择兼容环境', automaticEnvironment:'自动匹配配套环境', noImports:'尚未导入任何包。',
-  importedSelection:'下方已有兼容的导入环境。“自动”仅匹配标准配套环境；部署前请明确选择一个已导入的环境。',
+  importedSelection:'未绑定模型的依赖包需手动选择已检查的环境。',
   verifying:'正在校验导入包', uploadComplete:'上传完成，正在后台校验并导入。', uploading:'上传中',
   installImported:'离线安装环境', packageImported:'导入完成', imported:'已导入', reused:'已复用', fileTooLarge:'导入包超过 32 GiB。', uploadFailed:'上传失败或中断。'
 });
 Object.assign(english, {
-  key:'Management password', save:'Deploy & activate', setup:'Initialize management',
-  setupHelp:'First launch: choose a management password of 12–1024 characters. Only a salted password hash is stored in the private credential database. No key belongs in service configuration.',
+  key:'Management password', save:'Deploy & activate', setup:'Create management password',
+  createAndSignIn:'Create password and sign in', signIn:'Sign in', loginTitle:'Administrator sign-in',
+  mismatch:'Passwords do not match. Enter the same password twice.',
+  setupComplete:'A management password has already been set. Sign in to continue.',
+  setupHelp:'Choose your own password (12–1024 characters) and enter it twice. Use it to sign in on future visits, including after a restart.',
   loginHelp:'Sign in with your management password. A 30-minute session stays in page memory and is invalidated on logout; recognition keys cannot log in.',
   saved:'Deployment selected. Loading onto hardware and running a short speed probe.',
   passwordChanged:'Management password changed. Other management sessions have been invalidated.',
@@ -114,8 +111,10 @@ Object.assign(english, {
   benchmarkOpen:'View evaluation results', measuredAt:'Measured at', samples:'Timed runs', duration:'Audio duration (s)'
 });
 Object.assign(chinese, {
-  key:'管理密码', save:'部署并启用', setup:'初始化管理', confirmPassword:'确认密码',
-  setupHelp:'首次启动：设置 12–1024 字符的管理密码。私有凭据数据库仅保存加盐密码哈希，服务配置不存放 Key。',
+  key:'管理密码', save:'部署并启用', setup:'创建管理密码', confirmPassword:'确认密码',
+  createAndSignIn:'创建密码并登录', signIn:'登录', loginTitle:'管理员登录',
+  mismatch:'两次输入的密码不一致，请重新确认。', setupComplete:'管理密码已设置，请使用已设置的密码登录。',
+  setupHelp:'首次使用，请自行设置 12–1024 个字符的密码，并再次输入确认。以后访问管理页面（包括服务重启后）请用此密码登录。',
   loginHelp:'使用管理密码登录。30 分钟管理会话只保留在页面内存中，退出立即失效；识别 Key 不能登录管理。',
   saved:'已选中部署，正在加载到硬件并执行短时推理测速。', changePassword:'修改管理密码', currentPassword:'当前密码',
   newPassword:'新密码（12–1024 字符）', passwordChanged:'管理密码已修改，其他管理会话已失效。',
@@ -137,31 +136,55 @@ Object.assign(chinese, {
 });
 const t = id => (locale === 'zh' ? chinese[id] : null) || english[id] || id;
 Object.assign(english, {models:'Available models', deployments:'Model deployment', access:'Downstream management',
-  availableModels:'Local available models', downstreamCount:'Enabled downstream keys', modelBytes:'Model files',
-  downloadSelected:'Download selected models & environments', localModelsGroup:'Local models', queued:'Queued',
+  availableModels:'Models with local files', downstreamCount:'Enabled downstream keys', modelBytes:'Model files',
+  directory:'Model directory', queued:'Queued',
   downloading:'Downloading', importing:'Importing', stopped:'Stopped', paused:'Paused', unknown:'Unknown',
   languages:'Main languages', engine:'Inference engine', realtime:'Realtime', yes:'Yes', no:'No',
-  replicaHelp:'Additional replicas must use discovered devices.', retry:'Retry', stop:'Stop',
+  replicaHelp:'Select multiple GPUs for one full replica per GPU, not model sharding. Only ready deployments can recognize audio.', retry:'Retry', stop:'Stop',
   importFile:'Downloader package (.tar.bz2 / .zip, up to 32 GiB)',
-  modelHelp:'Select uninstalled models to create a queued task. Green edges mark local models; each task shows its actual stage and result.',
+  modelHelp:'Select one or more cards, then review download settings. A download does not activate the model.',
   offlineHelp:'Import a downloader tar.bz2 or legacy ZIP. Models and environments are verified together; identical content is reused and conflicting content is rejected.'});
 Object.assign(chinese, {models:'可用模型', deployments:'模型部署', access:'下游管理',
-  availableModels:'本地可用模型', downstreamCount:'启用的下游 Key 数', modelBytes:'模型文件',
-  downloadSelected:'下载所选模型与环境', localModelsGroup:'本地已有模型', queued:'排队中',
+  availableModels:'本机已有权重', downstreamCount:'启用的下游 Key 数', modelBytes:'模型文件',
+  directory:'模型目录', localModelsGroup:'本机可用', downloadableGroup:'可下载', queued:'排队中',
+  localHelp:'本机已发现模型文件。环境安装与推理就绪是不同状态，请在模型部署页确认。', taskGroup:'下载与导入任务',
   downloading:'下载中', importing:'导入中', stopped:'已停止', paused:'已暂停', unknown:'未知',
   languages:'主要语言', engine:'推理引擎', realtime:'Realtime', yes:'是', no:'否',
-  replicaHelp:'额外副本只能使用实际探测到的设备。', retry:'重试', stop:'停止',
+  replicaHelp:'可多选 GPU，每张卡运行一个完整副本，不切分模型。仅已就绪的部署可识别。', retry:'重试', stop:'停止',
   importFile:'下载器导入包（.tar.bz2 / .zip，最大 32 GiB）',
-  modelHelp:'多选未安装模型后提交队列任务。绿色边线标记本地模型；每项任务显示实际阶段与结果。',
+  modelHelp:'可多选模型卡，再确认下载设置。下载不会自动启用模型。',
   offlineHelp:'导入下载器 tar.bz2 或旧版 ZIP。批量核实模型与环境，复用相同内容并拒绝冲突覆盖。'});
 let downloadCatalog = null, downloadSettings = null, downloadJobs = [];
-Object.assign(english, {singleDevice:'Device', advancedDevices:'Advanced replicas', enableReplicas:'Enable multiple replicas',
+Object.assign(english, {singleDevice:'Device', advanced:'Advanced settings', savedDevices:'Saved devices', unsaved:'Unsaved edits',
+  newModel:'Not deployed', duplicateName:'This profile name is already in use. Choose a different name in Advanced settings.',
+  placement:'Worker placement', jumpDownloads:'Browse downloads', noDeployments:'Download or import a model to create your first deployment.',
+  jumpLocal:'Back to local models', modelDetails:'Model details', selectDownload:'Select for download', selectedDownload:'✓ Selected',
+  availableEnvironment:'Environment available',
+  singleHelp:'Only the active profile loads. Switching waits for idle workers. Saved profiles return on restart.',
+  sharedHelp:'All saved profiles load together. The active model is the default for recognition.',
+  bound:'Paired environment', unbound:'No paired environment', fileReady:'Files present', weightsOnly:'Weights only',
+  installHint:'Install from Advanced settings or import a complete package.', incompatible:'Select a compatible environment in Advanced settings.',
+  notLocal:'Local files missing', savedProfile:'Profile saved', useSaved:'Activate saved profile', checkResult:'Last check',
+  exportComplete:'Package exported', cached:'Cached', building:'Packaging', finishedFiles:'Files downloaded', taskRunning:'In progress',
+  prepared:'Prepared', partial:'Partial availability', deviceHint:'Select at least one device (up to 32 replicas).',
   deviceUnavailable:'Device not discovered; reconnect it or explicitly choose another device',
   environment:'Runtime environment', languages:'Supported languages', modelBytes:'Complete model files', realtimeBadge:'Realtime · Native streaming', segmentedBadge:'Non-Realtime · WS segments', auxiliaryBadge:'Non-Realtime · Punctuation'});
-Object.assign(chinese, {singleDevice:'设备', advancedDevices:'高级副本设置', enableReplicas:'启用多个副本',
+Object.assign(chinese, {singleDevice:'部署设备', advanced:'高级设置', reset:'放弃修改', saveOnly:'保存但不切换', savedDevices:'已保存设备', unsaved:'尚未保存',
+  newModel:'未部署', duplicateName:'配置名称已占用，请在高级设置中更换名称。',
+  placement:'工作进程实际设备', jumpDownloads:'查看可下载模型', noDeployments:'请先下载或导入模型，再创建部署。',
+  jumpLocal:'返回本机模型', modelDetails:'模型详情', selectDownload:'选择下载', selectedDownload:'✓ 已选择',
+  availableEnvironment:'可下载配套环境',
+  singleHelp:'仅加载活动模型，空闲时可切换。已保存的配置会在重启后恢复。',
+  sharedHelp:'所有已保存配置同时加载，活动模型是默认识别模型。',
+  bound:'配套环境', unbound:'未绑定配套环境', fileReady:'已有模型文件', weightsOnly:'仅权重',
+  installHint:'可在高级设置中安装，或导入完整模型包。', incompatible:'请在高级设置中选择兼容环境。',
+  notLocal:'本机缺少模型文件', savedProfile:'配置已保存', useSaved:'启用已保存配置', checkResult:'上次检查',
+  exportComplete:'导出完成', cached:'已缓存', building:'打包中', finishedFiles:'文件已下载', taskRunning:'进行中',
+  prepared:'已准备', partial:'部分副本可用', deviceHint:'请至少选择一个设备，最多 32 个副本。',
   deviceUnavailable:'未探测到设备；请重新连接或明确选择其他设备',
   environment:'运行环境', languages:'支持语言', modelBytes:'模型全部文件', realtimeBadge:'Realtime · 原生实时', segmentedBadge:'非 Realtime · WS 分段预览', auxiliaryBadge:'非 Realtime · 标点'});
 const downloadSelection = new Set();
+const expandedModels = new Set();
 let requestedDownloadView = null;
 Object.assign(english, {backendRtt:'Backend RTT', downloadSelected:'Review download settings'});
 Object.assign(chinese, {backendRtt:'后端 RTT', downloadSelected:'确认下载设置'});
@@ -214,7 +237,6 @@ function translate() {
   document.querySelectorAll('[data-i]').forEach(el => el.textContent = t(el.dataset.i));
   renderAuth();
   if (snapshot) render(snapshot);
-  if (commandData) renderCommands();
   syncDownloadView();
 }
 function notice(text, error = false, anchor = document.activeElement) {
@@ -253,14 +275,14 @@ async function perform(el, action) {
   catch (error) { if (current === generation && error.name !== 'AbortError') notice(error.message, true, el); }
   finally {
     if (current === generation && operations.get(el) === owner) {
-      operations.delete(el); if (el) el.disabled = false; if (snapshot) modelControls();
+      operations.delete(el); if (el) el.disabled = false;
     }
   }
 }
 function card(title, description) { const el = node('article', undefined, 'card'); el.append(node('h3', title), node('p', description)); return el; }
 function badge(state, label = t(state)) { const el = node('span', label, 'badge'); el.dataset.state = state; return el; }
-function options(id, values) {
-  const select = $(id), value = select.value, signature = JSON.stringify(values);
+function options(select, values) {
+  const value = select.value, signature = JSON.stringify(values);
   if (select.dataset.options === signature) return;
   select.dataset.options = signature;
   select.replaceChildren(...values.map(([key, label]) => { const item = node('option', label); item.value = key; return item; }));
@@ -300,99 +322,356 @@ for (const tab of tabs) {
     event.preventDefault(); page(tabs[index].dataset.page, true);
   };
 }
-function selectedModel() { return snapshot?.[0].models.find(item => item.name === $('model').value); }
-function discoveredDeviceOptions() {
-  return [['cpu', 'CPU'], ...snapshot[1].gpus.flatMap(gpu => [
-    ['cuda:' + gpu.index, `CUDA:${gpu.index} · ${gpu.name}`],
-    ...(gpu.uuid ? [['cuda:' + gpu.uuid, `${gpu.uuid} · CUDA:${gpu.index} · ${gpu.name}`]] : [])
-  ])];
-}
-function deviceChoices(value = $('deviceChoice').value || 'cpu') {
-  const choices = discoveredDeviceOptions();
-  // Keep the exact binding, including unavailable devices; never substitute CPU
-  // or the current occupant of a UUID's former index during editing/polling.
-  if (!choices.some(([key]) => key === value)) choices.push([value, `${value} · ${t('deviceUnavailable')}`]);
-  options('deviceChoice', choices); $('deviceChoice').value = value;
-}
-function selectedDevices() { return $('multiDevice').checked ? $('replicas').value.split(',').map(value => value.trim()) : [$('deviceChoice').value]; }
-function selectedBackend() { return selectedDevices().some(value => value.startsWith('cuda:')) ? 'cuda' : 'cpu'; }
-function pairedRuntime(model) { return model?.execution.engine ? model.execution.engine + '-' + selectedBackend() : ''; }
-function modelControls() {
-  const model = selectedModel(); $('selectedCommands').disabled = !model; if (!model) return;
-  const backend = selectedBackend(), profile = model.execution;
-  const devices = selectedDevices();
-  const discovered = new Set(discoveredDeviceOptions().map(([value]) => value));
-  const validDevices = devices.length <= 32 && devices.every(value => discovered.has(value));
-  const supported = validDevices && (backend !== 'cuda' || profile.devices.includes('cuda'));
-  $('replicas').disabled = !$('multiDevice').checked;
-  $('deviceChoice').disabled = $('multiDevice').checked;
-  const deviceError = !validDevices ? t('deviceUnavailable') : !supported ? t('devicePolicy') + ': ' + profile.devices.join(', ') : '';
-  $('replicas').setCustomValidity($('multiDevice').checked ? deviceError : '');
-  $('deviceChoice').setCustomValidity(!$('multiDevice').checked ? deviceError : '');
-  const precisions = (profile.precisions[backend] || ['default']).filter(value => !devices.includes('cpu') || profile.precisions.cpu.includes(value));
-  options('precision', precisions.map(value => [value, value === 'default' ? t('defaultPrecision') : value]));
-  $('language').disabled = !model.capabilities.language;
-  $('hotwords').disabled = model.capabilities.hotwords === 'none';
-  $('languageHint').textContent = $('language').disabled ? t('unsupported') : '';
-  $('hotwordsHint').textContent = $('hotwords').disabled ? t('unsupported') : t(model.capabilities.hotwords);
-  const name = editingRuntime && editingRuntime !== 'auto' ? editingRuntime : pairedRuntime(model);
-  const compatible = snapshot[2].runtimes.filter(item => item.engine === profile.engine &&
-    (backend !== 'cuda' || item.device === 'cuda') && item.status === 'ready');
-  const choices = [['auto', t('automaticEnvironment')], ['', t('current')], ...compatible.map(item => [item.name, item.name])];
-  if (!choices.some(([value]) => value === editingRuntime)) choices.push([editingRuntime, editingRuntime + ' · ' + t('runtimeMissing')]);
-  options('runtimeSelection', choices); $('runtimeSelection').value = editingRuntime;
-  const runtime = snapshot[2].runtimes.find(item => item.name === name);
-  const job = snapshot[2].jobs.find(item => item.name === name && item.status === 'installing');
-  $('runtimeSummary').textContent = `${profile.adapter} · ${backend.toUpperCase()} · ` +
-    (editingRuntime === '' ? t('current') : runtime ? `${name} · ${t('runtimeReady')}` : profile.engine ? `${name} · ${t('runtimeMissing')}` : t('packaged'));
-  if (runtime?.check) $('runtimeSummary').textContent += ' · ' + t(runtime.check.device_available ? 'deviceAvailable' : 'deviceMissing');
-  if (editingRuntime === 'auto' && !runtime && compatible.length) $('runtimeSummary').textContent += ' · ' + t('importedSelection');
-  $('runtimeInstall').disabled = !profile.engine || !supported || !!runtime || !!job;
-  $('runtimeCheck').disabled = !runtime;
-  $('runtimeCheck').dataset.runtime = runtime?.name || '';
-  $('jobs').replaceChildren();
-  for (const job of snapshot[2].jobs.filter(item => item.engine === profile.engine && item.device === backend)) {
-    const el = node('details'); el.append(node('summary', `${job.name} · ${t(job.status)} · ${job.step}/${job.steps}`), node('pre', job.log || ''));
-    if (job.error) el.append(node('p', job.error, 'error')); $('jobs').append(el);
-  }
-  $('modelReference').replaceChildren();
+function modelReference(root, model) {
+  root.replaceChildren();
   const reference = referenceCache?.asr.find(row => row[0] === model.name);
   if (reference) {
-    $('modelReference').append(node('p', t('referenceShort')), detailList([
+    root.append(node('p', t('referenceShort')), detailList([
       [t('testDate'), referenceCache.date], [t('testHardware'), referenceHardware()],
       ['CER · 中文', metric(reference[1], 2, true)], ['WER · English', metric(reference[2], 2, true)],
       ['RTF', metric(reference[4], 3)], [t('successCount'), reference[8] + ' / ' + reference[7]]
     ]));
-  } else $('modelReference').append(node('p', t('noReference')));
-  $('modelReference').append(button(t('benchmarkOpen'), () => page('benchmarks')));
+  } else root.append(node('p', t('noReference')));
+  root.append(button(t('benchmarkOpen'), () => page('benchmarks', true)));
+}
+const deploymentCards = new Map();
+const extraDrafts = new Set();
+const numericFields = ['threads', 'queue_size', 'queue_timeout', 'load_timeout'];
+function modelGPUs(model) {
+  return model.execution.devices.includes('cuda') ? [...snapshot[1].gpus].sort((a,b) => a.index - b.index) : [];
+}
+function binding(gpu) { return 'cuda:' + gpu.index; }
+function deviceList(field) { return field.value ? field.value.split(',').map(value => value.trim()) : []; }
+
+// A card owns its controls. Polls only reconcile server state; inputs, open
+// sections, text selection and focus survive updates to other profiles.
+class DeploymentCard {
+  constructor(model, saved) {
+    this.form = $('deploymentForm').content.firstElementChild.cloneNode(true);
+    this.form.dataset.model = model.name;
+    this.fields = this.form.elements;
+    this.find = selector => this.form.querySelector(selector);
+    this.action = id => this.find(`[data-action="${id}"]`);
+    this.model = model;
+    this.saved = saved;
+    this.reset();
+    this.form.oninput = event => {
+      if (event.target.closest('.device-options')) return;
+      this.edited();
+      this.draw();
+    };
+    this.form.addEventListener('invalid', () => { this.find('.advanced').open = true; }, true);
+    this.form.onsubmit = event => {
+      event.preventDefault();
+      const activate = event.submitter !== this.action('saveOnly');
+      const fields = this.fields;
+      const data = {name:fields.namedItem('name').value, model:model.name, activate,
+        devices:deviceList(fields.devices), compute_type:fields.compute_type.value, runtime:fields.runtime.value,
+        language:fields.language.disabled ? null : fields.language.value.trim() || null,
+        hotwords:fields.hotwords.disabled ? [] : fields.hotwords.value.split('\n').map(value => value.trim()).filter(Boolean),
+        auto_download:fields.auto_download.checked, offline:fields.offline.checked};
+      for (const key of numericFields) data[key] = Number(fields[key].value);
+      const pendingName = [...deploymentCards.values()].some(card => card !== this && card.saving === data.name);
+      if (!this.saved && (pendingName || snapshot[3].deployments.some(item => item.name === data.name))) {
+        this.find('.advanced').open = true;
+        fields.namedItem('name').focus();
+        this.feedback(t('duplicateName'), true);
+        return;
+      }
+      const current = generation, revision = this.revision;
+      this.run(async () => {
+        this.saving = data.name;
+        await api('/v1/deployments', 'POST', data);
+        if (generation !== current) return;
+        this.submitted = data.name;
+        if (revision === this.revision) this.dirty = false;
+      }, 'savedProfile');
+    };
+    this.action('activate').onclick = () => this.run(() => api('/v1/models/active', 'PUT', {model:this.saved.name}));
+    this.action('remove').onclick = () => this.run(() => api('/v1/deployments/' + encodeURIComponent(this.saved.name), 'DELETE'));
+    this.action('install').onclick = () => this.run(() => api('/v1/models/' + encodeURIComponent(model.name) + '/runtime',
+      'POST', {device:this.backend, offline:this.fields.runtimeOffline.checked}), 'runtimeRequested');
+    this.action('check').onclick = () => this.run(() => api('/v1/runtimes/' + encodeURIComponent(this.runtime.name) + '/check', 'POST', {}), 'environmentChecked');
+    this.action('reset').onclick = () => {
+      if (!this.saved && extraDrafts.delete(model.name)) renderDeployments();
+      else { this.reset(); this.find('.primary').focus(); }
+    };
+    this.action('add').onclick = () => {
+      extraDrafts.add(model.name); renderDeployments();
+      const draft = deploymentCards.get(model.name + ':');
+      draft.find('.advanced').open = true; draft.fields.namedItem('name').focus();
+    };
+  }
+  feedback(text, error = false) {
+    const el = this.find('.feedback');
+    el.textContent = text; el.classList.toggle('error', error);
+  }
+  edited() {
+    this.dirty = true; this.revision++;
+    this.feedback('');
+  }
+  async run(operation, message) {
+    if (this.busy) return;
+    const current = generation;
+    this.busy = true; this.form.setAttribute('aria-busy', 'true');
+    this.feedback('');
+    try {
+      await operation();
+      if (generation !== current) return;
+      if (message) this.feedback(t(message));
+      // An already-running poll may predate this mutation.
+      if (pendingRefresh) await pendingRefresh.task;
+      if (generation === current) await refresh();
+    } catch (error) {
+      if (generation === current && error.name !== 'AbortError') this.feedback(error.message, true);
+    } finally {
+      this.saving = null; this.busy = false; this.form.removeAttribute('aria-busy');
+    }
+  }
+  reset() {
+    const fields = this.fields, saved = this.saved, gpus = modelGPUs(this.model);
+    this.form.reset(); this.dirty = false; this.revision = 0; this.feedback('');
+    fields.namedItem('name').value = saved?.name ?? (extraDrafts.has(this.model.name) ? '' : this.model.name);
+    fields.devices.value = saved ? saved.devices.join(',') : gpus.length ? binding(gpus[0]) : 'cpu';
+    if (saved) {
+      for (const key of numericFields) fields[key].value = saved[key];
+      fields.language.value = saved.language || '';
+      fields.hotwords.value = saved.hotwords.join('\n');
+      fields.offline.checked = saved.offline; fields.auto_download.checked = saved.auto_download;
+    }
+    this.draw(saved?.runtime ?? 'auto', saved?.compute_type ?? 'default');
+  }
+  devices(values) {
+    const gpus = modelGPUs(this.model), root = this.find('.device-options');
+    // Controls survive polls even when identical GPUs exchange indices.
+    const inventory = this.inventory = new Map([['cpu','cpu']]);
+    for (const gpu of gpus) {
+      inventory.set(binding(gpu), binding(gpu));
+      if (gpu.uuid) inventory.set('cuda:' + gpu.uuid, binding(gpu));
+    }
+    const choices = [['cpu','CPU'], ...gpus.map(gpu => [binding(gpu), `${binding(gpu)} · ${gpu.name}`])];
+    const signature = JSON.stringify(choices);
+    if (root.dataset.signature !== signature) {
+      const focused = root.contains(document.activeElement) && document.activeElement.value;
+      root.dataset.signature = signature; root.replaceChildren();
+      for (const [value, label] of choices) {
+        const control = node('input'), wrapper = node('label');
+        control.type = 'checkbox'; control.value = value;
+        control.onchange = () => {
+          const current = deviceList(this.fields.devices);
+          const next = current.filter(device => this.inventory.has(device) && this.inventory.get(device) !== value &&
+            (!control.checked || (value !== 'cpu' && device !== 'cpu')));
+          if (control.checked) next.push(value);
+          this.fields.devices.value = next.join(','); this.edited(); this.draw();
+        };
+        wrapper.append(control, node('span', label)); root.append(wrapper);
+        if (focused === value) control.focus({preventScroll:true});
+      }
+    }
+    for (const control of root.querySelectorAll('input')) control.checked = values.some(device => inventory.get(device) === control.value);
+    this.find('.bindings').textContent = gpus.filter(gpu => gpu.uuid).map(gpu => `${binding(gpu)} = cuda:${gpu.uuid}`).join(' · ');
+    const missing = values.filter(device => !inventory.has(device));
+    this.savedDeviceMissing = this.saved?.devices.some(device => !inventory.has(device));
+    const error = !values.length || values.length > 32 ? t('deviceHint') :
+      missing.length ? `${missing.join(', ')} · ${t('deviceUnavailable')}` : '';
+    this.fields.devices.setCustomValidity(error);
+    this.find('.device-error').textContent = error;
+    return !error;
+  }
+  environment(selected, valid) {
+    const {model, backend, fields} = this, engine = model.execution.engine;
+    const belongs = item => item.engine === engine && (!item.model || item.model === model.name);
+    const compatible = snapshot[2].runtimes.filter(item => belongs(item) && item.status === 'ready' &&
+      (backend !== 'cuda' || item.device === 'cuda'));
+    const choices = [['auto', t('automaticEnvironment')], ['', t('current')], ...compatible.map(item => [item.name, item.name])];
+    if (!choices.some(([key]) => key === selected)) choices.push([selected, `${selected} · ${t('runtimeMissing')}`]);
+    options(fields.runtime, choices); fields.runtime.value = selected;
+    const preferred = compatible.find(item => item.preferred && item.device === backend) || compatible.find(item => item.preferred);
+    const cpuOnly = backend === 'cuda' && !preferred && snapshot[2].runtimes.some(item =>
+      item.model === model.name && item.preferred && item.device === 'cpu');
+    const name = selected === 'auto' ? preferred?.name || `${engine}-${backend}` : selected;
+    const runtime = this.runtime = selected === 'auto' && cpuOnly ? null : compatible.find(item => item.name === name);
+    const incompatible = selected && selected !== 'auto' && !runtime;
+    fields.runtime.setCustomValidity(incompatible ? t('incompatible') : '');
+    const jobs = snapshot[2].jobs.filter(item => belongs(item) && item.device === backend &&
+      (item.model || item.name === name || this.bundleName === item.name));
+    const installing = jobs.some(item => item.status === 'installing' && (item.model || item.name === name));
+    const status = incompatible ? t('incompatible') : installing ? t('installing') :
+      !selected || !engine ? t('current') : runtime ? t('runtimeReady') :
+      `${t('runtimeMissing')} · ${t('installHint')}`;
+    this.find('.environment').textContent = `${backend.toUpperCase()} · ${status}`;
+    this.find('.runtime-summary').textContent = [model.execution.adapter, engine && name,
+      runtime?.check && `${t('checkResult')}: ${t(backend === 'cpu' || runtime.check.device_available ? 'deviceAvailable' : 'deviceMissing')}`,
+      selected === 'auto' && !runtime && compatible.length > 0 && t('importedSelection')].filter(Boolean).join(' · ');
+    this.action('install').disabled = !engine || !valid || installing || runtime?.device === backend;
+    this.action('check').disabled = !runtime;
+    const bundles = this.find('.bundles');
+    const entries = snapshot[5].environments.filter(item => belongs(item) && item.device === backend &&
+      !compatible.some(runtime => runtime.name === item.name));
+    const signature = JSON.stringify([locale, entries.map(item => item.name), jobs.map(job => job.status)]);
+    if (signature !== bundles.dataset.signature) {
+      bundles.replaceChildren(); bundles.dataset.signature = signature;
+      for (const entry of entries) {
+        const install = node('button', `${t('installImported')} · ${entry.name}`);
+        install.type = 'button'; install.disabled = jobs.some(job => job.name === entry.name && job.status === 'installing');
+        install.onclick = () => this.run(() => {
+          this.bundleName = entry.name;
+          return api('/v1/offline/environments/' + encodeURIComponent(entry.name) + '/install', 'POST', {});
+        }, 'runtimeRequested');
+        bundles.append(install);
+      }
+    }
+    const logs = this.find('.jobs');
+    for (const el of [...logs.children]) if (!jobs.some(job => job.name === el.dataset.job)) el.remove();
+    for (const job of jobs) {
+      let log = logs.querySelector(`[data-job="${CSS.escape(job.name)}"]`);
+      if (!log) {
+        log = node('details'); log.dataset.job = job.name;
+        log.append(node('summary'), node('pre'), node('p', '', 'error')); logs.append(log);
+      }
+      log.firstChild.textContent = `${job.name} · ${t(job.status)} · ${job.step}/${job.steps}`;
+      log.querySelector('pre').textContent = job.log || '';
+      log.lastChild.textContent = job.error || '';
+    }
+  }
+  draw(runtime = this.fields.runtime.value, precision = this.fields.compute_type.value) {
+    const {model, saved, fields, find, action} = this;
+    const values = deviceList(fields.devices), valid = this.devices(values);
+    this.backend = values.some(device => device.startsWith('cuda:')) ? 'cuda' : 'cpu';
+    if (this.locale !== locale) {
+      this.locale = locale;
+      this.form.querySelectorAll('[data-i]').forEach(el => el.textContent = t(el.dataset.i));
+      modelReference(find('.reference'), model);
+    }
+    const profile = model.execution;
+    const precisions = (profile.precisions[this.backend] || ['default']).filter(value =>
+      !values.includes('cpu') || profile.precisions.cpu.includes(value));
+    options(fields.compute_type, precisions.map(value => [value, value === 'default' ? t('defaultPrecision') : value]));
+    if (precisions.includes(precision)) fields.compute_type.value = precision;
+    fields.language.disabled = !model.capabilities.language;
+    fields.hotwords.disabled = model.capabilities.hotwords === 'none';
+    fields.language.closest('label').hidden = fields.language.disabled;
+    fields.hotwords.closest('label').hidden = fields.hotwords.disabled;
+    find('.hotwords-hint').textContent = fields.hotwords.disabled ? '' : t(model.capabilities.hotwords);
+    this.environment(runtime, valid);
+    const live = saved && snapshot[0].deployments.find(item => item.name === saved.name && item.model === model.name);
+    const active = saved && snapshot[3].default === saved.name;
+    const status = live?.status || (saved ? 'standby' : 'newModel');
+    const partial = status === 'ready' && live.replicas.some(replica => replica.status !== 'ready');
+    this.form.dataset.profile = saved?.name || '';
+    fields.namedItem('name').readOnly = !!saved;
+    find('h3').textContent = model.title;
+    find('.identity').textContent = [model.name, saved && saved.name !== model.name && saved.name].filter(Boolean).join(' · ');
+    const states = find('.states');
+    const labels = [active && 'activeModel', partial ? 'partial' : status, !model.installed && 'notLocal', this.dirty && 'unsaved'].filter(Boolean);
+    const signature = JSON.stringify([locale, labels]);
+    if (states.dataset.signature !== signature) {
+      states.replaceChildren(...labels.map(label => badge(label))); states.dataset.signature = signature;
+    }
+    const line = find('.live');
+    line.hidden = !saved;
+    if (saved) {
+      line.replaceChildren(node('span', `${t('savedDevices')}: ${saved.devices.join(', ')}`));
+      if (live) {
+        line.append(node('span', `${t('sessionCount')}: ${live.replicas.reduce((n, r) => n + r.sessions, 0)} · ${t('queued')}: ${live.waiting}`));
+        for (const replica of live.replicas) line.append(badge(replica.status, `${replica.device} · ${t(replica.status)}`));
+      }
+    }
+    find('.failure').textContent = live?.error || '';
+    const placement = find('.placement');
+    const workers = live?.replicas.filter(replica => replica.placement?.uuid) || [];
+    placement.hidden = !workers.length;
+    placement.querySelector('div').replaceChildren(...workers.map(replica =>
+      node('p', `${replica.device} · ${replica.placement.name} · ${replica.placement.uuid}`)));
+    find('.primary').disabled = !valid || !fields.runtime.validity.valid;
+    action('activate').hidden = !saved || active;
+    action('activate').textContent = t(this.dirty ? 'useSaved' : 'default');
+    action('activate').disabled = !!this.savedDeviceMissing;
+    action('saveOnly').hidden = !snapshot[3].default || !!active;
+    action('saveOnly').disabled = find('.primary').disabled;
+    action('saveOnly').title = t(snapshot[0].servingMode + 'Help');
+    action('reset').hidden = !this.dirty && (saved || !extraDrafts.has(model.name));
+    action('remove').hidden = !saved;
+    action('add').hidden = !saved || !model.installed || extraDrafts.has(model.name);
+  }
+}
+function renderDeployments() {
+  const [models,,, config] = snapshot, root = $('deploymentList'), keep = new Set();
+  $('deploymentMode').textContent = `${t(models.servingMode)} · ${t(models.servingMode + 'Help')}`;
+  for (const model of models.models) {
+    const profiles = config.deployments.filter(item => item.model === model.name);
+    const draftKey = model.name + ':', draft = deploymentCards.get(draftKey);
+    if (draft?.submitted && profiles.some(item => item.name === draft.submitted)) {
+      deploymentCards.delete(draftKey); extraDrafts.delete(model.name);
+      deploymentCards.set(draftKey + draft.submitted, draft);
+    }
+    if (model.installed && (!profiles.length || extraDrafts.has(model.name))) profiles.push(null);
+    for (const saved of profiles) {
+      const key = draftKey + (saved?.name || '');
+      keep.add(key);
+      let card = deploymentCards.get(key);
+      if (!card) {
+        card = new DeploymentCard(model, saved); deploymentCards.set(key, card); root.append(card.form);
+      } else {
+        const changed = JSON.stringify(saved) !== JSON.stringify(card.saved);
+        card.model = model; card.saved = saved;
+        if (changed && !card.dirty) card.reset();
+        else card.draw();
+      }
+    }
+  }
+  for (const [key, card] of deploymentCards) if (!keep.has(key)) {
+    const focused = card.form.contains(document.activeElement);
+    card.form.remove(); deploymentCards.delete(key);
+    if (focused) (root.querySelector('button.primary:not(:disabled)') || $('findModels')).focus({preventScroll:true});
+  }
+  root.querySelector('.empty')?.remove();
+  if (!keep.size) root.append(node('p', t('noDeployments'), 'empty'));
 }
 english.defaultPrecision = 'Model default'; chinese.defaultPrecision = '模型默认';
 english.retrying = 'Source rate limited; waiting to retry'; chinese.retrying = '下载源限流，等待重试';
 function renderModels() {
-   const focusRoot = ['modelList','modelBatches','deploymentModels'].find(id => $(id).contains(document.activeElement));
-   const focused = focusRoot && document.activeElement.closest('[data-model]')?.dataset.model;
-   const focusedJob = focusRoot && document.activeElement.closest('[data-job]')?.dataset.job;
-   const focusedAction = document.activeElement?.dataset.action;
+  const focusRoot = ['modelList','modelBatches','localModels'].find(id => $(id).contains(document.activeElement));
+  const focused = focusRoot && document.activeElement.closest('[data-model]')?.dataset.model;
+  const focusedJob = focusRoot && document.activeElement.closest('[data-job]')?.dataset.job;
+  const focusedAction = document.activeElement?.dataset.action;
+  for (const details of $('page-models').querySelectorAll('details[data-model-key]')) {
+    if (details.open) expandedModels.add(details.dataset.modelKey);
+    else expandedModels.delete(details.dataset.modelKey);
+  }
   const query = $('modelSearch').value.trim().toLowerCase();
-  $('modelList').replaceChildren(); $('modelBatches').replaceChildren(); $('deploymentModels').replaceChildren();
+  $('modelList').replaceChildren(); $('modelBatches').replaceChildren(); $('localModels').replaceChildren();
   const all = snapshot[0].models;
   const visible = item => `${item.title} ${item.name} ${item.runtime}`.toLowerCase().includes(query);
   const active = downloadJobs.filter(job => job.kind !== 'preparation').slice().reverse();
   const busy = new Set(active.filter(job => ['queued','running','paused'].includes(job.status)).flatMap(job => job.plan.models.map(item => item.id)));
   const imports = snapshot[5].jobs.filter(job => ['verifying','importing'].includes(job.status));
   for (const job of imports) for (const name of job.models || []) busy.add(name);
-  for (const item of all.filter(item => item.installed)) {
-    downloadSelection.delete(item.name);
-    if (visible(item)) $('modelBatches').append(modelCard(item, 'local'));
-    const el = modelCard(item, 'local', () => { $('model').value = item.name; $('name').value = item.name; editingRuntime = 'auto'; modelControls(); renderModels(); });
-    el.setAttribute('role', 'radio'); el.setAttribute('aria-checked', String($('model').value === item.name));
-    el.removeAttribute('aria-pressed'); el.classList.toggle('selected', $('model').value === item.name);
-    $('deploymentModels').append(el);
+  const offered = new Set(downloadCatalog.models.map(model => model.id));
+  for (const item of all) {
+    if (item.download && !['error','ready','cancelled','stopped'].includes(item.download.state)) {
+      busy.add(item.name);
+      if (visible(item)) $('modelBatches').append(card(item.title, t('downloading')));
+    }
+    if (item.installed || busy.has(item.name) || !offered.has(item.name)) downloadSelection.delete(item.name);
+    if (!item.installed || !visible(item)) continue;
+    const runtimes = snapshot[2].runtimes.filter(runtime => runtime.model === item.name && runtime.preferred && runtime.status === 'ready');
+    const environment = runtimes.length ?
+      `${t('bound')}: ${runtimes.map(runtime => runtime.device.toUpperCase()).join(' / ')}` : t('unbound');
+    const el = modelCard(item, 'local', () => {
+      page('deployments');
+      const form = $('deploymentList').querySelector(`[data-model="${CSS.escape(item.name)}"]`);
+      form?.scrollIntoView({block:'start'}); form?.querySelector('input[type=checkbox]')?.focus({preventScroll:true});
+    }, environment);
+    if (busy.has(item.name)) el.querySelector('.states').append(badge('running',t('taskRunning')));
+    $('localModels').append(el);
   }
   for (const job of active) {
+    if (query && !job.plan.models.some(model => visible({title:model.title,name:model.id,runtime:model.runtime}))) continue;
     const batch = card(job.plan.models.map(model => model.title).join(' · '), '');
     batch.classList.add('download-batch'); batch.dataset.job = job.id; batch.dataset.status = job.status;
-    batch.append(node('code', job.id), badge(job.status, t(job.import_result ? 'taskComplete' : job.status)));
+    batch.append(node('code', job.id), badge(job.status, t(job.status === 'ready' ?
+      job.import_result ? 'taskComplete' : 'exportComplete' : job.status === 'running' ? 'taskRunning' : job.status)));
     const stages = ['taskDetails','taskVerify','taskTransfer','taskPackage', ...(job.auto_import ? ['taskImport'] : [])];
     const current = {verification:1,download:2,packaging:3,import:4,complete:stages.length}[job.stage] ?? 1;
     const track = node('ol', undefined, 'batch-stages');
@@ -413,7 +692,8 @@ function renderModels() {
       if (item && visible(item)) {
         const component = job.components?.['models:' + model.id];
         const line = node('div', undefined, 'task-resource');
-        line.append(node('strong', item.title), badge(component?.state || 'queued'));
+        const state = component?.state || 'queued';
+        line.append(node('strong', item.title), badge(state, t(state === 'ready' ? 'finishedFiles' : state === 'running' ? 'taskRunning' : state)));
         if (component?.total > 0) {
           const progress = node('progress'); progress.max = component.total;
           progress.value = ['ready','cached'].includes(component.state) ? component.total : component.received || 0;
@@ -424,24 +704,25 @@ function renderModels() {
     }
     for (const group of job.plan.environments) {
       const parts = components.filter(item => item.group === group.id);
-      batch.append(node('p', `${group.title || group.recipe.engine} · ${parts.filter(item => ['ready','cached'].includes(item.state)).length} / ${parts.length || '—'}`, 'task-summary'));
+      batch.append(node('p', `${group.models.join(', ')} · ${group.title || group.recipe.engine} · ${parts.filter(item => ['ready','cached'].includes(item.state)).length} / ${parts.length || '—'}`, 'task-summary'));
     }
     const controls = node('div', undefined, 'actions');
     const detail = button(t('taskDetails'), () => openDownloadView('task',job.id)); detail.dataset.action='details'; controls.append(detail);
     if (['error','stopped','cancelled','paused'].includes(job.status)) { const retry = button(t(job.status === 'paused' ? 'resume' : 'retry'), () => api('/admin/downloads/api/jobs/' + job.id + (job.status === 'paused' ? '/resume' : '/retry'), 'POST', {})); retry.dataset.action = 'retry'; controls.append(retry); }
     if (['running','queued'].includes(job.status)) { const stop = button(t('stop'), () => api('/admin/downloads/api/jobs/' + job.id + '/stop', 'POST', {})); stop.dataset.action = 'stop'; controls.append(stop); }
-    if (job.status === 'ready' && !job.import_result) { const start = button(t('importPackage'), () => api('/admin/downloads/api/jobs/' + job.id + '/import', 'POST', {})); start.dataset.action = 'import'; controls.append(start); }
+    if (job.status === 'ready' && job.export_path && !job.import_result) { const start = button(t('importPackage'), () => api('/admin/downloads/api/jobs/' + job.id + '/import', 'POST', {})); start.dataset.action = 'import'; controls.append(start); }
     batch.append(controls); $('modelBatches').append(batch);
   }
   for (const job of imports) {
-    const batch = card(job.id, t('importing')); batch.classList.add('download-batch');
+    const batch = card(job.id, t(job.status)); batch.classList.add('download-batch');
     for (const name of job.models || []) {
       const item = all.find(item => item.name === name);
-      if (item) batch.append(modelCard(item, 'busy'));
+      if (item) batch.append(modelCard(item, 'busy', null, null, job.id));
     }
     $('modelBatches').append(batch);
   }
-  for (const item of all.filter(item => !item.installed && !busy.has(item.name) && visible(item))) {
+  $('taskGroup').hidden = !$('modelBatches').children.length;
+  for (const item of all.filter(item => !item.installed && item.downloadable && offered.has(item.name) && !busy.has(item.name) && visible(item))) {
     $('modelList').append(modelCard(item, 'missing', () => {
       if (downloadSelection.has(item.name)) downloadSelection.delete(item.name);
       else downloadSelection.add(item.name);
@@ -449,30 +730,61 @@ function renderModels() {
     }));
   }
   $('downloadSelected').disabled = !downloadSelection.size;
-  options('commandChoice', all.map(item => [item.name, item.title]));
-  if (focused) $(focusRoot).querySelector(`[data-model="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
+  $('downloadSelected').textContent = t('downloadSelected') + (downloadSelection.size ? ` (${downloadSelection.size})` : '');
+  for (const id of ['localModels','modelList']) if (!$(id).children.length) $(id).append(node('p', t('noModels')));
+  if (focused && focusedAction) $(focusRoot).querySelector(`[data-model="${CSS.escape(focused)}"] [data-action="${CSS.escape(focusedAction)}"]`)?.focus({preventScroll:true});
   else if (focusedJob && focusedAction) $(focusRoot).querySelector(`[data-job="${CSS.escape(focusedJob)}"] [data-action="${CSS.escape(focusedAction)}"]`)?.focus({preventScroll:true});
 }
-function modelCard(item, state, select) {
-  const info = downloadCatalog?.models.find(model => model.id === item.name);
-  const el = card(item.title, '');
-  el.classList.add('model-card', state);
-  el.dataset.model = item.name;
-   const language = code => { try { return new Intl.DisplayNames([locale], {type:'language'}).of(code); } catch { return code; } };
-   const bytes = info?.inventory?.download_bytes, codes = info?.languages.codes || [];
-   const size = !Number.isFinite(bytes) ? '—' : bytes > 0 && bytes < 1000 ? '< 0.000001 GB' : `${(bytes/1e9).toFixed(bytes < 1e7 ? 6 : 3)} GB`;
-   el.append(node('span', t((info?.category || 'segmented') + 'Badge'), 'badge'));
-   el.append(detailList([[t('environment'), info?.environment.title || item.runtime],
-    [t('languages'), codes.slice(0,5).map(language).join(' / ') + (codes.length > 5 ? ` · ${codes.length}` : '')],
-    [t('modelBytes'), size]]));
-   if (info?.benchmark) el.append(detailList([['CER · 中文', metric(info.benchmark.CER, 2, true)], ['WER · English', metric(info.benchmark.WER, 2, true)], ['RTF', metric(info.benchmark.RTF, 3)]]));
-   else el.append(detailList([['CER / WER / RTF', t('unknown')]]));
-  if (select) {
-    el.tabIndex = 0; el.setAttribute('role','button');
-    el.setAttribute('aria-pressed', String(downloadSelection.has(item.name)));
-    el.classList.toggle('selected', downloadSelection.has(item.name)); el.onclick = select;
-    el.onkeydown = event => { if (['Enter',' '].includes(event.key)) { event.preventDefault(); select(); } };
+const languageNames = new Map();
+function languageName(code) {
+  const key = locale + ':' + code;
+  if (!languageNames.has(key)) {
+    try { languageNames.set(key, new Intl.DisplayNames([locale], {type:'language'}).of(code)); }
+    catch { languageNames.set(key, code); }
   }
+  return languageNames.get(key);
+}
+function modelCard(item, state, action, environment, owner = state) {
+  const info = downloadCatalog?.models.find(model => model.id === item.name);
+  const el = node('article', undefined, `card model-card ${state}`);
+  el.dataset.model = item.name;
+  const bytes = info?.inventory?.download_bytes, codes = info?.languages.codes || [];
+  const size = !Number.isFinite(bytes) ? '—' : bytes > 0 && bytes < 1000 ? '< 0.000001 GB' : `${(bytes/1e9).toFixed(bytes < 1e7 ? 6 : 3)} GB`;
+  const languages = codes.map(languageName);
+  const short = languages.slice(0,2).join(' / ') + (codes.length > 2 ? ` +${codes.length - 2}` : '');
+  const states = node('div', undefined, 'states');
+  states.append(badge(state, t(state === 'local' ? 'fileReady' : state === 'busy' ? 'importing' : 'downloadableGroup')));
+  el.append(node('h3', item.title), states, node('p', [short,size].filter(Boolean).join(' · ')));
+  if (state === 'missing') environment = t(info.environment.supported ? 'availableEnvironment' : 'weightsOnly');
+  if (environment) el.append(node('p', environment));
+  if (action) {
+    const selected = downloadSelection.has(item.name);
+    const control = node('button', t(state === 'local' ? 'deployments' : selected ? 'selectedDownload' : 'selectDownload'));
+    control.dataset.action = 'model';
+    control.setAttribute('aria-label', `${control.textContent} · ${item.title}`);
+    control.onclick = action;
+    if (state === 'missing') {
+      control.setAttribute('aria-pressed', String(selected));
+      el.classList.toggle('selected', selected);
+      el.onclick = event => {
+        if (event.target.closest('details,button')) return;
+        control.focus({preventScroll:true}); control.click();
+      };
+    }
+    el.append(control);
+  }
+  const details = node('details'), summary = node('summary', t('modelDetails'));
+  details.dataset.modelKey = owner + ':' + item.name;
+  details.open = expandedModels.has(details.dataset.modelKey);
+  summary.dataset.action = 'model-details';
+  details.append(summary, node('span', t((info?.category || 'segmented') + 'Badge'), 'badge'),
+    detailList([[t('environment'), info?.environment.title || item.runtime], [t('modelBytes'), size]]));
+  if (info?.benchmark) details.append(detailList([['CER · 中文', metric(info.benchmark.CER, 2, true)], ['WER · English', metric(info.benchmark.WER, 2, true)], ['RTF', metric(info.benchmark.RTF, 3)]]));
+  else details.append(detailList([['CER / WER / RTF', t('unknown')]]));
+  const list = detailList([[t('languages'), languages.join(' / ') || '—']]);
+  list.className = 'languages'; details.append(list);
+  if (info?.languages.note?.[locale]) details.append(node('p', info.languages.note[locale]));
+  el.append(details);
   return el;
 }
 function renderKeys(records) {
@@ -515,23 +827,7 @@ function render(data) {
   $('devices').replaceChildren(card('CPU', `${t('cpuCores')}: ${devices.cpu.logical_cores ?? '?'}`));
   for (const gpu of devices.gpus) $('devices').append(card(gpu.name, `GPU ${gpu.index} · ${gpu.memory_mib} MiB · ${gpu.uuid}`));
   if (!devices.gpus.length) $('devices').append(card('GPU', t('noGPU')));
-  options('model', models.models.filter(item => item.installed).map(item => [item.name, item.title + ' · ' + item.runtime]));
-  deviceChoices();
-  $('deploymentList').replaceChildren();
-  for (const saved of config.deployments) {
-    const item = models.deployments.find(item => item.name === saved.name) || {...saved, status: 'standby', waiting: 0, replicas: [], capabilities: {}};
-    const el = card(item.name + (config.default === item.name ? ' · ' + t('activeModel') : ''), `${item.model} · ${item.devices.join(', ')} · ${item.compute_type}`);
-    el.append(badge(item.status), node('p', `${t('queued')}: ${item.waiting} · ${t('sessionCount')}: ${item.replicas.reduce((n, r) => n + r.sessions, 0)}`));
-    if (item.error) el.append(node('p', item.error, 'error'));
-    const actions = node('div', undefined, 'actions');
-    const activate = button(t('default'), () => api('/v1/models/active', 'PUT', {model: item.name}));
-    activate.disabled = config.default === item.name && item.status !== 'error';
-    actions.append(button(t('edit'), () => edit(saved)), activate,
-      button(t('remove'), async () => { await api('/v1/deployments/' + encodeURIComponent(item.name), 'DELETE'); notice(t('deleted')); }, 'danger'));
-    el.append(actions); $('deploymentList').append(el);
-  }
-  if (!config.deployments.length) $('deploymentList').append(node('p', t('noDeployments')));
-  modelControls(); renderModels(); renderKeys(keys.keys); renderBenchmarks();
+  renderDeployments(); renderModels(); renderKeys(keys.keys); renderBenchmarks();
   $('endpoint').textContent = location.origin;
   $('modelsDirectory').textContent = models.models_directory;
   renderImports(data[5]);
@@ -631,31 +927,29 @@ function renderBenchmarks() {
   if (focusedSort !== null) $('referenceTable').querySelector(`[data-sort="${focusedSort}"]`)?.focus({preventScroll:true});
 }
 function renderAuth() {
-  const setup = authStatus && !authStatus.initialized;
-  $('confirmLabel').hidden = !setup; $('confirmPassword').required = !!setup;
+  if (!authStatus) return;
+  const setup = !authStatus.initialized;
+  $('authTitle').textContent = t(setup ? 'setup' : 'loginTitle');
+  $('passwordLabel').textContent = t(setup ? 'newPassword' : 'key');
+  $('confirmLabel').hidden = !setup; $('confirmPassword').required = setup;
+  $('key').minLength = setup ? authStatus.passwordMinLength : 1;
   $('key').autocomplete = setup ? 'new-password' : 'current-password';
-  $('loginButton').textContent = t(setup ? 'setup' : 'connect');
+  $('loginButton').textContent = t(setup ? 'createAndSignIn' : 'signIn');
   $('authHelp').textContent = t(setup ? 'setupHelp' : 'loginHelp');
 }
 async function loadAuthStatus(signal) {
   const current = generation, status = await api('/v1/admin/auth/status', 'GET', undefined, signal);
   if (current !== generation || signal?.aborted) throw new DOMException('Session changed', 'AbortError');
+  if (typeof status.initialized !== 'boolean' || (!status.initialized && !status.setupChallenge))
+    throw Error(t('failed'));
+  if (authStatus && authStatus.initialized !== status.initialized) {
+    // Another setup page won the race. Never submit its loser's draft as a login.
+    $('loginForm').reset();
+    notice(status.initialized ? t('setupComplete') : '', false, $('loginForm'));
+  }
   authStatus = status; authStatusCheckedAt = performance.now();
-  renderAuth(); $('key').disabled = false; $('confirmPassword').disabled = false; $('loginButton').disabled = false;
-}
-function edit(item) {
-  $('name').value = item.name; $('model').value = item.model; editingRuntime = item.runtime || '';
-  $('multiDevice').checked = item.devices.length > 1; $('advancedDevices').open = item.devices.length > 1;
-  $('replicas').value = item.devices.join(','); deviceChoices(item.devices[0]); modelControls(); $('precision').value = item.compute_type;
-  for (const [id, field] of [['threads', 'threads'], ['queue', 'queue_size'], ['queueTime', 'queue_timeout'], ['loadTime', 'load_timeout']]) $(id).value = item[field];
-  $('language').value = item.language || ''; $('hotwords').value = (item.hotwords || []).join('\n');
-  $('offline').checked = item.offline; $('autoDownload').checked = item.auto_download;
-  page('deployments'); $('editor').open = true; $('editor').scrollIntoView({block: 'start'});
-}
-function newProfile(model) {
-  $('deploymentForm').reset(); editingRuntime = 'auto';
-  if (model) { $('model').value = model; $('name').value = model; }
-  modelControls(); page('deployments'); $('editor').open = true; $('name').focus();
+  renderAuth(); $('login').hidden = false;
+  $('key').disabled = false; $('confirmPassword').disabled = status.initialized; $('loginButton').disabled = false;
 }
 function hideIssuedKey() { $('keyValue').textContent = ''; $('issuedKey').hidden = true; }
 function changeAuthEpoch(reason = null) {
@@ -667,30 +961,40 @@ function changeAuthEpoch(reason = null) {
   pageConnection.changeSession(reason);
 }
 $('loginForm').onsubmit = async event => {
-  event.preventDefault(); changeAuthEpoch('login'); $('login').inert = false;
-  const current = generation; event.submitter.disabled = true;
+  event.preventDefault();
+  if (!authStatus || $('loginButton').disabled) return;
+  if (!authStatus.initialized && $('key').value !== $('confirmPassword').value) {
+    notice(t('mismatch'), true, $('loginForm')); $('confirmPassword').focus(); return;
+  }
+  notice('', false, $('loginForm'));
+  changeAuthEpoch('login'); $('login').inert = false;
+  const current = generation; $('loginButton').disabled = true;
   try {
     const setup = !authStatus.initialized;
     const credentials = await api('/v1/admin/auth/' + (setup ? 'setup' : 'login'), 'POST', {
       password: $('key').value, ...(setup ? {confirmPassword:$('confirmPassword').value, setupChallenge:authStatus.setupChallenge} : {})
     });
     if (current !== generation) return;
+    $('loginForm').reset();
     key = credentials.token; authStatus = {initialized:true};
     await refresh();
     if (current !== generation) return;
-    $('key').value = ''; $('confirmPassword').value = ''; $('login').hidden = true; $('workspace').hidden = false;
+    $('login').hidden = true; $('workspace').hidden = false;
     $('logout').hidden = false; $('refresh').hidden = false; if (!reauthenticating) page('overview'); reauthenticating = false; notice(''); pageConnection.retry();
-  } catch (error) { if (current === generation) { key = ''; snapshot = null; notice(error.message, true); await loadAuthStatus().catch(() => {}); } }
-  finally { if (current === generation) event.submitter.disabled = false; }
+  } catch (error) {
+    if (current !== generation) return;
+    key = ''; snapshot = null; notice(error.message, true, $('loginForm'));
+    await loadAuthStatus().catch(() => { if (current === generation) pageConnection.retry(); });
+  }
 };
 function clearSession() {
   $('downloadFrame').removeAttribute('src');
   changeAuthEpoch();
-  commandData = null; $('commandList').replaceChildren(); $('downloadInstructions').hidden = true;
+  deploymentCards.clear(); extraDrafts.clear(); downloadSelection.clear(); expandedModels.clear();
   $('importForm').reset(); $('uploadProgress').hidden = true; $('uploadStatus').textContent = '';
   key = ''; snapshot = null; hideIssuedKey();
-  $('loginForm').reset(); $('keyForm').reset(); $('passwordForm').reset(); $('deploymentForm').reset(); editingRuntime = 'auto';
-  for (const id of ['keyList', 'deploymentList', 'modelList', 'devices', 'jobs', 'activeDetails', 'benchmarkList', 'importJobs', 'importedEnvironments']) $(id).replaceChildren();
+  $('loginForm').reset(); $('keyForm').reset(); $('passwordForm').reset();
+  for (const id of ['keyList', 'deploymentList', 'localModels', 'modelBatches', 'modelList', 'devices', 'activeDetails', 'benchmarkList', 'importJobs']) $(id).replaceChildren();
   $('workspace').hidden = true; $('login').hidden = false; $('logout').hidden = true; $('refresh').hidden = true;
   authStatus = null; $('key').disabled = true; $('confirmPassword').disabled = true; $('loginButton').disabled = true;
 }
@@ -711,52 +1015,19 @@ window.localASRDownloads = (path, method = 'GET', body, signal) => {
   return api('/admin/downloads' + path, method, body, signal);
 };
 $('locale').onchange = () => { locale = $('locale').value; remember('openlocalasr-language', locale); translate(); };
-$('clear').onclick = () => newProfile();
+$('findModels').onclick = () => page('models', true);
+$('jumpDownloads').onclick = () => { $('downloadHeading').focus(); $('downloadHeading').scrollIntoView({block:'start'}); };
+$('jumpLocal').onclick = () => { $('modelSearch').focus(); $('page-models').scrollIntoView({block:'start'}); };
 $('manageModels').onclick = () => page('deployments');
 $('home').onclick = () => { if (key) page('overview',true); else $('key').focus(); };
 $('modelSearch').oninput = renderModels;
 $('importModels').onclick = () => page('offline');
 $('downloadSettings').onclick = () => openDownloadView('settings');
 $('viewDownloads').onclick = () => openDownloadView('tasks');
-$('selectedCommands').onclick = () => perform($('selectedCommands'), async () => {
-  commandData = await api('/v1/models/' + encodeURIComponent($('model').value) + '/download-commands');
-  renderCommands(); $('downloadInstructions').hidden = false; $('downloadInstructions').open = true; page('models');
-});
-$('deviceChoice').onchange = () => { $('replicas').value = $('deviceChoice').value; editingRuntime = 'auto'; modelControls(); };
-$('multiDevice').onchange = () => { if (!$('multiDevice').checked) $('deviceChoice').value = 'cpu'; modelControls(); };
-$('availableCommands').onclick = () => perform($('availableCommands'), async () => {
-  commandData = await api('/v1/models/' + encodeURIComponent($('commandChoice').value) + '/download-commands');
-  renderCommands(); $('downloadInstructions').hidden = false; $('downloadInstructions').open = true;
-});
 $('downloadSelected').onclick = () => perform($('downloadSelected'), async () => {
   if (!downloadCatalog.host_target) throw new Error(t('deviceMissing'));
   requestedDownloadView = {view:'new', models:[...downloadSelection]};
   page('downloads'); syncDownloadView(requestedDownloadView);
-});
-$('model').onchange = () => { editingRuntime = 'auto'; modelControls(); };
-$('runtimeSelection').onchange = () => { editingRuntime = $('runtimeSelection').value; modelControls(); };
-$('replicas').oninput = () => {
-  const runtime = snapshot?.[2].runtimes.find(item => item.name === editingRuntime);
-  if (runtime && (runtime.engine !== selectedModel()?.execution.engine ||
-      (selectedBackend() === 'cuda' && runtime.device !== 'cuda'))) editingRuntime = 'auto';
-  modelControls();
-};
-$('deploymentForm').onsubmit = event => {
-  event.preventDefault(); perform(event.submitter, async () => {
-    await api('/v1/deployments', 'POST', {name: $('name').value.trim(), model: $('model').value, runtime: editingRuntime, activate:true,
-      devices: selectedDevices(), compute_type: $('precision').value,
-      threads: Number($('threads').value), queue_size: Number($('queue').value), queue_timeout: Number($('queueTime').value), load_timeout: Number($('loadTime').value),
-      language: $('language').disabled ? null : $('language').value.trim() || null,
-      hotwords: $('hotwords').disabled ? [] : $('hotwords').value.split('\n').map(value => value.trim()).filter(Boolean),
-      auto_download: $('autoDownload').checked, offline: $('offline').checked}); notice(t('saved'));
-  });
-};
-$('runtimeInstall').onclick = () => perform($('runtimeInstall'), async () => {
-  await api('/v1/models/' + encodeURIComponent($('model').value) + '/runtime', 'POST', {device: selectedBackend(), offline: $('runtimeOffline').checked});
-  editingRuntime = 'auto'; notice(t('runtimeRequested'));
-});
-$('runtimeCheck').onclick = () => perform($('runtimeCheck'), async () => {
-  await api('/v1/runtimes/' + encodeURIComponent($('runtimeCheck').dataset.runtime) + '/check', 'POST', {}); notice(t('environmentChecked'));
 });
 $('keyForm').onsubmit = event => {
   event.preventDefault(); perform(event.submitter, async () => {
@@ -807,53 +1078,30 @@ $('copyKey').onclick = async () => {
   const copied = await copyText($('keyValue').textContent, $('keyValue'));
   notice(t(copied ? 'copied' : 'copyFailed'), !copied);
 };
-function renderCommands() {
-  $('commandModel').textContent = commandData.model + ' · ' + commandData.directory;
-  $('commandList').replaceChildren();
-  const grouped = new Map();
-  for (const command of commandData.commands) {
-    const list = grouped.get(command.tool) || []; list.push(command[$('commandShell').value]); grouped.set(command.tool, list);
-  }
-  for (const [tool, commands] of grouped) {
-    const el = node('details'), text = commands.join('\n'), pre = node('pre', text);
-    el.append(node('summary', tool), pre, button(t('copyCommands'), async () => {
-      const copied = await copyText(text, pre);
-      notice(t(copied ? 'commandsCopied' : 'commandsCopyFailed'), !copied);
-    }));
-    $('commandList').append(el);
-  }
-}
 function renderImports(data) {
   $('importJobs').replaceChildren();
   for (const job of data.jobs) {
-    const el = card(job.id, t(job.status));
+    const el = card(job.id, t(job.status === 'ready' ? 'packageImported' : job.status));
     if (job.error) el.append(node('p', job.error, 'error'));
-    for (const model of job.result?.models || []) el.append(node('p', model.id + ' · ' + t(model.status)));
-    for (const environment of job.result?.environments || (job.result?.environment ? [job.result.environment] : [])) el.append(node('p', environment.name));
+    const models = job.result?.models || (job.models || []).map(id => ({id, status:job.status}));
+    for (const model of models) {
+      const row = node('div', undefined, 'import-model'); row.dataset.model = model.id;
+      row.append(node('strong', model.id), badge(model.status));
+      const runtimes = (job.result?.runtimes || []).filter(runtime => runtime.model === model.id);
+      for (const runtime of runtimes) {
+        const line = node('p', `${runtime.name} · ${runtime.device.toUpperCase()} · ${t('runtimeReady')}`);
+        line.dataset.runtime = runtime.name; row.append(line);
+      }
+      if (job.status === 'ready' && !runtimes.length) row.append(node('p', t('weightsOnly')));
+      el.append(row);
+    }
+    for (const entry of job.result?.environments || []) if (!entry.model) {
+      el.append(node('p', `${entry.name} · ${t('importedSelection')}`));
+    }
     $('importJobs').append(el);
   }
   if (!data.jobs.length) $('importJobs').append(node('p', t('noImports')));
-  $('importedEnvironments').replaceChildren();
-  for (const entry of data.environments) {
-    const installed = snapshot[2].runtimes.find(item => item.name === entry.name);
-    const job = snapshot[2].jobs.find(item => item.name === entry.name);
-    const el = card(entry.name, `${entry.engine} · ${entry.device} · ${entry.target.os}/${entry.target.arch} · Python ${entry.target.python}`);
-    el.append(node('p', entry.fingerprint));
-    if (entry.requirements.length || entry.constraints.length) el.append(node('pre', [...entry.requirements, ...entry.constraints].join('\n')));
-    const install = button(t('installImported'), async () => {
-      await api('/v1/offline/environments/' + encodeURIComponent(entry.name) + '/install', 'POST', {});
-      notice(t('runtimeRequested'));
-    });
-    install.disabled = !!installed || job?.status === 'installing';
-    el.append(install);
-    if (installed || job) el.append(badge(installed?.status || job.status));
-    if (job?.error) el.append(node('p', job.error, 'error'));
-    if (job?.log) { const log = node('details'); log.append(node('summary', t('install')), node('pre', job.log)); el.append(log); }
-    $('importedEnvironments').append(el);
-  }
-  if (!data.environments.length) $('importedEnvironments').append(node('p', t('noImports')));
 }
-$('commandShell').onchange = () => { if (commandData) renderCommands(); };
 $('refreshModels').onclick = () => perform($('refreshModels'), () => api('/v1/models/refresh', 'POST', {}));
 $('importForm').onsubmit = event => {
   event.preventDefault();

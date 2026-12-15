@@ -15,9 +15,16 @@ from aiohttp.test_utils import TestServer
 from websockets.legacy.client import connect
 
 from openlocalasr.api.server import Recognizer
-from openlocalasr.application.service import Replica, RunningDeployment, ServiceManager
+from openlocalasr.application.devices import visible_gpus
+from openlocalasr.application.service import (
+    Replica,
+    RunningDeployment,
+    ServiceManager,
+    replica_environment,
+)
 from openlocalasr.domain.deployments import Deployment, device_environment, session_options
 from openlocalasr.domain.model_registry import load_catalog
+from openlocalasr.runtimes.devices import gpu_uuid
 from openlocalasr.runtimes.worker import worker_app
 
 RESULTS = Path(__file__).resolve().parents[1] / "test-results"
@@ -166,6 +173,38 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.temp.cleanup()
 
+    async def test_uuid_prefix_inventory_and_worker_follow_masked_enumeration(self):
+        a = "GPU-8932f937-d72c-4106-c12f-20bd9faed9f6"
+        b = "GPU-8932ffff-d72c-4106-c12f-20bd9faed9f6"
+        c = "GPU-12345678-d72c-4106-c12f-20bd9faed9f6"
+        rows = [{"index": str(i), "uuid": uuid} for i, uuid in enumerate((a, b, c))]
+        mask = "GPU-12345678,GPU-8932f937"
+        expected = [{"index": "0", "uuid": c}, {"index": "1", "uuid": a}]
+        self.assertEqual(visible_gpus(rows, mask), expected)
+        self.assertEqual([gpu_uuid(value) for value in (c[4:], a)], [r["uuid"] for r in expected])
+        self.assertEqual(gpu_uuid("MIG-fixture"), "MIG-fixture")
+        self.assertEqual(visible_gpus(rows, "GPU-8932,2"), [])
+        for invalid in ("GPU-8932", "GPU-unknown", c, "2", ""):
+            self.assertEqual(visible_gpus(rows, f"{c},{invalid},0"), expected[:1])
+        requested = ["cuda:0", "cuda:" + a]
+        with patch.dict(os.environ, CUDA_VISIBLE_DEVICES=mask), \
+                patch("openlocalasr.application.service.devices", return_value=[c, a]) as probe:
+            parent = await replica_environment(requested, "faster-whisper", "fixture-python")
+            probe.assert_awaited_once_with("all", "faster-whisper", "fixture-python")
+            for device, uuid in (("cuda:0", c), ("cuda:1", a), ("cuda:" + a, a), ("cuda:GPU-12345678", c)):
+                env, resolved = device_environment(device, parent)
+                self.assertEqual((env["CUDA_VISIBLE_DEVICES"], resolved), (uuid, "cuda:0"))
+            with self.assertRaisesRegex(ValueError, "outside"):
+                device_environment("cuda:" + b, parent)
+            probe.return_value = [a, c]
+            with self.assertRaisesRegex(ValueError, "enumeration"):
+                await replica_environment(requested, "faster-whisper", "fixture-python")
+            probe.return_value = [c]
+            parent = await replica_environment(requested, "faster-whisper", "fixture-python")
+            with self.assertRaisesRegex(ValueError, "outside"):
+                device_environment("cuda:1", parent)
+            self.assertEqual(os.environ["CUDA_VISIBLE_DEVICES"], mask)
+
     async def test_replicas_bounded_wait_cancellation_and_reuse(self):
         async with self.manager.acquire("shared") as first:
             async with self.manager.acquire("shared") as second:
@@ -229,7 +268,10 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("token", " ".join(args))
             self.assertEqual(kwargs["env"]["CUDA_VISIBLE_DEVICES"], "")
             self.assertTrue(kwargs["env"]["OPENLOCALASR_WORKER_PACKAGE"].endswith("openlocalasr"))
-            kwargs["env"]["PYTHONPATH"] = kwargs["env"].get("PYTHONPATH", "") + os.pathsep + str(Path(__file__).parent.resolve())
+            self.assertIn("-I", args)
+            self.assertNotIn("PYTHONPATH", kwargs["env"])
+            kwargs["env"]["PYTHONPATH"] = os.pathsep.join(
+                [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).parent.resolve())])
             code = ("import openlocalasr.engines.service_engines as e; "
                     "from test_deployments import FakeEngine; "
                     "e.load_engine=lambda *args: FakeEngine(); "

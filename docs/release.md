@@ -6,6 +6,12 @@ Independent shared ASR service **0.15.1**, public protocol v1. Product versions 
 
 ## Downloader fixes
 
+Standalone and built-in downloads now default to CUDA, with CPU selection and CPU-only
+models supported. New Qwen3-ASR 0.6B downloads offer only `qwen3_asr_06b`. Existing
+Transformers profiles, weights and archives keep their own adapter and ID.
+The first-run console asks the owner to create and confirm a management password.
+Existing installations continue to use their saved password.
+
 Download target validation is field-local and accessible. Draft carts and confirmation inventories
 scroll independently; operation feedback is attached to its field/task/action instead of a global
 header notice. Both consoles provide a readable bootstrap shell, required-data connection gates,
@@ -88,15 +94,18 @@ exports and shared caches. The default `LocalASREnv-0.15.0/` directory is retain
   unsaved drafts never change tasks. Non-sensitive preferences persist; proxies are session-only.
 
 - Windows/Linux standalone downloader WebUI with a keyed startup URL, configurable bind address/port,
-  model cart, automatic compatible-environment grouping, shared-wheel collections, progress,
-  browser completion beep and explicit shutdown. LocalASR imports multi-environment schema-v2
-  collections while retaining schema-v1 compatibility; public HTTP/WS remain v1.
+  model cart, per-model installation, shared-wheel collections, progress,
+  browser completion beep and explicit shutdown. LocalASR imports model-bound schema-v3
+  collections while retaining v1/v2 compatibility; public HTTP/WS remain v1.
 
-- Local model-directory refresh and copyable download commands; a separate configurable downloader
+- Separate local-file, task and downloadable-model sections. Per-model deployment cards preserve
+  explicit bindings, support multi-GPU replicas and default new compatible profiles to visible
+  `cuda:0`. Successful tasks show the actual export path and directory for copying.
+- Local model-directory refresh; a separate configurable downloader
   prepares model/dependency ZIPs with PyPI/Tsinghua, Hugging Face endpoint and proxy options.
   Settings import validates manifests, targets and SHA-256, reuses identical content and rejects
-  model conflicts. Custom wheel environments install offline into fingerprint-isolated venvs and
-  can be selected per model. See [offline packages](offline-packages.md).
+  model conflicts. Complete packages install offline and bind checked environments per model.
+  See [offline packages](offline-packages.md).
 
 - First-run browser management-password setup, 30-minute memory-only sessions, logout and password
   changes. Configuration is credential-free; a private SQLite database stores salted password hashes

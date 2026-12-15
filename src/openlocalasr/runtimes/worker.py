@@ -14,6 +14,7 @@ from aiohttp import WSMsgType, web
 
 from ..domain.deployments import session_options
 from ..foundation.worker_bootstrap import BOOTSTRAP
+from .devices import gpu_uuid
 
 
 def worker_app(engine, token):
@@ -117,6 +118,18 @@ async def run(settings):
     from ..engines.service_engines import load_engine
 
     with redirect_stdout(sys.stderr):
+        placement = {"device": settings["device"]}
+        if settings["device"] != "cpu":
+            import torch
+
+            if not torch.version.cuda or not torch.cuda.is_available():
+                raise RuntimeError("CUDA unavailable in selected Python; verify PyTorch build, driver and visibility")
+            # Run a kernel under the final mask. Driver discovery or a positive
+            # device count alone is insufficient for CUDA readiness.
+            if (torch.ones(1, device="cuda:0") + 1).item() != 2:
+                raise RuntimeError("CUDA computation failed")
+            props = torch.cuda.get_device_properties(0)
+            placement.update(cuda=torch.version.cuda, name=props.name, uuid=gpu_uuid(props.uuid))
         engine = await asyncio.to_thread(load_engine, settings["runtime"], settings["directory"],
                                          settings["device"], settings["compute_type"],
                                          settings["threads"])
@@ -125,7 +138,7 @@ async def run(settings):
     site = web.TCPSite(runner, "127.0.0.1", 0)
     await site.start()
     port = runner.addresses[0][1]
-    print(json.dumps({"port": port}), flush=True)
+    print(json.dumps({"port": port, "placement": placement}), flush=True)
     sys.stdout = sys.stderr
     try:
         # Parent closes stdin on shutdown; also exits if the parent dies.
@@ -141,9 +154,10 @@ def main():
         libraries = sorted((Path(sysconfig.get_path("purelib")) / "nvidia").glob("*/lib"))
         if libraries:
             env = dict(os.environ)
-            env["LD_LIBRARY_PATH"] = os.pathsep.join(map(str, libraries)) + os.pathsep + env.get("LD_LIBRARY_PATH", "")
+            env["LD_LIBRARY_PATH"] = os.pathsep.join([*map(str, libraries),
+                *filter(None, env.get("LD_LIBRARY_PATH", "").split(os.pathsep))])
             env.setdefault("OPENLOCALASR_WORKER_PACKAGE", str(Path(__file__).resolve().parents[1]))
-            os.execvpe(sys.executable, [sys.executable, "-c", BOOTSTRAP, "--libraries-ready"], env)
+            os.execvpe(sys.executable, [sys.executable, "-I", "-B", "-c", BOOTSTRAP, "--libraries-ready"], env)
     settings = json.loads(sys.stdin.buffer.readline(65536))
     asyncio.run(run(settings))
 

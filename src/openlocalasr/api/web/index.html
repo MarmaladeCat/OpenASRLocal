@@ -16,13 +16,13 @@
     </div>
   </header>
   <section id="connection" role="status" aria-live="polite"><p id="connectionMessage">Connecting and loading service / 正在连接并加载服务… Retry if loading does not finish / 若一直停留，请重试。</p><a id="connectionRetry" href="">Retry / 重试</a></section>
-  <section id="login" class="login-card" data-connection-root inert>
-    <h2 data-i="connect">Connect to your service</h2>
+  <section id="login" class="login-card" data-connection-root inert hidden>
+    <h2 id="authTitle"></h2>
     <p id="authHelp"></p>
     <form id="loginForm">
-      <label><span data-i="key">Management password</span><input id="key" type="password" required maxlength="1024" autocomplete="current-password"></label>
+      <label><span id="passwordLabel">Management password</span><input id="key" type="password" required maxlength="1024" aria-describedby="authHelp" autocomplete="current-password"></label>
       <label id="confirmLabel" hidden><span data-i="confirmPassword">Confirm password</span><input id="confirmPassword" type="password" maxlength="1024" autocomplete="new-password"></label>
-      <button id="loginButton" class="primary" disabled data-i="connect">Connect to your service</button>
+      <button id="loginButton" class="primary" disabled></button>
     </form>
   </section>
   <div id="workspace" class="layout" data-connection-root inert hidden>
@@ -53,14 +53,16 @@
         <h3 data-i="hardware">Host devices</h3><p data-i="hardwareHelp">GPU discovery does not establish runtime availability or successful inference.</p><div id="devices" class="grid"></div>
       </section>
       <section id="page-models" role="tabpanel" aria-labelledby="tab-models" hidden>
-        <div class="page-heading"><h2 data-i="models">Model selection</h2></div>
+        <div class="section-head"><h2 data-i="models">Available models</h2><button id="jumpDownloads" data-i="jumpDownloads">Browse downloads</button></div>
         <label class="search"><span data-i="searchModels">Find a model</span><input id="modelSearch" type="search" autocomplete="off"></label>
-        <div class="info-card"><p data-i="modelDirectoryHelp">Place complete model files under this server directory / model ID, then refresh. Directory discovery does not verify recognition quality.</p><code id="modelsDirectory"></code><div class="actions"><button id="refreshModels" data-i="refreshModels">Refresh local models</button></div></div>
-        <details id="downloadInstructions" class="info-card" hidden><summary data-i="downloadCommands">Download commands</summary><p id="commandModel"></p><p data-i="commandsHelp">Run all commands for one tool on the machine holding the model directory. The product downloader verifies upstream hashes. Git clone alone may leave LFS pointers. Review the destination when downloading on another machine.</p><label><span data-i="commandShell">Command shell</span><select id="commandShell"><option value="posix">POSIX sh</option><option value="powershell">PowerShell</option><option value="cmd">Windows cmd</option></select></label><div id="commandList"></div></details>
+        <div class="section-head"><h3 data-i="localModelsGroup">Available locally</h3><div class="actions"><button id="refreshModels" data-i="refreshModels">Refresh local models</button><button id="importModels" data-i="importPackage">Import package</button></div></div>
+        <p data-i="localHelp">Local files only. Check the environment and deploy before recognition.</p>
+        <details class="model-directory"><summary data-i="directory">Model directory</summary><p data-i="modelDirectoryHelp"></p><code id="modelsDirectory"></code></details>
+        <div id="localModels" class="grid"></div>
+        <div id="taskGroup"><h3 data-i="taskGroup">Download and import tasks</h3><div id="modelBatches"></div></div>
+        <div class="section-head" id="downloadHeading" tabindex="-1"><h3 data-i="downloadableGroup">Available to download</h3><div class="actions"><button id="jumpLocal" data-i="jumpLocal">Back to local models</button><button id="downloadSelected" class="primary" data-i="downloadSelected">Review download settings</button></div></div>
         <div class="model-toolbar"><div><strong data-i="downloadWorkspace">Download workspace</strong><p id="downloadNetworkSummary"></p></div><div class="actions"><button id="downloadSettings" data-i="downloadSettings">Network & storage settings</button><button id="viewDownloads" data-i="viewDownloads">All tasks & progress</button></div></div>
-        <div class="actions"><button id="downloadSelected" class="primary" data-i="downloadSelected">Download selected models & environments</button><button id="importModels" data-i="importPackage">Import package</button></div>
-        <details class="info-card"><summary data-i="downloadCommands">Download commands</summary><label><span data-i="model">Model</span><select id="commandChoice"></select></label><button id="availableCommands" data-i="downloadCommands">Download commands</button></details>
-        <div id="modelBatches"></div><div id="modelList" class="grid"></div>
+        <p data-i="modelHelp"></p><div id="modelList" class="grid"></div>
       </section>
       <section id="page-downloads" role="tabpanel" aria-labelledby="tab-downloads" hidden>
         <h2 data-i="onlineDownloads">Downloads</h2>
@@ -80,39 +82,57 @@
           <p id="pathImportError" role="alert"></p>
         </form>
         <h3 data-i="importJobs">Import results</h3><div id="importJobs" class="grid"></div>
-        <h3 data-i="importedEnvironments">Imported dependency environments</h3><p data-i="importedHelp">Install an imported wheel set using this service's private Python, entirely offline. After checking, select its named environment in model settings. Different dependency fingerprints never overwrite one another.</p><div id="importedEnvironments" class="grid"></div>
       </section>
       <section id="page-deployments" role="tabpanel" aria-labelledby="tab-deployments" hidden>
-        <div class="page-heading"><h2 data-i="deployments">Model settings</h2><p data-i="persist">Profiles are saved on the server and restored at startup. Updating a deployment drains its current sessions first.</p></div>
-        <div id="deploymentList" class="grid"></div>
-        <div id="deploymentModels" class="grid" role="radiogroup" aria-label="Local models"></div>
-        <button id="selectedCommands" data-i="downloadCommands">Download commands</button>
-        <details id="editor" class="editor-card" open><summary data-i="editDeployment">Create / edit model profile</summary>
-          <form id="deploymentForm" class="grid form">
-            <label><span data-i="name">Profile / public model name</span><input id="name" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,99}" maxlength="100"></label>
-            <label><span data-i="model">Model artifact</span><select id="model" required></select></label>
-            <label><span data-i="singleDevice">Device</span><select id="deviceChoice" required></select></label>
-            <details id="advancedDevices"><summary data-i="advancedDevices">Advanced replicas</summary><label><input id="multiDevice" type="checkbox"><span data-i="enableReplicas">Enable multiple replicas</span></label><label><span data-i="replicas">Replica devices</span><input id="replicas" value="cpu" placeholder="cpu / cuda:0,cuda:1" disabled required><small data-i="replicaHelp">Additional replicas must use discovered devices.</small></label></details>
-            <label><span data-i="precision">Model precision</span><select id="precision"></select></label>
-            <div class="info-card wide">
-              <h3 data-i="runtime">Paired inference environment</h3><p id="runtimeSummary"></p><p data-i="runtimeHelp">The model determines its engine; replica devices determine CPU/CUDA. A matching managed environment is used when installed, otherwise the packaged or locally configured interpreter is used. Loading errors remain visible.</p>
-              <label><span data-i="runtimeSelection">Select compatible environment</span><select id="runtimeSelection"></select></label>
-              <div class="actions"><button id="runtimeInstall" type="button" data-i="install">Install paired environment</button><button id="runtimeCheck" type="button" data-i="check">Check environment</button></div>
-              <label class="check"><input id="runtimeOffline" type="checkbox"><span data-i="runtimeOffline">Install only from this release's offline wheels</span></label>
-              <div id="jobs"></div>
+        <div class="page-heading"><h2 data-i="deployments">Model deployment</h2><p id="deploymentMode"></p><p data-i="replicaHelp"></p></div>
+        <div id="deploymentList"></div>
+        <button type="button" id="findModels" data-i="models">Available models</button>
+        <template id="deploymentForm">
+          <form class="card deployment">
+            <div class="section-head"><h3></h3><div class="states" role="status"></div></div>
+            <p class="identity"></p>
+            <div class="live"></div>
+            <p class="failure error"></p>
+            <fieldset><legend data-i="singleDevice">Device</legend><div class="device-options"></div></fieldset>
+            <p class="device-error error" role="alert"></p>
+            <p class="environment"></p>
+            <div class="actions">
+              <button class="primary" data-i="save">Deploy & activate</button>
+              <button type="button" data-action="activate" data-i="default">Set active</button>
+              <button type="button" data-action="reset" data-i="reset">Discard edits</button>
             </div>
-            <label><span data-i="threads">CPU threads per replica</span><input id="threads" type="number" min="1" max="256" value="4" required></label>
-            <label><span data-i="queue">Queue capacity</span><input id="queue" type="number" min="0" max="1024" value="0" required></label>
-            <label><span data-i="queueTime">Queue timeout (seconds)</span><input id="queueTime" type="number" min="1" max="5" value="3" required></label>
-            <label><span data-i="loadTime">Load timeout (seconds)</span><input id="loadTime" type="number" min="1" max="3600" value="300" required></label>
-            <label class="wide"><span data-i="language">Default recognition language (optional)</span><input id="language" placeholder="Chinese / en"><small id="languageHint"></small></label>
-            <label class="wide"><span data-i="hotwords">Default hotwords (one per line)</span><textarea id="hotwords" rows="3"></textarea><small id="hotwordsHint"></small></label>
-            <label class="check"><input id="autoDownload" type="checkbox" checked><span data-i="autoDownload">Download missing model automatically</span></label>
-            <label class="check"><input id="offline" type="checkbox"><span data-i="offline">Offline: use local weights only</span></label>
-            <div class="info-card wide"><h3 data-i="modelReference">FLEURS results for this model</h3><div id="modelReference"></div></div>
-            <div class="actions wide"><button class="primary" data-i="save">Deploy & activate</button><button id="clear" type="button" data-i="clear">New profile</button></div>
+            <p class="feedback" role="status"></p>
+            <details class="advanced"><summary data-i="advanced">Advanced settings</summary>
+              <details class="placement"><summary data-i="placement">Worker placement</summary><div></div></details>
+              <div class="grid form">
+                <label><span data-i="name">Profile / public model name</span><input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,99}" maxlength="100"></label>
+                <label><span data-i="precision">Model precision</span><select name="compute_type"></select></label>
+                <label class="wide"><span data-i="replicas">Replica devices (comma-separated)</span><input name="devices" required spellcheck="false" placeholder="cpu / cuda:0,cuda:1"><small class="bindings"></small></label>
+                <div class="wide runtime">
+                  <label><span data-i="runtimeSelection">Select compatible environment</span><select name="runtime"></select></label>
+                  <p class="runtime-summary"></p><p data-i="runtimeHelp">Automatic selects this model’s checked environment. CUDA builds can also run on CPU. CPU builds cannot use GPUs.</p>
+                  <label class="check"><input name="runtimeOffline" type="checkbox"><span data-i="runtimeOffline">Install only from this release's offline wheels</span></label>
+                  <div class="actions"><button type="button" data-action="install" data-i="install">Install paired environment</button><button type="button" data-action="check" data-i="check">Check environment</button></div>
+                  <div class="bundles"></div><div class="jobs"></div>
+                </div>
+                <label><span data-i="threads">CPU threads per replica</span><input name="threads" type="number" min="1" max="256" value="4" required></label>
+                <label><span data-i="queue">Queue capacity</span><input name="queue_size" type="number" min="0" max="1024" value="0" required></label>
+                <label><span data-i="queueTime">Queue timeout (seconds)</span><input name="queue_timeout" type="number" min="1" max="5" value="3" required></label>
+                <label><span data-i="loadTime">Load timeout (seconds)</span><input name="load_timeout" type="number" min="1" max="3600" value="300" required></label>
+                <label class="wide"><span data-i="language">Default recognition language (optional)</span><input name="language" placeholder="Chinese / en"></label>
+                <label class="wide"><span data-i="hotwords">Default hotwords (one per line)</span><textarea name="hotwords" rows="3"></textarea><small class="hotwords-hint"></small></label>
+                <label class="check"><input name="auto_download" type="checkbox" checked><span data-i="autoDownload">Download missing model automatically</span></label>
+                <label class="check"><input name="offline" type="checkbox"><span data-i="offline">Offline: use local weights only</span></label>
+                <details class="wide"><summary data-i="modelReference">FLEURS results for this model</summary><div class="reference"></div></details>
+              </div>
+              <div class="actions">
+                <button type="submit" data-action="saveOnly" data-i="saveOnly">Save without switching</button>
+                <button type="button" data-action="add" data-i="clear">New profile</button>
+                <button type="button" class="danger" data-action="remove" data-i="remove">Remove deployment</button>
+              </div>
+            </details>
           </form>
-        </details>
+        </template>
       </section>
       <section id="page-access" role="tabpanel" aria-labelledby="tab-access" hidden>
         <div class="page-heading"><h2 data-i="access">Access & keys</h2><p data-i="accessHelp">Create a separate recognition key for each Portal or client. These keys allow service discovery and HTTP/WebSocket recognition, but cannot change settings.</p></div>

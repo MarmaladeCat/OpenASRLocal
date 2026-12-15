@@ -108,7 +108,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             sessions = 0
             active = "test"
             revision = "revision-one"
-            downloads = SimpleNamespace(entries=lambda _: [])
+            downloads = SimpleNamespace(entries=lambda _, **kwargs: [])
 
             def timeout(self, model):
                 return 60

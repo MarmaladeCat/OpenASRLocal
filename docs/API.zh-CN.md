@@ -41,10 +41,11 @@
   失败为 `error` 并带原因。最近 20 条任务保存在内存至重启。
 - `POST /v1/offline/environments/{name}/install` 开始安装已导入依赖集并返回 202，
   通过现有 `GET /v1/runtimes` 跟踪。已就绪环境包含 `fingerprint`、`target`、
-  配方依赖/约束和模块检查；重复安装完全相同的已安装环境返回现有就绪记录。
+  配方依赖/约束和模块检查；重复安装相同环境会重新校验后复用。
 
-安装创建新 venv，用 no-index/no-deps 方式安装 wheel 并执行 `pip check`，
-不选择或启用模型。将部署的现有 `runtime` 字段设为导入环境名称即可使用。
+完整模型包的 `ready` 包括逐模型离线安装（`--no-index --no-deps`）、`pip check` 和导入检查。
+`result.runtimes[]` 包含 `model`、`name`、`device`、`provider`、`reused`、`status` 和 `check`。
+仅权重或未绑定的纯依赖包返回空数组。导入不会启用模型。
 平台、版本、清单校验错误显示在后台任务；上传请求非法返回 400，繁忙返回 409。
 原有 JSON/识别请求的 4 MiB 限制不变。详见[导入包格式与冲突规则](offline-packages.zh-CN.md)。
 
@@ -76,7 +77,8 @@
 公开 `GET /v1/admin/auth/status` 返回 `initialized`、`passwordMinLength`，未初始化时另含
 `setupChallenge`（十分钟有效、绑定来源与 Host、使用一次即消耗）。公开 JSON 接口：
 
-- `POST /v1/admin/auth/setup`：`password`、`confirmPassword`、`setupChallenge`，成功返回 201。
+- `POST /v1/admin/auth/setup`：`password`、`confirmPassword`、`setupChallenge`，仅首次成功返回 201。
+  两次密码不一致返回 400。初始化后再次提交返回 409（`ALREADY_INITIALIZED`），包括持有有效挑战值的并发窗口。
 - `POST /v1/admin/auth/login`：`password`，成功返回 200。
 
 两者返回 `token`、`expiresInMs`（1800000）。需管理会话的 JSON 接口：
@@ -115,7 +117,10 @@ POST 使用 JSON，并检查同源。
   非敏感字段持久保存，代理仅在当前会话生效。任务运行时切换目录返回 409；
   无效、不可写或被占用的目录返回 400。
 - `POST /api/plan`：`{models:[...],device:"cpu"|"cuda",include_environments:true,recipes:{...}}`，
-  可传 `target`，否则使用已保存目标（旧接口回退到本机）；返回模型资源/参数、去重配方及所选目标平台。
+  可传 `target`，否则使用已保存目标（旧接口回退到本机）；返回模型资源/参数、逐模型环境（如选中）及所选目标平台。
+  两端省略 `device` 时默认 CUDA，明确指定 CPU 版 PyTorch 来源则默认 CPU。仅支持 CPU 的模型使用 CPU 配方。
+  核实、创建任务的选择参数遵守相同规则。目录提供 `qwen3_asr_06b`，显式 `qwen3_asr_0_6b` 仍指独立的
+  Transformers 权重；同时选择两种格式返回 400。目录和评估视图不再列出旧项，原始数据保留在[语料报告](fleurs-200/README.zh-CN.md)。
 - `POST /api/preparations`：`{selection:<计划输入>}` 使用已保存的设置和配方；
   使用已保存设置的请求必须先选择目标平台，任务将其绑定到核实清单。
   旧客户端仍可显式传入单任务 `network:{hf_endpoint,index_url,torch_index,proxy}`。
@@ -125,8 +130,10 @@ POST 使用 JSON，并检查同源。
 - `POST /api/jobs`：`{selection:<计划输入>}` 使用已保存设置，
   或显式单任务 `network` 对象。可选绝对路径 `export_directory` 覆盖该任务的导出默认值，
   不搬移缓存。内置调用方可设 `auto_import:true`，导出后在同一串行槽位中导入，
-  返回 `import_result`；
-  返回 202 排队任务；最多八个排队/执行任务，依次执行。
+  在 `import_result.runtimes` 返回安装检查结果。完整包在兼容下载机上必须逐模型检查通过，
+  独立下载器的 `result.runtimes` 对应项为 `ready`。异目标（包括仅下载机 glibc 过旧）
+  返回 `target_install_required`，延后到兼容的目标机导入时安装。
+  接口返回 202 排队任务；最多八个排队/执行任务，依次执行。
    工作进程在同一任务 ID 下先核实完整清单，再自动下载和打包。
    可选 `prepared_id` 复用已核实的选择和来源，不一致时拒绝。仅核实的准备任务没有可下载的 ZIP。
 - `GET /api/jobs`：进度及保留结果，状态 `queued`、`running`、`paused`、`stopped`、
@@ -136,7 +143,9 @@ POST 使用 JSON，并检查同源。
    `components` 独立保留模型及环境文件的传输状态和 received 字节，避免核实结果被下载覆盖。
    查询索引时版本和大小可能尚未知。`plan.prepared` 和 `verified_at` 记录核实成功；
    `created_at` 为提交时间（Unix 秒）。`directory` 指向此任务唯一的 `tasks/<id>/` 目录；
-  导出文件与其他任务及共享缓存分开存放。
+  导出文件与其他任务及共享缓存分开存放。下载成功且最终文件仍为与记录名称、大小相符的普通文件时，
+  返回下载器所在机器上的 `export_path`（绝对文件路径）和 `export_directory`，兼容保留的 ZIP 任务。
+  轮询不重复计算哈希；没有 `export_path` 表示当前无可用导出文件。
 - `POST /api/jobs/{id}/cancel`：取消自有工作进程树。
 - `GET /api/sources`：返回共用 PyPI/HF 预置的固定 ID、双语名称及 URL。
 - `POST /api/source-latency`：接收 `{group: "pypi" | "hf", network: <任务网络设置>}`，
@@ -159,7 +168,7 @@ POST 使用 JSON，并检查同源。
 
 `POST /v1/offline/packages` 接受 `application/x-bzip2`、`application/zip` 或
 `application/octet-stream`，不依赖扩展名信任内容。tar 以 manifest 为首个成员，
-只允许普通非稀疏文件，沿用 v1/v2 清单和哈希契约。
+只允许普通非稀疏文件，支持 v1/v2/v3 清单和哈希契约。
 
 ## 当前服务发现
 
@@ -236,7 +245,8 @@ Portal 不使用此选择机制；模型的管理与切换由 LocalASR 负责。
 
 相同 sentence_id 的中间结果应原位替换，`sentence_end=true` 才定稿。
 时间戳单位为毫秒、相对于本次任务；当前子集提供分句级时间戳，`words` 为空数组。
-离线适配器提供分段预览；sherpa-onnx 使用增量解码。句级时间戳为近似值，已发布定稿不可改写。
+快速上传或推理较慢时，离线适配器可跳过分段预览，直接返回定稿。sherpa-onnx 使用增量解码。
+句级时间戳为近似值，已发布定稿不可改写。
 
 ### 3. 结束
 
@@ -301,8 +311,10 @@ HTTP 识别也接受 parameters.hotwords、parameters.language，响应增加 ho
 
 `POST /v1/deployments` 创建或替换部署；`PUT /v1/deployments/{name}` 要求请求体名称与路径一致。
 更新先排空现有会话，删除同时移除期望配置。配置先持久化再应用，重启恢复。
-`GET /v1/config` 不返回执行路径。`runtime: "auto"` 根据模型引擎及副本后端绑定匹配的已安装
-托管环境，否则使用发布包/本地解释器。仍支持与模型兼容的显式环境名。网页更换模型不会继承
+`GET /v1/config` 不返回执行路径。`runtime: "auto"`（默认）优先使用本模型、引擎及后端匹配的绑定，
+绑定的环境缺失或损坏会使加载失败。显式环境名须与模型和设备兼容。副本返回 `runtime` 和 `placement`：
+Python worker 显示实际设备，CUDA 探测和加载成功后还返回卡名、与设备清单格式一致的 UUID
+（含 `GPU-` 前缀）和 CUDA 版本。网页更换模型不会继承
 另一个模型的本地解释器覆盖。部署可指定默认 `hotwords` / `language`；请求参数
 覆盖默认值，包括显式空热词数组。`python` 执行路径仅允许本地文件设置。
 `GET /v1/protocol` 描述共用入口及限制，所有模型使用相同协议。`/admin`、`/settings`（同一界面）和静态资源公开，

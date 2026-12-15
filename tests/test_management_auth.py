@@ -1,5 +1,6 @@
 """First-run browser setup, session isolation, persistence and credential-free settings."""
 
+import asyncio
 import json
 import tempfile
 import unittest
@@ -94,6 +95,35 @@ class BrowserAuthTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(11):
             code, _ = await self.request('/v1/admin/auth/login', 'POST', {'password':'wrong'})
         self.assertEqual(code, 429)
+
+    async def test_two_setup_pages_commit_only_one_password(self):
+        async def challenge():
+            return (await self.request('/v1/admin/auth/status'))[1]['setupChallenge']
+
+        async def submit(nonce, password, confirm):
+            return await self.request('/v1/admin/auth/setup', 'POST', {
+                'password': password, 'confirmPassword': confirm, 'setupChallenge': nonce})
+
+        first, second = 'first-fixture-password', 'second-fixture-password'
+        nonce = await challenge()
+        self.assertEqual((await submit(nonce, first, second))[0], 400)
+        self.assertEqual((await submit(nonce, first, first))[0], 403)
+        self.assertFalse(self.auth.initialized())
+        self.assertEqual((await self.request('/v1/models'))[0], 401)
+        a, b = await asyncio.gather(challenge(), challenge())
+        results = await asyncio.gather(submit(a, first, first), submit(b, second, second))
+        self.assertCountEqual([code for code, _ in results], [201, 409])
+        restored = ManagementAuth(self.auth.path)
+        for (code, response), password in zip(results, (first, second)):
+            if code == 201:
+                self.assertTrue(self.auth.authorized(response['token']))
+                self.assertFalse(restored.authorized(response['token']))
+                self.assertTrue(restored.authorized(restored.login(password)['token']))
+            else:
+                self.assertNotIn('token', response)
+                self.assertEqual(response['code'], 'ALREADY_INITIALIZED')
+                self.assertEqual((await self.request('/v1/admin/auth/login', 'POST', {'password': password}))[0], 401)
+        self.assertNotIn('setupChallenge', (await self.request('/v1/admin/auth/status'))[1])
 
     async def test_recognition_keys_are_not_admin_passwords_and_legacy_digest_migration(self):
         token = await self.setup()

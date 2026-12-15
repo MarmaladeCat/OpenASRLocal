@@ -3,9 +3,14 @@
 import json
 from pathlib import Path
 
+from .model_registry import LEGACY_MODELS
+
 
 def reference_results():
-    return json.loads(Path(__file__).with_name("benchmark_reference.json").read_text(encoding="utf-8"))
+    results = json.loads(Path(__file__).with_name("benchmark_reference.json").read_text(encoding="utf-8"))
+    # The archived report retains all measurements; never relabel an adapter's results.
+    results["asr"] = [row for row in results["asr"] if row[0] not in LEGACY_MODELS]
+    return results
 
 
 def model_result(name, reference=None):

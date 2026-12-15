@@ -2,10 +2,12 @@
 
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
 from openlocalasr.engines.live_levels import LiveLevels
+from openlocalasr.engines.service_engines import OfflineSession
 from openlocalasr.runtimes.sensevoice_server import NativeStream, Segmenter, Utterance
 
 
@@ -19,6 +21,76 @@ class Engine:
 
 
 class AudioLevelTests(unittest.TestCase):
+    def test_offline_ws_fast_upload_preserves_pcm_without_preview_backlog(self):
+        pcm = np.tile(np.array([-1200, 1200], dtype="<i2"), 11 * 8000).tobytes()
+        for size in (6400, len(pcm)):
+            calls = []
+            engine = SimpleNamespace(transcribe=lambda audio, options: calls.append(audio) or "country")
+            with patch("openlocalasr.engines.service_engines.monotonic", return_value=0):
+                session = OfflineSession(engine, {}, "realtime")
+            for offset in range(0, len(pcm), size):
+                self.assertEqual(session.feed(pcm[offset:offset + size]), [])
+            events = session.finish()
+            self.assertEqual(calls, [pcm])
+            self.assertEqual([e["type"] for e in events], ["final_result"])
+            self.assertEqual(events[0]["nbest"][0]["word_pieces"][0]["end"], 11000)
+
+    def test_offline_live_previews_and_slow_decode_do_not_replay_buffered_ticks(self):
+        now = 0.0
+        calls = []
+
+        def transcribe(audio, options):
+            nonlocal now
+            calls.append(len(audio) // 32)
+            if len(calls) == 2:
+                now += 9  # Inference ran slower than the incoming audio.
+            return str(calls[-1])
+
+        with patch("openlocalasr.engines.service_engines.monotonic", side_effect=lambda: now):
+            session = OfflineSession(SimpleNamespace(transcribe=transcribe), {}, "realtime")
+        frame = np.tile(np.array([-1200, 1200], dtype="<i2"), 1600).tobytes()
+        events = []
+        for tick in range(1, 13):
+            now = tick / 5
+            events.extend(session.feed(frame))
+        self.assertEqual(calls, [1200, 2400])
+        self.assertEqual([e["type"] for e in events], ["partial_result", "partial_result"])
+        self.assertFalse(session.feed(frame * 43))
+        self.assertEqual([e["type"] for e in session.finish()], ["final_result"])
+        self.assertEqual(calls, [1200, 2400, 11000])
+
+    def test_endpoint_wins_over_simultaneous_preview(self):
+        engine = Engine()
+        session = Segmenter(engine, self.args)
+        speech = np.tile(np.array([-1200, 1200], dtype="<i2"), 3200).tobytes()
+        events = session.feed(speech + bytes(800 * 32))
+        self.assertEqual([e["type"] for e in events], ["final_result"])
+        self.assertEqual(len(engine.buffers), 1)
+        self.assertEqual(session.flush()[0], "")
+
+    def test_paced_stream_slow_preview_and_silence_keep_final_priority(self):
+        now = 0.0
+        calls = []
+
+        def transcribe(audio, options):
+            nonlocal now
+            calls.append(len(audio) // 32)
+            now += 9
+            return str(calls[-1])
+
+        with patch("openlocalasr.engines.service_engines.monotonic", side_effect=lambda: now):
+            session = OfflineSession(SimpleNamespace(transcribe=transcribe), {}, "realtime")
+        frame = np.tile(np.array([-1200, 1200], dtype="<i2"), 1600).tobytes()
+        events = []
+        for tick in range(1, 56):
+            # The client keeps sending every 200 ms while the worker is busy.
+            now = max(now, tick / 5)
+            events.extend(session.feed(frame if tick not in range(21, 25) else bytes(6400)))
+        events.extend(session.finish())
+        self.assertEqual(calls, [1200, 4800, 6200])
+        self.assertEqual([e["type"] for e in events], ["partial_result", "final_result", "final_result"])
+        self.assertEqual([e["nbest"][0]["word_pieces"][0]["end"] for e in events], [1200, 4000, 11000])
+
     def test_live_gain_is_packet_independent_and_flushes_quiet_tail(self):
         pcm = np.tile(np.array([-12, 12], dtype="<i2"), 2555).tobytes()
         a = LiveLevels()

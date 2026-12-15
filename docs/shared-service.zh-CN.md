@@ -44,7 +44,9 @@ systemd 可采用 [单元模板](../packaging/deployment/openlocalasr.service)�
 - `cuda:0`、`cuda:2` 指向**父进程可见列表中的索引**。例如父进程设置
   `CUDA_VISIBLE_DEVICES=2,5`，部署 `cuda:1` 对应物理卡 5，工作进程内重映射为 `cuda:0`。
   容器里的索引针对暴露给容器的设备。
-- `cuda:GPU-...` 可选 UUID；存在父 CUDA 掩码时，该 UUID 必须明确出现在掩码中。
+- `cuda:GPU-...` 可选 UUID。父进程的 `CUDA_VISIBLE_DEVICES` 可按所需顺序列出完整 UUID
+  或能唯一匹配的 `GPU-` 前缀。设备发现遇到歧义、未知或重复项即停止。服务在缩小 UUID 掩码前
+  会核对推理解释器在原掩码下的枚举结果，不能选择列表之外的 UUID。
 - `devices: ["cuda:0", "cuda:1"]` 创建两个独立副本，不是单模型张量并行。
   重复 CPU/GPU 项可创建更多副本，每个都会额外占用 RAM/VRAM。
 - `compute_type`：FunASR 和当前 Zipformer 制品支持 `default`/`float32`；Whisper 使用
@@ -80,7 +82,9 @@ Whisper 覆盖多语言，Zipformer 面向中英混说，Qwen 面向多语言及
 窗口边界可能损失上下文，这不是长文件异步任务接口。
 Sherpa 将文件音频逐块输入并收尾解码，HTTP 汇总最终片段。
 
-WS 连续接收 PCM。离线适配器使用能量 VAD、最长 18 秒片段、1.2 秒预览间隔；
+WS 连续接收 PCM。离线适配器使用能量 VAD，片段最长 18 秒。启用预览时，音频进度与
+实际经过时间都需达到 1.2 秒间隔。快速上传或解码较慢时跳过过时预览，保留音频；
+分段结束和预览同时到期时优先定稿。
 Sherpa 保留独立会话的流式缓存并使用模型端点。最终句 ID 递增，已发布 final 不覆写。
 句级时间戳为近似值，words 数组为空。工作进程限制实时输入总长一小时、上传空闲 120 秒；
 传输缓存有界，推理速度会向上传端施加背压。

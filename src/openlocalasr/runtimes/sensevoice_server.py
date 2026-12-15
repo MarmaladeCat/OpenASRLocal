@@ -359,9 +359,11 @@ class NativeStream:
 
 
 class Segmenter:
-    def __init__(self, engine, args):
+    def __init__(self, engine, args, *, preview_clock=None):
         self.engine = engine
         self.args = args
+        self.preview_clock = preview_clock
+        self.last_preview_at = preview_clock() if preview_clock else 0
         self.buffer = bytearray()
         self.total_ms = 0.0
         self.segment_start_ms = 0.0
@@ -413,25 +415,35 @@ class Segmenter:
             self.segment_start_ms = self.total_ms - len(self.buffer) / 32.0
 
         duration_ms = self.total_ms - self.segment_start_ms
+        endpoint = ((self.speaking and self.silence_ms >= self.args.final_silence_ms)
+                    or duration_ms >= self.args.max_segment_ms)
         if (
             not ending
+            and not endpoint
             and self.speaking
             and self.speech_ms >= self.args.min_speech_ms
             and duration_ms >= self.args.min_segment_ms
             and self.total_ms - self.last_partial_ms >= self.args.partial_interval_ms
         ):
+            # A burst of buffered PCM must not queue every historical preview
+            # ahead of the final. Endpoint decisions remain purely audio-based.
+            interval = self.args.partial_interval_ms / 1000
+            if self.preview_clock:
+                started = self.preview_clock()
+                if started < self.last_preview_at + interval:
+                    return events
             self.last_partial_ms = self.total_ms
             text = decode_pcm(self.engine, self.buffer)
+            if self.preview_clock:
+                finished = self.preview_clock()
+                self.last_preview_at = finished if finished - started >= interval else started
             if text != "" and text != self.last_partial_text:
                 self.last_partial_text = text
                 events.append(
                     result_message("partial_result", text, self.segment_start_ms, self.total_ms)
                 )
 
-        if not ending and (
-            (self.speaking and self.silence_ms >= self.args.final_silence_ms)
-            or duration_ms >= self.args.max_segment_ms
-        ):
+        if not ending and endpoint:
             text = decode_pcm(self.engine, self.buffer)
             if text != "":
                 events.append(
@@ -458,6 +470,9 @@ class Segmenter:
     def _reset(self):
         self.buffer = bytearray()
         self.segment_start_ms = self.total_ms
+        if self.preview_clock:
+            # A slow final may also leave buffered audio for the next segment.
+            self.last_preview_at = self.preview_clock()
         self.speech_ms = 0.0
         self.silence_ms = 0.0
         self.speaking = False

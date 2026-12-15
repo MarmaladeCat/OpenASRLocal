@@ -68,8 +68,30 @@ class InventoryTests(unittest.TestCase):
                 expected = next((r for r in reference["asr"] if r[0] == spec.name), None)
                 self.assertEqual(row["benchmark"], dict(zip(reference["columns"], expected)) if expected else None)
                 self.assertTrue(row["languages"]["codes"])
-        self.assertNotEqual(rows["qwen3_asr_06b"]["runtime"], rows["qwen3_asr_0_6b"]["runtime"])
-        self.assertNotEqual(rows["qwen3_asr_06b"]["benchmark"], rows["qwen3_asr_0_6b"]["benchmark"])
+        self.assertNotIn("qwen3_asr_0_6b", {r[0] for r in reference["asr"]})
+        self.assertEqual([r["id"] for r in rows.values() if r["title"].startswith("Qwen3-ASR 0.6B")],
+                         ["qwen3_asr_06b"])
+
+    def test_qwen_download_targets_and_explicit_legacy_identity(self):
+        current, legacy = "qwen3_asr_06b", "qwen3_asr_0_6b"
+        for name, engine, repo, size in (
+            (current, "qwen", "Qwen/Qwen3-ASR-0.6B", 1876091704),
+            (legacy, "transformers", "Qwen/Qwen3-ASR-0.6B-hf", 1564928088),
+        ):
+            plan = make_plan({"models": [name, name], "target": "windows-amd64"}, self.root)
+            model, = plan["models"]
+            env, = plan["environments"]
+            self.assertEqual((model["id"], model["repository"], model["known_weight_bytes"]), (name, repo, size))
+            self.assertEqual((env["models"], env["recipe"]["engine"], env["recipe"]["device"]),
+                             ([name], engine, "cuda"))
+        with self.assertRaisesRegex(ValueError, "only one model format"):
+            make_plan({"models": [current, legacy]}, self.root)
+        for body, source in (({"device": "cpu"}, ""), ({}, "https://download.pytorch.org/whl/cpu")):
+            plan = make_plan({"models": [current], **body}, self.root, source)
+            self.assertEqual(plan["environments"][0]["recipe"]["device"], "cpu")
+        mixed = make_plan({"models": [current, "zipformer_zh_en", "aishell2_u2pp_conformer_libtorch"]}, self.root)
+        self.assertEqual({m["id"]: m["device"] for m in mixed["models"]},
+                         {current: "cuda", "zipformer_zh_en": "cpu", "aishell2_u2pp_conformer_libtorch": "cpu"})
 
     def test_archive_atomic_publication_recovers_before_worker_checkpoint(self):
         from test_model_catalog import NAME, TREE_URL, Response, archive_bytes, manifest
@@ -130,14 +152,15 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(receipt["size"], len(archive))
         self.assertEqual(receipt["sha256"], hashlib.sha256(archive).hexdigest())
 
-    def test_qwen_17b_has_one_download_choice_and_shares_transformers_environment(self):
+    def test_qwen_17b_has_one_download_choice_and_owns_transformers_environment(self):
         rows = [r for r in catalog_rows(self.root) if r["family"] == "qwen3_asr_17b"]
         self.assertEqual([r["id"] for r in rows], ["qwen3_asr_1_7b"])
         plan = make_plan({"models": ["fun_asr_nano", rows[0]["id"], "voxtral_realtime"],
                           "target": "linux-amd64", "device": "cuda"}, self.root)
-        self.assertEqual(len(plan["environments"]), 2)
-        self.assertTrue(any(set(e["models"]) == {"qwen3_asr_1_7b", "voxtral_realtime"}
-                            for e in plan["environments"]))
+        self.assertEqual(len(plan["environments"]), 3)
+        self.assertEqual([e["models"] for e in plan["environments"]
+                          if e["recipe"]["engine"] == "transformers"],
+                         [["qwen3_asr_1_7b"], ["voxtral_realtime"]])
         # Existing explicit IDs/imports remain valid.
         self.assertEqual(make_plan({"models": ["qwen3_asr_17b"]}, self.root)["models"][0]["id"],
                          "qwen3_asr_17b")
@@ -181,7 +204,7 @@ class InventoryTests(unittest.TestCase):
         product_dir.mkdir()
         product = fixture_wheel(product_dir, "openlocalasr", __version__, "openlocalasr")
         job = {"kind": "download", "id": "fixture", "plan":
-               make_plan({"models": ["whisper_small"]}, self.root / "models")}
+               make_plan({"models": ["whisper_small"], "device": "cpu"}, self.root / "models")}
         events = []
 
         def wheels(destination, recipe, *args, **kwargs):
@@ -194,7 +217,7 @@ class InventoryTests(unittest.TestCase):
              patch("openlocalasr.entrypoints.download_worker.event", side_effect=lambda **v: events.append(v)):
             prepare(job, NETWORK, self.root, product)
             job["kind"] = "preparation"
-            job["plan"] = make_plan({"models": ["whisper_small"]}, self.root / "models")
+            job["plan"] = make_plan({"models": ["whisper_small"], "device": "cpu"}, self.root / "models")
             prepare(job, NETWORK, self.root, product)
         self.assertEqual(builder.call_count, 1)
         plan = events[-1]["result"]["plan"]
@@ -287,14 +310,12 @@ class InventoryTests(unittest.TestCase):
 
     def test_multiple_uncached_environments_keep_the_explicit_target(self):
         fixture_model(self.root / "models")
+        fixture_model(self.root / "models", "whisper_large_v3")
         product_dir = self.root / "product"
         product_dir.mkdir()
         product = fixture_wheel(product_dir, "openlocalasr", __version__, "openlocalasr")
-        plan = make_plan({"models": ["whisper_small"]}, self.root / "models")
-        second = copy.deepcopy(plan["environments"][0])
-        second["id"] += "-second"
-        second["recipe"]["requirements"] = ["faster-whisper==1.2.1"]
-        plan["environments"].append(second)
+        plan = make_plan({"models": ["whisper_small", "whisper_large_v3"], "device": "cpu"}, self.root / "models")
+        plan["environments"][1]["recipe"]["requirements"] = ["faster-whisper==1.2.1"]
         job = {"kind": "download", "id": "multiple", "plan": plan}
         targets = []
 
@@ -337,7 +358,7 @@ class InventoryTests(unittest.TestCase):
         next_job = copy.deepcopy(job)
         next_job["kind"] = "download"
         next_job["id"] = "changed-source"
-        next_job["plan"] = make_plan({"models": ["whisper_small"]}, self.root / "models")
+        next_job["plan"] = make_plan({"models": ["whisper_small"], "device": "cpu"}, self.root / "models")
 
         def replacement(destination, recipe, *args, **kwargs):
             destination.mkdir(parents=True)

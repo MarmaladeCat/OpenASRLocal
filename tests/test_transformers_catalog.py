@@ -33,7 +33,7 @@ class CheckpointTests(unittest.TestCase):
     def test_streaming_labels_describe_the_served_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = ModelDownloads(tmp).entries([])
-            self.assertEqual(sum(r["task"] == "asr" for r in rows), 23)
+            self.assertEqual(sum(r["task"] == "asr" for r in rows), 22)
             native = {r["name"] for r in rows if r["streamingMode"] == "native"}
             self.assertEqual(
                 native,

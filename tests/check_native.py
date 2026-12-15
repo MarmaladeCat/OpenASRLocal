@@ -61,7 +61,7 @@ async def inside(args):
                 assert response.status == 200 and "deploymentForm" in await response.text()
             async with client.get(base + "/settings") as response:
                 assert response.status == 200 and 'id="admin-nav"' in await response.text()
-            for asset, marker in [('app.js', 'modelControls'), ('style.css', 'data-theme'),
+            for asset, marker in [('app.js', 'renderDeployments'), ('style.css', 'data-theme'),
                                   ('connection.js', 'pageConnection')]:
                 async with client.get(base + '/admin/' + asset) as response:
                     assert response.status == 200 and marker in await response.text()
@@ -81,6 +81,7 @@ async def inside(args):
             reference = await request('/v1/benchmarks/reference')
             from importlib.resources import files
             packaged = json.loads(files("openlocalasr.domain").joinpath("benchmark_reference.json").read_text())
+            packaged['asr'] = [row for row in packaged['asr'] if row[0] != 'qwen3_asr_0_6b']
             assert reference == packaged
             assert reference['asr'] and reference['online'] and reference['manifest_sha256']
             assert (await request("/v1/config"))["deployments"][0]["name"] == "saved"
@@ -120,7 +121,8 @@ async def inside(args):
                 async with client.post(download_base + "/api/plan", headers=download_headers,
                                        json={"models": ["whisper_small", "whisper_large_v3"]}) as response:
                     plan = await response.json()
-                    assert response.status == 200 and len(plan["environments"]) == 1, plan
+                    assert response.status == 200 and len(plan["environments"]) == 2, plan
+                    assert all(g["recipe"]["device"] == "cuda" for g in plan["environments"])
                 async with client.post(download_base + "/api/quit", headers=download_headers,
                                        json={}) as response:
                     assert response.status == 200
@@ -178,15 +180,25 @@ async def inside(args):
                 with zipfile.ZipFile(wheels / "faster_whisper-1.2.1-py3-none-any.whl", "w") as wheel:
                     info = "faster_whisper-1.2.1.dist-info"
                     wheel.writestr("faster_whisper/__init__.py", "# native fixture only\n")
+                    if not list(wheels.glob("numpy-*.whl")):
+                        wheel.writestr("numpy/__init__.py", "# native fixture only\n")
                     wheel.writestr(info + "/METADATA", "Metadata-Version: 2.1\nName: faster-whisper\nVersion: 1.2.1\n")
                     wheel.writestr(info + "/WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
                     wheel.writestr(info + "/RECORD", "")
                 dependency_archive = Path("/state/dependency-fixture.zip")
-                create_collection(payload, dependency_archive, [], load_catalog("/models"), [{
+                shutil.copytree(source, payload / "models" / source.name)
+                catalog = load_catalog("/models")
+                spec = catalog[source.name]
+                models = [{"id": source.name, "runtime": spec.runtime, "repository": spec.repository,
+                           "revision": spec.revision}]
+                create_collection(payload, dependency_archive, models, catalog, [{
+                    "model": source.name,
                     "recipe": {"engine": "whisper", "device": "cpu", "requirements": [], "constraints": []},
                     "target": target_platform(), "wheels": ["wheels/" + p.name for p in wheels.glob("*.whl")]}])
                 installed = await import_archive(dependency_archive)
                 runtime = installed["result"]["environment"]["name"]
+                assert installed["result"]["runtimes"][0]["name"] == runtime
+                assert installed["result"]["runtimes"][0]["status"] == "ready"
                 await request(f"/v1/offline/environments/{runtime}/install", "POST")
                 deadline = time.monotonic() + 300
                 while True:

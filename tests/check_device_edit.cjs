@@ -1,115 +1,162 @@
-/* Actual admin DOM/controller with discovered-GPU/config fixtures. No GPU inference. */
+/* Real admin controls, simulated hardware/configuration. Never run a GPU worker. */
 const assert = require('node:assert/strict');
-module.exports = async function checkDeviceEdit(page) {
+const path = require('node:path');
+module.exports = async function checkDeviceEdit(page, data) {
   const gpuA = {index:0, uuid:'GPU-review-fixture', name:'Fixture A', memory_mib:8192};
-  const gpuB = {index:1, uuid:'GPU-other-fixture', name:'Fixture B', memory_mib:8192};
-  let gpus = [gpuA, gpuB];
-  const bindings = ['cpu', 'cuda:0', 'cuda:GPU-review-fixture', 'cuda:GPU-absent', 'cuda:9'];
-  const profiles = bindings.map((device, index) => ({
-    name:'device-edit-' + index, model:'qwen3_asr_06b', devices:[device], runtime:'auto',
-    compute_type:'default', threads:1, queue_size:1, queue_timeout:3, load_timeout:60,
-    language:null, hotwords:[], offline:true, auto_download:false
-  }));
+  const gpuB = {index:1, uuid:'GPU-other-fixture', name:gpuA.name, memory_mib:8192};
+  let gpus = [gpuB, gpuA], profiles = [];
+  const bindings = ['cpu', 'cuda:0', 'cuda:GPU-review-fixture', 'cuda:GPU-absent', 'cuda:9',
+    'cuda:1,cuda:0', 'cpu,cpu'];
   const requests = [], results = [];
-  const deviceRoute = async route => {
-    const response = await route.fetch(), data = await response.json();
-    await route.fulfill({json:{...data, gpus}});
+  const model = 'qwen3_asr_06b', other = 'funasr_sensevoice_small';
+  const card = (id, name = '') => page.locator(`#deploymentList [data-model="${id}"][data-profile="${name}"]`);
+  const devices = form => form.locator('[name=devices]');
+  const device = (form, value) => form.locator(`.device-options input[value="${value}"]`);
+  const save = async (form, expected) => {
+    const count = requests.length;
+    await form.locator('.primary').click();
+    await page.waitForFunction(() => !document.querySelector('.deployment[aria-busy=true]'));
+    assert.equal(requests.length, count + 1);
+    assert.deepEqual(requests.at(-1).devices, expected);
+    assert.equal(requests.at(-1).model, await form.getAttribute('data-model'));
   };
-  const configRoute = async route => {
-    const response = await route.fetch(), data = await response.json();
-    await route.fulfill({json:{...data, deployments:[...data.deployments, ...profiles]}});
+  const routes = {
+    devices:async current => ({...current, gpus}),
+    config:async current => ({...current, deployments:profiles}),
+    models:async current => ({...current, models:current.models.map(item => ({
+      ...item, installed:[model, other, 'zipformer_zh_en', 'whisper_small'].includes(item.name)
+    })), deployments:profiles.filter(item => item.devices.length > 1).map(item => ({...item, waiting:0,
+      status:'ready', replicas:item.devices.map(device => ({device, sessions:0, status:'ready'}))}))})
   };
-  const submitRoute = async route => {
+  const handlers = new Map();
+  for (const [key, transform] of Object.entries(routes)) {
+    handlers.set(key, async route => route.fulfill({json:await transform(await (await route.fetch()).json())}));
+  }
+  handlers.set('deployments', async route => {
     requests.push(route.request().postDataJSON());
-    await route.fulfill({json:{}}); // Never activate a fixture GPU on the service.
-  };
-  await page.route('**/v1/devices', deviceRoute);
-  await page.route('**/v1/config', configRoute);
-  await page.route('**/v1/deployments', submitRoute);
+    await route.fulfill({json:{}});
+  });
   const refresh = () => page.evaluate(async () => { await refresh(); });
-  const state = () => page.evaluate(() => ({
-    value:document.querySelector('#deviceChoice').value,
-    devices:selectedDevices(),
-    valid:document.querySelector('#deviceChoice').checkValidity(),
-    advanced:document.querySelector('#multiDevice').checked,
-    label:document.querySelector('#deviceChoice').selectedOptions[0]?.textContent,
-    backend:selectedBackend()
-  }));
-  const expect = async (binding, valid) => {
-    const actual = await state();
-    assert.equal(actual.value, binding);
-    assert.deepEqual(actual.devices, [binding]);
-    assert.equal(actual.valid, valid);
-    assert.equal(actual.advanced, false);
-    assert.equal(actual.backend, binding === 'cpu' ? 'cpu' : 'cuda');
-    return actual;
-  };
-  const save = async binding => {
-    assert.deepEqual(await page.locator('#deploymentForm :invalid').evaluateAll(items => items.map(item => [item.id, item.validationMessage])), []);
-    const response = page.waitForResponse(r => r.url().endsWith('/v1/deployments') && r.request().method() === 'POST');
-    await page.locator('#deploymentForm button.primary').click();
-    await response;
-    assert.deepEqual(requests.at(-1).devices, [binding]);
-    await page.waitForFunction(() => !document.querySelector('#deploymentForm button.primary').disabled);
-  };
   try {
+    await page.waitForFunction(() => pageConnection.ready && !document.querySelector('#workspace').inert);
+    await page.evaluate(() => pageConnection.setVisible(false));
+    await page.waitForFunction(() => !pendingRefresh);
+    for (const [key, handler] of handlers) await page.route('**/v1/' + key, handler);
+    // Force fresh cards so a draft created with the real host inventory isn't reused.
+    await page.evaluate(() => {
+      snapshot[0].models.forEach(item => item.installed = false);
+      renderDeployments();
+    });
     await refresh();
     await page.locator('#tab-deployments').click();
+    const first = card(model), second = card(other);
+    assert.equal(await devices(first).inputValue(), 'cuda:0');
+    assert.equal(await devices(second).inputValue(), 'cuda:0');
+    assert.equal(await devices(card('zipformer_zh_en')).inputValue(),'cpu');
+    assert.equal(await card('zipformer_zh_en').locator('.device-options input').count(),1);
+    await device(first, 'cuda:1').focus();
+    await page.keyboard.press('Space');
+    await refresh();
+    assert(await device(first, 'cuda:1').evaluate(el => document.activeElement === el));
+    assert.equal(await devices(first).inputValue(), 'cuda:0,cuda:1');
+    await device(second, 'cpu').check();
+    await first.locator('.advanced > summary').click();
+    await first.locator('[name=threads]').fill('7');
+    await first.locator('[name=hotwords]').fill('Fixture');
+    await page.locator('#locale').selectOption('zh');
+    await refresh();
+    assert(await first.locator('.advanced').evaluate(el => el.open));
+    assert.equal(await devices(second).inputValue(), 'cpu');
+    assert.equal(await second.locator('[name=threads]').inputValue(), '4');
+    await first.locator('.advanced > summary').click();
+    await page.evaluate(() => { document.querySelector('main').scrollTop = 0; });
+    await page.screenshot({path:path.join(data,'deployment-gpu-fixture.png')});
+    await page.setViewportSize({width:360,height:800});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await first.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await page.screenshot({path:path.join(data,'deployment-gpu-fixture-mobile.png')});
+    await page.setViewportSize({width:1280,height:900});
+    await save(first, ['cuda:0','cuda:1']);
+    assert.equal(requests.at(-1).threads, 7);
+    assert.deepEqual(requests.at(-1).hotwords, ['Fixture']);
+    await save(second, ['cpu']);
+    assert.deepEqual(requests.at(-1).hotwords, []);
+    profiles = bindings.map((binding, index) => ({
+      name:'device-edit-' + index, model, devices:binding.split(','), runtime:'auto',
+      compute_type:'default', threads:1, queue_size:1, queue_timeout:3, load_timeout:60,
+      language:null, hotwords:[], offline:true, auto_download:false
+    }));
+    await refresh();
+    const saved = index => card(model, 'device-edit-' + index);
     for (const language of ['en', 'zh']) {
       await page.locator('#locale').selectOption(language);
-      for (const [index, binding] of bindings.entries()) {
-        const card = page.locator('#deploymentList .card').filter({has:page.locator('h3', {hasText:'device-edit-' + index})});
-        await card.getByRole('button', {name:language === 'en' ? 'Edit' : '编辑', exact:true}).click();
-        const available = index < 3;
-        await expect(binding, available);
-        await refresh();
-        const actual = await expect(binding, available);
-        if (available) await save(binding);
+      for (const [index, value] of bindings.entries()) {
+        const form = saved(index), valid = ![3,4].includes(index);
+        assert.equal(await devices(form).inputValue(), value);
+        assert.equal(await devices(form).evaluate(el => el.checkValidity()), valid);
+        if (valid) await save(form, value.split(','));
         else {
-          assert.match(actual.label, language === 'en' ? /not discovered/ : /未探测到设备/);
-          assert.equal(await page.locator('#runtimeInstall').isDisabled(), true);
-          const count = requests.length;
-          await page.locator('#deploymentForm button.primary').click();
-          assert.equal(await page.locator('#deploymentForm').evaluate(form => form.checkValidity()), false);
-          assert.equal(requests.length, count);
+          assert.match(await form.locator('.device-error').textContent(), language === 'en' ? /not discovered/ : /未探测到设备/);
+          assert(await form.locator('[data-action=install]').isDisabled());
+          assert(await form.locator('.primary').isDisabled());
         }
-        results.push({language, ...actual});
+        results.push({language,value,valid});
       }
     }
-    await page.locator('#locale').selectOption('en');
-    await page.locator('#deploymentList .card').filter({has:page.locator('h3', {hasText:'device-edit-2'})})
-      .getByRole('button', {name:'Edit', exact:true}).click();
-    // Reordering changes the label/index only. Saving must still bind UUID A.
-    gpus = [{...gpuA, index:1}, {...gpuB, index:0}];
+    assert.deepEqual(await saved(5).locator('.live .badge').allTextContents(), ['cuda:1 · 就绪','cuda:0 · 就绪']);
+    const pinned = saved(2);
+    // Identical labels can survive a poll that swaps both UUIDs.
+    await pinned.locator('.advanced > summary').click();
+    await pinned.locator('[name=threads]').fill('8');
+    await device(pinned, 'cuda:1').focus();
+    gpus = [{...gpuA,index:1},{...gpuB,index:0}]; await refresh();
+    assert(await device(pinned, 'cuda:1').isChecked());
+    assert(!await device(pinned, 'cuda:0').isChecked());
+    assert(await device(pinned, 'cuda:1').evaluate(el => document.activeElement === el));
+    assert.equal(await devices(pinned).inputValue(),bindings[2]);
+    await page.keyboard.press('Space');
+    assert.equal(await devices(pinned).inputValue(),'');
+    assert(await pinned.locator('.primary').isDisabled());
+    await pinned.locator('[data-action=reset]').click();
+    await pinned.locator('[name=threads]').fill('8');
+    await device(pinned, 'cuda:0').check();
     await refresh();
-    assert.match((await expect('cuda:GPU-review-fixture', true)).label, /CUDA:1/);
-    await save('cuda:GPU-review-fixture');
-    // Another GPU at the original index cannot stand in for missing UUID A.
-    gpus = [{...gpuB, index:0}];
-    await refresh();
-    results.push({case:'missing-after-reorder', ...await expect('cuda:GPU-review-fixture', false)});
-    gpus = [{...gpuA, index:3}];
-    await refresh();
-    await expect('cuda:GPU-review-fixture', true);
-    await save('cuda:GPU-review-fixture');
-    await page.locator('#deviceChoice').selectOption('cuda:3');
-    await expect('cuda:3', true);
-    gpus = [];
-    await refresh();
-    await expect('cuda:3', false);
-    // Explicit replacement is permitted; new profiles still default to one CPU.
-    await page.locator('#deviceChoice').selectOption('cpu');
-    await expect('cpu', true);
-    await save('cpu');
-    await page.evaluate(() => newProfile('qwen3_asr_06b'));
-    await expect('cpu', true);
-    return {scope:'actual UI, simulated GPU discovery/configuration, intercepted saves; no GPU inference',
+    assert.equal(await devices(pinned).inputValue(),bindings[2] + ',cuda:0');
+    assert.equal(await pinned.locator('.device-options :checked').count(),2);
+    await save(pinned, [bindings[2], 'cuda:0']);
+    assert.equal(requests.at(-1).threads,8);
+    results.push({identicalGpuReorder:true, focus:true, deselected:true, submitted:requests.at(-1).devices});
+    await device(pinned, 'cuda:0').uncheck();
+    await save(pinned, [bindings[2]]);
+    await pinned.locator('.advanced > summary').click();
+    gpus = [{...gpuB,index:0}]; await refresh();
+    assert(await pinned.locator('.primary').isDisabled());
+    gpus = [{...gpuA,index:3}]; await refresh();
+    await save(pinned, ['cuda:GPU-review-fixture']);
+    gpus = []; await refresh();
+    assert(await pinned.locator('.primary').isDisabled());
+    await device(pinned, 'cpu').check();
+    await save(pinned, ['cpu']);
+    await pinned.locator('.advanced > summary').click();
+    await pinned.locator('[data-action=add]').click();
+    assert.equal(await devices(first).inputValue(), 'cpu');
+    await first.locator('[name=name]').fill('device-edit-1');
+    const before = requests.length;
+    await first.locator('.primary').click();
+    assert.equal(requests.length, before);
+    assert.match(await first.locator('.feedback').textContent(), /占用/);
+    await first.locator('[data-action=reset]').click();
+    return {scope:'actual UI, simulated devices/profiles/replica status, intercepted saves; no GPU inference',
       results, submittedDevices:requests.map(request => request.devices)};
   } finally {
-    await page.unroute('**/v1/devices', deviceRoute);
-    await page.unroute('**/v1/config', configRoute);
-    await page.unroute('**/v1/deployments', submitRoute);
+    for (const [key, handler] of handlers) await page.unroute('**/v1/' + key, handler);
+    await page.evaluate(() => {
+      snapshot[0].models.forEach(item => item.installed = false);
+      snapshot[3].deployments = [];
+      renderDeployments(); page('overview');
+    });
+    await page.locator('#locale').selectOption('en');
     await refresh();
-    await page.evaluate(() => { newProfile(); page('overview'); });
+    await page.evaluate(() => pageConnection.setVisible(true));
   }
 };

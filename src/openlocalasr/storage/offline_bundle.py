@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from .. import __version__
-from ..domain.environment_profiles import PROFILES
+from ..domain.environment_profiles import PROFILES, for_adapter, supported
 from .model_catalog import valid_weights
 
 FORMAT = "openlocalasr-offline"
@@ -134,12 +134,13 @@ def environment_identity(manifest):
         "files": {k: v for k, v in manifest["files"].items() if k.startswith("wheels/")},
     })).hexdigest()
     recipe = validate_recipe(environment["recipe"])
-    return {"name": f'{recipe["engine"]}-{recipe["device"]}-{identity[:20]}',
+    owner = {"model": environment["model"]} if "model" in environment else {}
+    return {"name": f'{recipe["engine"]}-{recipe["device"]}-{identity[:20]}', **owner,
             "fingerprint": identity, **recipe, "target": environment["target"]}
 
 
 def validate_manifest(manifest, catalog, check_target=True):
-    if isinstance(manifest, dict) and manifest.get("schema_version") == 2:
+    if isinstance(manifest, dict) and manifest.get("schema_version") in (2, 3):
         return validate_collection(manifest, catalog, check_target)
     if not isinstance(manifest, dict) or manifest.get("format") != FORMAT or manifest.get("schema_version") != 1:
         raise ValueError("unsupported offline bundle format")
@@ -164,11 +165,20 @@ def validate_manifest(manifest, catalog, check_target=True):
         seen.add(name)
     environment = manifest.get("environment")
     if environment is not None:
-        if not isinstance(environment, dict) or set(environment) != {"recipe", "target"}:
+        if not isinstance(environment, dict) or set(environment) not in (
+            {"recipe", "target"}, {"recipe", "target", "model"}
+        ):
             raise ValueError("invalid environment metadata")
-        validate_recipe(environment["recipe"])
+        recipe = validate_recipe(environment["recipe"])
+        if "model" in environment:
+            spec = catalog.get(safe_name(environment["model"]))
+            if (not spec or recipe["engine"] != for_adapter(spec.runtime)
+                    or seen and seen != {spec.name}):
+                raise ValueError("environment does not match its catalog model")
         if check_target:
             validate_target(environment["target"])
+            if not supported(recipe["engine"], environment["target"]):
+                raise ValueError("unsupported engine platform")
     total = 0
     folded = set()
     for name, record in files.items():
@@ -202,15 +212,36 @@ def environment_manifests(manifest):
     if manifest["schema_version"] == 1:
         return [manifest] if manifest.get("environment") else []
     return [{**manifest, "schema_version": 1, "models": [],
-             "environment": {k: environment[k] for k in ("recipe", "target")},
+             "environment": {k: v for k, v in environment.items() if k != "wheels"},
              "files": {name: manifest["files"][name] for name in environment["wheels"]}}
             for environment in manifest["environments"]]
+
+
+def installation_manifests(manifest):
+    """Split old shared recipes only when each model/backend has one possible lock."""
+    result, assigned = [], set()
+    for item in environment_manifests(manifest):
+        env = item["environment"]
+        engine, device = env["recipe"]["engine"], env["recipe"]["device"]
+        owners = [m["id"] for m in manifest["models"] if for_adapter(m["runtime"]) == engine]
+        if "model" in env or not owners:
+            # Explicit owner or dependencies-only archive (manual installation).
+            result.append(item)
+            continue
+        for owner in owners:
+            if (owner, device) in assigned:
+                raise ValueError(f"ambiguous legacy environments for {owner} ({engine}/{device}); "
+                                 "re-export with model bindings or one recipe per engine and device")
+            assigned.add((owner, device))
+            result.append({**item, "environment": {**env, "model": owner}})
+    return result
 
 
 def validate_collection(manifest, catalog, check_target=True):
     environments = manifest.get("environments")
     files = manifest.get("files")
-    if (not isinstance(environments, list) or len(environments) > 32
+    bound = manifest["schema_version"] == 3
+    if (not isinstance(environments, list) or len(environments) > (100 if bound else 32)
             or not isinstance(files, dict) or not 0 < len(files) <= MAX_FILES):
         raise ValueError("invalid multi-environment bundle")
     # Validate model paths and common metadata through the same v1 validator.
@@ -220,16 +251,24 @@ def validate_collection(manifest, catalog, check_target=True):
                            "files": model_files}, catalog, check_target)
     elif model_files or manifest.get("models") != []:
         raise ValueError("invalid collection models")
-    referenced, identities = set(), set()
+    referenced, identities, owners = set(), set(), set()
+    fields = {"recipe", "target", "wheels"} | ({"model"} if bound else set())
     for environment in environments:
-        if not isinstance(environment, dict) or set(environment) != {"recipe", "target", "wheels"}:
+        if not isinstance(environment, dict) or set(environment) != fields:
             raise ValueError("invalid collection environment")
+        if bound:
+            owner = safe_name(environment["model"])
+            if owner in owners:
+                raise ValueError("duplicate model environment")
+            owners.add(owner)
         names = environment["wheels"]
         if not isinstance(names, list) or not names or any(
             not isinstance(n, str) or not n.startswith("wheels/") or n not in files for n in names
         ) or len(set(names)) != len(names):
             raise ValueError("invalid environment wheel references")
         referenced.update(names)
+    if bound and (not owners or owners != {model["id"] for model in manifest["models"]}):
+        raise ValueError("collection requires exactly one environment per model")
     for submanifest in environment_manifests(manifest):
         validate_manifest(submanifest, catalog, check_target)
         identity = environment_identity(submanifest)["fingerprint"]
@@ -263,7 +302,8 @@ def create_bundle(payload, output, models, catalog, environment=None):
 
 def create_collection(payload, output, models, catalog, environments, progress=None, receipt=None):
     payload, output = Path(payload), Path(output)
-    manifest = {"format": FORMAT, "schema_version": 2, "product_version": __version__,
+    version = 3 if any("model" in entry for entry in environments) else 2
+    manifest = {"format": FORMAT, "schema_version": version, "product_version": __version__,
                 "created_at": datetime.now(timezone.utc).isoformat(), "models": models,
                 "environments": environments, "files": inventory(payload)}
     validate_manifest(manifest, catalog, check_target=False)
@@ -493,8 +533,14 @@ class BundleStore:
         models_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".import-", dir=self.root) as temporary:
             stage = Path(temporary)
-            manifest = unpack_bundle(archive, stage, self.downloads.catalog, on_manifest)
-            submanifests = environment_manifests(manifest)
+            submanifests = []
+
+            def plan(manifest):
+                if on_manifest:
+                    on_manifest(manifest)
+                submanifests.extend(installation_manifests(manifest))
+
+            manifest = unpack_bundle(archive, stage, self.downloads.catalog, plan)
             # Reserve admission, but never hold a threading lock during multi-GB disk work:
             # model-list HTTP requests briefly take this same lock on the event loop.
             with self.downloads.lock:
@@ -549,6 +595,7 @@ class BundleStore:
                             shutil.copyfile(source, target)
                     stored = {**submanifest, "models": [], "files": {
                         "wheels/" + name: record for name, record in expected.items()}}
+                    stored.pop("environments", None)
                     (directory / "manifest.json").write_bytes(canonical(stored))
                     (directory / "environment.json").write_bytes(canonical(environment))
                     prepared.append((directory, env_target))
@@ -573,7 +620,7 @@ class BundleStore:
             for path in staged:
                 shutil.rmtree(path, ignore_errors=True)
 
-    def verified_environment(self, name):
+    def verified_environment(self, name, model=None):
         safe_name(name)
         directory = self.root / name
         if directory.is_symlink():
@@ -581,10 +628,16 @@ class BundleStore:
         manifest = validate_manifest(json.loads((directory / "manifest.json").read_text()),
                                      self.downloads.catalog)
         entry = environment_identity(manifest)
-        if not entry or entry["name"] != name:
+        if (not entry or entry["name"] != name
+                or json.loads((directory / "environment.json").read_bytes()) != entry):
             raise ValueError("invalid environment identity")
         expected = {k.removeprefix("wheels/"): v for k, v in manifest["files"].items()
                     if k.startswith("wheels/")}
         if inventory(directory / "wheels") != expected:
             raise ValueError("stored dependency checksum mismatch")
+        if model is not None:
+            if entry.get("model") or for_adapter(self.downloads.catalog[model].runtime) != entry["engine"]:
+                raise ValueError("legacy environment does not match model")
+            manifest["environment"]["model"] = model
+            entry = environment_identity(manifest)
         return entry, directory / "wheels"

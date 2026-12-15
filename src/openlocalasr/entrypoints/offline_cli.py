@@ -1,6 +1,7 @@
 """Online preparation and portable export; also usable without the ASR frameworks."""
 
 import argparse
+import asyncio
 import json
 import os
 import shutil
@@ -13,10 +14,15 @@ from urllib.parse import urlparse
 from urllib.request import ProxyHandler, build_opener
 
 from .. import __version__
-from ..domain.environment_profiles import PROFILES, supported, torch_requirements
-from ..domain.model_registry import load_catalog
+from ..domain.environment_profiles import PROFILES, for_adapter, supported, torch_requirements
+from ..domain.model_registry import check_model_selection, load_catalog
 from ..storage.model_catalog import ModelDownloads
-from ..storage.offline_bundle import create_bundle, target_platform, validate_recipe
+from ..storage.offline_bundle import (
+    create_bundle,
+    create_collection,
+    target_platform,
+    validate_recipe,
+)
 
 
 def endpoint(value):
@@ -161,6 +167,7 @@ def main(argv=None):
         catalog = load_catalog(args.models_dir)
         if len(set(args.model)) != len(args.model) or any(name not in catalog for name in args.model):
             raise ValueError("unknown or duplicate model")
+        check_model_selection(args.model)
         if args.output.exists():
             raise ValueError("output package already exists")
         args.work_dir.mkdir(parents=True, exist_ok=True)
@@ -187,7 +194,17 @@ def main(argv=None):
                                        ("cpu" if recipe["device"] == "cpu" else "cu128"))
                 environment = prepare_wheels(payload / "wheels", recipe, args.product_wheel,
                                              index, torch_index, args.proxy)
-            manifest = create_bundle(payload, args.output, models, catalog, environment)
+            if environment and models:
+                from .download_worker import prepare_local
+                if any(for_adapter(m["runtime"]) != recipe["engine"] for m in models):
+                    raise ValueError("all models must match the recipe engine")
+                sources = {p.name: p for p in (payload / "wheels").glob("*.whl")}
+                environments = [{**environment, "model": m["id"],
+                                 "wheels": ["wheels/" + name for name in sources]} for m in models]
+                asyncio.run(prepare_local(args.work_dir, environments, sources, payload, in_worker=False))
+                manifest = create_collection(payload, args.output, models, catalog, environments)
+            else:
+                manifest = create_bundle(payload, args.output, models, catalog, environment)
         print("Created:", args.output, "files:", len(manifest["files"]))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Downloader failed: {error}\n")

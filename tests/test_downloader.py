@@ -38,14 +38,15 @@ class CollectionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
-    def test_cart_deduplicates_models_and_compatible_environments(self):
+    def test_cart_deduplicates_models_but_never_shares_environments(self):
         plan = make_plan({"models": ["funasr_sensevoice_small", "funasr_paraformer_zh",
                                     "whisper_small", "whisper_small", "zipformer_zh_en"],
                           "device": "cuda"}, self.root)
         self.assertEqual(len(plan["models"]), 4)
-        self.assertEqual(len(plan["environments"]), 3)
-        funasr = next(g for g in plan["environments"] if g["recipe"]["engine"] == "funasr")
-        self.assertEqual(len(funasr["models"]), 2)
+        self.assertEqual(len(plan["environments"]), 4)
+        self.assertEqual(len({g["id"] for g in plan["environments"]}), 4)
+        funasr = [g for g in plan["environments"] if g["recipe"]["engine"] == "funasr"]
+        self.assertEqual([g["models"] for g in funasr], [["funasr_paraformer_zh"], ["funasr_sensevoice_small"]])
         sherpa = next(g for g in plan["environments"] if g["recipe"]["engine"] == "sherpa")
         self.assertEqual(sherpa["recipe"]["device"], "cpu")
         sensevoice = make_plan({"models": ["sensevoice_small"]}, self.root)
@@ -257,7 +258,31 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
         restored = DownloadQueue(self.queue.root)
         self.assertEqual(restored.jobs[job["id"]]["status"], "ready")
         self.assertEqual(restored.jobs[job["id"]]["verification"], completed["verification"])
+        archive = Path(completed["export_directory"]) / completed["result"]["filename"]
+        self.assertEqual(restored.published_archive(restored.jobs[job["id"]]), archive)
+        async with self.client.get(self.server.make_url("/api/jobs")) as response:
+            self.assertEqual((await response.json())["jobs"][0]["export_path"], str(archive))
+        archive.unlink()
+        async with self.client.get(self.server.make_url("/api/jobs")) as response:
+            self.assertNotIn("export_path", (await response.json())["jobs"][0])
         await restored.close()
+
+    async def test_legacy_export_paths_require_a_completed_download_and_intact_size(self):
+        identifier = "f" * 32
+        for folder in [self.queue.root / "exports", self.queue.root / "tasks" / identifier]:
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / (identifier + ".zip")
+            path.write_bytes(b"old export")
+            record = {"id": identifier, "status": "ready", "result": {
+                "filename": path.name, "bytes": path.stat().st_size}}
+            if folder.name == identifier:
+                record["directory"] = str(folder)
+            self.assertEqual(self.queue.published_archive(record), path)
+            for status in ["paused", "error", "running", "queued", "stopped", "cancelled"]:
+                self.assertIsNone(self.queue.published_archive({**record, "status": status}))
+            self.assertIsNone(self.queue.published_archive({**record, "kind": "preparation"}))
+            path.write_bytes(b"truncated")
+            self.assertIsNone(self.queue.published_archive(record))
 
     async def test_immediate_cancel_and_active_child_cleanup(self):
         fixture_model(self.queue.root / "models")
@@ -402,13 +427,22 @@ class DownloaderHttpTests(unittest.IsolatedAsyncioTestCase):
         ready = self.queue.jobs[job["id"]]
         self.assertEqual(ready["status"], "ready", ready.get("error"))
         self.assertEqual(len(ready["result"]["plan"]["models"][0]["inventory"]["files"]), 503)
+        self.assertEqual(ready["result"]["plan"]["models"][0]["device"], "cuda")
         async with self.client.get(self.server.make_url(f'/api/jobs/{job["id"]}/export')) as response:
             self.assertEqual(response.status, 400)
         for selected, network in (
-            ({**selection, "device": "cuda"}, NETWORK),
+            ({**selection, "device": "cpu"}, NETWORK),
             (selection, {**NETWORK, "index_url": "https://example.com/simple"}),
         ):
             async with self.client.post(self.server.make_url("/api/jobs"), json={
                 "selection": selected, "network": network, "prepared_id": job["id"],
             }) as response:
                 self.assertEqual(response.status, 400, await response.text())
+        # A previous version prepared CPU when no device was supplied. Its request
+        # fingerprint is identical, but its inventory cannot serve a CUDA request.
+        ready["result"]["plan"]["models"][0]["device"] = "cpu"
+        async with self.client.post(self.server.make_url("/api/jobs"), json={
+            "selection": selection, "network": NETWORK, "prepared_id": job["id"],
+        }) as response:
+            self.assertEqual(response.status, 400)
+            self.assertIn("target device changed", await response.text())

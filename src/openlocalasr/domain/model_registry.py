@@ -6,6 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_MODEL = "funasr_sensevoice_small"
+# Keep the exact checkpoint, runtime, and directory for existing installations.
+# These models are addressable by ID, but are not new catalog choices.
+LEGACY_MODELS = {"qwen3_asr_0_6b": "qwen3_asr_06b"}
 ASSETS = json.loads(Path(__file__).with_name("asr_assets.json").read_text(encoding="utf-8"))
 NATIVE_STREAMS = {"libtorch", "sherpa-onnx", "zipformer_zh_en", "voxtral_realtime", "nemotron_streaming"}
 
@@ -73,7 +76,7 @@ BUILTINS = [
         for name, title, description in (
             ("voxtral_realtime", "Mistral Voxtral Mini 4B Realtime", "中 / 英等 13 种语言"),
             ("firered_asr2", "FireRedASR2-AED", "普通话 / 方言 / 英语"),
-            ("qwen3_asr_0_6b", "Qwen3-ASR 0.6B", "中 / 英等多语种 · 轻量版"),
+            ("qwen3_asr_0_6b", "Qwen3-ASR 0.6B · Transformers (legacy)", "中 / 英等多语种 · 兼容旧版"),
             ("nemotron_streaming", "NVIDIA Nemotron 3.5 ASR Streaming 0.6B", "中 / 英等多语种"),
             ("fun_asr_nano", "Fun-ASR-Nano-2512", "中文 / 英文 / 日文"),
             ("vibevoice_asr", "Microsoft VibeVoice-ASR", "多语种 · 原语转写"),
@@ -183,6 +186,12 @@ BUILTINS += [
               "qwen-asr", "Qwen/Qwen3-ASR-1.7B",
               revision="7278e1e70fe206f11671096ffdd38061171dd6e5", source="huggingface"),
 ]
+
+
+def check_model_selection(names):
+    for legacy, current in LEGACY_MODELS.items():
+        if legacy in names and current in names:
+            raise ValueError(f"select only one model format: {current} or legacy {legacy}")
 
 
 def load_catalog(models_dir):

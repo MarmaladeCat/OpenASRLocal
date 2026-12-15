@@ -10,6 +10,7 @@ import os
 import secrets
 import shutil
 import signal
+import stat
 import sys
 import time
 import uuid
@@ -151,6 +152,25 @@ class DownloadQueue:
                 continue
         self.semaphore = asyncio.Semaphore(1)
 
+    def published_archive(self, job):
+        """Use the worker's destination, including both historical ZIP layouts."""
+        if not job or job["status"] != "ready" or job.get("kind") == "preparation":
+            return None
+        identifier = job["id"]
+        path = (Path(job["export_directory"]) / (identifier + ".tar.bz2") if job.get("export_directory")
+                else self.root / "tasks" / identifier / (identifier + ".zip") if job.get("directory")
+                else self.root / "exports" / (identifier + ".zip"))
+        try:
+            info = path.lstat()
+        except OSError:
+            return None
+        result = job.get("result") or {}
+        if (not stat.S_ISREG(info.st_mode) or not info.st_size
+                or result.get("bytes", info.st_size) != info.st_size
+                or result.get("filename", path.name) != path.name):
+            return None
+        return path
+
     def save_settings(self, body):
         settings = preferences(body, self.root, network_settings)
         target = Path(settings["work_directory"])
@@ -230,14 +250,21 @@ class DownloadQueue:
                     or previous.get("selection_id") != selection_id
                     or previous.get("settings_id") != settings_id):
                 raise ValueError("selection or network settings changed; prepare the download inventory again")
-            plan = copy.deepcopy(previous["result"]["plan"])
+            prepared = previous["result"]["plan"]
+            # A pre-upgrade selection may omit the device and have resolved to CPU.
+            # Do not silently reuse that inventory for a new CUDA task.
+            if [(m["id"], m.get("device")) for m in prepared["models"]] != [
+                (m["id"], m["device"]) for m in plan["models"]
+            ]:
+                raise ValueError("target device changed; prepare the download inventory again")
+            plan = copy.deepcopy(prepared)
         if plan["environments"] and (not self.product_wheel or not Path(self.product_wheel).is_file()):
             raise ValueError("Start with --product-wheel or a native release containing wheels/")
         export_directory = Path(export_directory or self.settings["export_directory"]).expanduser()
         if not export_directory.is_absolute():
             raise ValueError("export directory must be absolute")
         export_directory = export_directory.resolve()
-        protected = ("tasks", "models", "wheel-cache", "environment-cache", "resolution-cache",
+        protected = ("tasks", "models", "runtimes", "wheel-cache", "environment-cache", "resolution-cache",
                      "frontend-cache", "pip-cache", "hub-cache", "torch-cache", "jobs")
         if any(export_directory.is_relative_to(self.root / name) for name in protected):
             raise ValueError("choose an export directory outside internal task/model/cache directories")
@@ -270,7 +297,6 @@ class DownloadQueue:
     async def _execute_job(self, job, settings):
         child = None
         spawning = None
-        importing = None
         worker_ready = False
         requested_status = None
         try:
@@ -339,10 +365,8 @@ class DownloadQueue:
                     # Keep the FIFO slot until transactional import finishes.
                     job.update(status="running", stage="import", phase="import", state="importing")
                     self.save(job)
-                    importing = asyncio.create_task(asyncio.to_thread(
-                        self.imports.store.import_bundle,
-                        Path(job["export_directory"]) / (job["id"] + ".tar.bz2")))
-                    result = await asyncio.shield(importing)
+                    result = await self.imports.install_archive(
+                        Path(job["export_directory"]) / (job["id"] + ".tar.bz2"))
                     job.update(status="ready", stage="complete", phase="complete", state="ready",
                                import_result=result)
         except asyncio.CancelledError:
@@ -351,9 +375,6 @@ class DownloadQueue:
             from ..foundation.download_errors import download_error_message
             job.update(status="error", error=download_error_message(error))
         finally:
-            if importing is not None and not importing.done():
-                # An atomic filesystem publication must finish before delete/stop returns.
-                await asyncio.gather(importing, return_exceptions=True)
             if child is None and spawning is not None:
                 try:
                     child = await spawning
@@ -628,7 +649,14 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
 
     async def jobs(request):
         if request.method == "GET":
-            return web.json_response({"jobs": list(queue.jobs.values())})
+            # Exports can be moved or deleted independently. Never persist this
+            # observation or stat a potentially slow mounted directory on the loop.
+            rows = [dict(job) for job in queue.jobs.values()]
+            paths = await asyncio.to_thread(lambda: [queue.published_archive(job) for job in rows])
+            for row, path in zip(rows, paths):
+                if path:
+                    row.update(export_path=str(path), export_directory=str(path.parent))
+            return web.json_response({"jobs": rows})
         body = await request.json()
         if not isinstance(body, dict) or set(body) - {"selection", "network", "prepared_id", "export_directory", "auto_import"} or "selection" not in body:
             raise ValueError("expected selection and network settings")
@@ -648,11 +676,9 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
         job = queue.jobs.get(identifier)
         if not job or job["status"] != "ready" or job.get("kind") == "preparation":
             raise ValueError("package is not ready")
-        path = (Path(job["export_directory"]) / (identifier + ".tar.bz2") if job.get("export_directory")
-                else queue.root / "tasks" / identifier / (identifier + ".zip") if job.get("directory")
-                else queue.root / "exports" / (identifier + ".zip"))
-        if not path.is_file():
-            raise ValueError("export was removed locally")
+        path = queue.published_archive(job)
+        if not path:
+            raise ValueError("export was removed locally or changed")
         return path
 
     async def export(request):

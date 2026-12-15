@@ -19,18 +19,24 @@ from aiohttp.test_utils import TestServer
 
 from openlocalasr import __version__
 from openlocalasr.api.server import create_app
+from openlocalasr.application.devices import visible_gpus
 from openlocalasr.application.download_instructions import instructions
 from openlocalasr.application.environments import Environments
 from openlocalasr.application.offline_imports import OfflineImports
+from openlocalasr.application.runtime_prefix import diagnostic, isolated_env, providers
 from openlocalasr.application.service import ServiceManager
-from openlocalasr.domain.model_registry import load_catalog
+from openlocalasr.domain.deployments import Deployment
+from openlocalasr.domain.model_registry import ASSETS, load_catalog
+from openlocalasr.entrypoints.download_worker import prepare_local
 from openlocalasr.entrypoints.offline_cli import main
 from openlocalasr.storage.model_catalog import ModelDownloads, valid_weights
 from openlocalasr.storage.offline_bundle import (
     BundleStore,
     create_bundle,
+    create_collection,
     environment_identity,
     target_platform,
+    validate_manifest,
     validate_recipe,
     write_bundle,
 )
@@ -52,6 +58,9 @@ def fixture_wheel(root, name, version, module):
     path = root / f"{name}-{version}-py3-none-any.whl"
     with zipfile.ZipFile(path, "w") as wheel:
         wheel.writestr(module + "/__init__.py", "# test-only module\n")
+        if module == "openlocalasr":
+            wheel.writestr("aiohttp/__init__.py", "web = WSMsgType = None\n")
+            wheel.writestr("numpy/__init__.py", "# test-only module\n")
         wheel.writestr(info + "/METADATA", f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
         wheel.writestr(info + "/WHEEL", "Wheel-Version: 1.0\nGenerator: offline-fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
         wheel.writestr(info + "/RECORD", "")
@@ -151,6 +160,31 @@ class BundleTests(unittest.TestCase):
                 self.assertFalse((self.root / "package.zip").exists(), "must not leave a partial final archive")
                 return
         self.assertEqual(self.store.import_bundle(archive)["models"][0]["status"], "imported")
+
+    def test_legacy_qwen_zip_reuses_only_the_original_checkpoint(self):
+        legacy, current = "qwen3_asr_0_6b", "qwen3_asr_06b"
+        payload = self.root / "payload"
+        source = payload / "models" / legacy
+        source.mkdir(parents=True)
+        files = {name: [3, ""] for name in ASSETS[legacy]["files"]}
+        for name in files:
+            (source / name).write_bytes(b"old")
+        archive = self.root / "legacy.zip"
+        spec = self.catalog[legacy]
+        metadata = {"id": legacy, "runtime": spec.runtime, "repository": spec.repository, "revision": spec.revision}
+        with patch.dict(ASSETS[legacy], files=files):
+            manifest = create_bundle(payload, archive, [metadata], self.catalog)
+            for status in ("imported", "reused"):
+                self.assertEqual(self.store.import_bundle(archive)["models"], [{"id": legacy, "status": status}])
+            installed = {m["name"]: m for m in self.downloads.entries([]) if m["installed"]}
+            self.assertEqual(set(installed), {legacy})
+            self.assertFalse(installed[legacy]["downloadable"])
+            self.assertFalse(valid_weights(self.downloads.root / legacy, self.catalog[current].runtime))
+            self.assertEqual(self.downloads.start(legacy)["state"], "ready")
+            self.assertFalse((self.downloads.root / current).exists())
+            manifest["models"][0]["id"] = current
+            with self.assertRaisesRegex(ValueError, "incompatible"):
+                validate_manifest(manifest, self.catalog)
 
     def test_checksum_traversal_extras_symlinks_and_target_rejected(self):
         def corrupt(content):
@@ -300,7 +334,7 @@ class OfflineHttpTests(unittest.IsolatedAsyncioTestCase):
                                         headers={"Content-Type": "application/zip"}) as response:
                 self.assertEqual(response.status, 202, await response.text())
                 job = await response.json()
-        for _ in range(200):
+        for _ in range(3000):
             async with self.client.get(self.server.make_url("/v1/offline/packages")) as response:
                 state = await response.json()
             current = next(item for item in state["jobs"] if item["id"] == job["id"])
@@ -317,6 +351,9 @@ class OfflineHttpTests(unittest.IsolatedAsyncioTestCase):
         job = await self.upload(archive)
         self.assertEqual(job["status"], "ready", job)
         name = job["result"]["environment"]["name"]
+        self.assertEqual(job["result"]["runtimes"][0]["name"], name)
+        self.assertFalse(job["result"]["runtimes"][0]["reused"])
+        self.assertEqual(self.envs.automatic("whisper_small", "whisper", "cpu"), name)
         async with self.client.post(self.server.make_url("/v1/models/refresh")) as response:
             models = await response.json()
             self.assertEqual(response.status, 200)
@@ -337,7 +374,221 @@ class OfflineHttpTests(unittest.IsolatedAsyncioTestCase):
         # Re-import and reinstall reuse the environment, including after a store reload.
         self.assertEqual((await self.upload(archive))["result"]["models"][0]["status"], "reused")
         store = BundleStore(self.envs.root.parent / "offline-bundles", self.manager.downloads)
-        self.assertEqual((await self.envs.start_bundle(store, name))["status"], "ready")
+        repeated = await self.envs.wait_ready(await self.envs.start_bundle(store, name))
+        self.assertTrue(repeated["reused"])
+
+    async def test_legacy_receipt_rebuild_and_cpu_cuda_policy(self):
+        wheels, _ = self.fixture.bundle(names=(), environment=True)
+        store = self.fixture.store
+        env = store.import_bundle(wheels)["environment"]
+        model = "whisper_small"
+        receipt = {"status": "ready", "auto_import": True,
+                   "import_result": {"models": [{"id": model}], "environments": [env]}}
+        self.envs.remember_imports(store, [receipt])
+        await self.envs.migrate(model, "cpu")
+        name = self.envs.automatic(model, "whisper", "cpu")
+        self.assertNotEqual(name, env["name"])
+        spec = self.manager.downloads.catalog[model]
+        for config in [Deployment("direct", model), Deployment.parse({"name": "http", "model": model})]:
+            self.assertIn(name, self.manager.inference_python(config, spec))
+        with self.assertRaisesRegex(ValueError, "CPU environment only"):
+            self.envs.automatic(model, "whisper", "cuda")
+        self.envs._pointer(model, "cpu").unlink()
+        with self.assertRaisesRegex(ValueError, "missing cpu binding"):
+            self.envs.automatic(model, "whisper", "cpu")
+        prefix = self.envs.root / name
+        (prefix / "runtime.json").write_text("not a receipt")
+        self.envs._pointer(model, "cpu").write_text(json.dumps({"name": name}))
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.manager.inference_python(Deployment("direct", model), spec)
+        self.envs.legacy[(model, "cpu")]["another"] = store
+        with self.assertRaisesRegex(ValueError, "multiple legacy"):
+            await self.envs.migrate(model, "cpu")
+
+    async def test_v2_ambiguous_recipes_never_publish_or_replace_bindings(self):
+        names = ("whisper_small", "whisper_large_v3")
+        _, manifest = self.fixture.bundle(names, environment=True)
+        payload = self.root / "payload-package.zip"
+        first = {**manifest["environment"], "wheels": sorted(k for k in manifest["files"] if k.startswith("wheels/"))}
+        unique = self.root / "unique.zip"
+        create_collection(payload, unique, manifest["models"], self.fixture.catalog, [first])
+        other = fixture_wheel(payload / "wheels", "faster_whisper", "1.2.2", "faster_whisper")
+        second = {**first, "wheels": [p if "openlocalasr-" in p else "wheels/" + other.name
+                                      for p in first["wheels"]]}
+        imports = OfflineImports(self.fixture.store.root, self.manager.downloads, self.envs)
+        for index, recipes in enumerate(([first, second], [second, first])):
+            archive = self.root / ("forward.zip" if not index else "reverse.tar.bz2")
+            create_collection(payload, archive, manifest["models"], self.fixture.catalog, recipes)
+            before = imports.store.describe()
+            with patch.object(self.envs, "start_bundle") as install:
+                with self.assertRaisesRegex(ValueError, "ambiguous legacy.*whisper_small.*whisper/cpu"):
+                    await imports.install_archive(archive)
+                install.assert_not_called()
+            self.assertEqual(imports.store.describe(), before)
+            if not index:
+                self.assertFalse(self.envs.root.exists())
+                self.assertFalse(any(self.manager.root.iterdir()))
+                result = await imports.install_archive(unique)
+                bindings = {row["model"]: row["name"] for row in result["runtimes"]}
+                self.assertEqual(set(bindings), set(names))
+                self.assertEqual(len(set(bindings.values())), 2)
+            for name in names:
+                self.assertEqual(self.envs.automatic(name, "whisper", "cpu"), bindings[name])
+        self.assertEqual(len(self.envs.jobs), 2)
+
+    async def test_weights_only_never_selects_unrelated_interpreter(self):
+        archive, _ = self.fixture.bundle()
+        job = await self.upload(archive)
+        self.assertEqual(job["result"]["runtimes"], [])
+        with patch.dict(os.environ, {"OPENLOCALASR_INFERENCE_PYTHON": ""}), \
+                patch("openlocalasr.application.service.PathFinder") as finder, \
+                patch.object(self.manager, "_spawn") as spawn:
+            finder.find_spec.return_value = None
+            await self.manager.deploy(Deployment("only-weights", "whisper_small", offline=True))
+            item = self.manager.deployments["only-weights"]
+            await item.task
+            self.assertEqual(item.state, "error")
+            self.assertIn("complete package", item.error)
+            spawn.assert_not_called()
+
+    async def test_worker_diagnostic_retains_missing_module_and_redacts_secrets(self):
+        archive, _ = self.fixture.bundle()
+        await self.upload(archive)
+        original = asyncio.create_subprocess_exec
+
+        async def failing_child(*args, **kwargs):
+            return await original(sys.executable, "-I", "-c", (
+                "import json,sys; data=json.loads(sys.stdin.readline()); "
+                "print(data['token'], 'https://private.invalid/secret', file=sys.stderr); "
+                "print(\"ModuleNotFoundError: No module named 'torch'\", file=sys.stderr); sys.exit(7)"
+            ), **kwargs)
+
+        with patch("asyncio.create_subprocess_exec", side_effect=failing_child):
+            await self.manager.deploy(Deployment("missing", "whisper_small", offline=True, python=sys.executable))
+            item = self.manager.deployments["missing"]
+            await item.task
+        self.assertEqual(item.state, "error")
+        self.assertIn("No module named 'torch'", item.error)
+        self.assertNotIn("private.invalid", item.error)
+        self.assertNotIn(item.replicas[0].token, item.error)
+
+    async def test_cancel_and_failed_import_are_retryable_without_host_packages(self):
+        archive, _ = self.fixture.bundle(environment=True)
+        imports = OfflineImports(self.fixture.store.root, self.manager.downloads, self.envs)
+        entered = asyncio.Event()
+
+        async def block(directory, job):
+            directory.mkdir()
+            entered.set()
+            await asyncio.Event().wait()
+
+        with patch.object(self.envs, "_create_prefix", block):
+            pending = asyncio.create_task(imports.install_archive(archive))
+            await asyncio.wait_for(entered.wait(), 10)
+            pending.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await pending
+        name = next(iter(self.envs.jobs))
+        self.assertFalse((self.envs.root / name).exists())
+        self.assertFalse(self.envs.describe()["runtimes"])
+        with patch.object(self.envs, "probe", side_effect=RuntimeError("token=never-echo-me")):
+            with self.assertRaisesRegex(ValueError, "redacted") as error:
+                await imports.install_archive(archive)
+            self.assertNotIn("never-echo-me", str(error.exception))
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.envs.automatic("whisper_small", "whisper", "cpu")
+        result = await imports.install_archive(archive)
+        self.assertEqual(result["runtimes"][0]["status"], "ready")
+        with patch.dict(os.environ, {"PYTHONPATH": str(self.root / "payload-package.zip")}):
+            with self.assertRaisesRegex(RuntimeError, "sherpa_onnx"):
+                await self.envs.probe(self.envs.resolve(name, "faster-whisper", ["cpu"], "whisper_small"),
+                                      "sherpa", "cpu")
+
+    async def test_foreign_target_and_v3_owner_validation(self):
+        _, manifest = self.fixture.bundle(environment=True)
+        env = {**manifest.pop("environment"), "model": "whisper_small",
+               "wheels": [k for k in manifest["files"] if k.startswith("wheels/")]}
+        manifest.update(schema_version=3, environments=[env])
+        validate_manifest(manifest, self.fixture.catalog)
+        for invalid in [[], [env, env], [{**env, "model": "whisper_large_v3"}],
+                        [{**env, "recipe": {"engine": "sherpa", "device": "cpu"}}]]:
+            with self.assertRaises(ValueError):
+                validate_manifest({**manifest, "environments": invalid}, self.fixture.catalog)
+        foreign = {**env, "target": {**env["target"], "arch": "other"}}
+        self.assertEqual(await prepare_local(self.root, [foreign], {}, self.root),
+                         [{"model": "whisper_small", "status": "target_install_required"}])
+        linux = {**env["target"], "os": "linux", "libc": ["glibc", "2.36"]}
+        with patch("openlocalasr.storage.offline_bundle.sys") as system, \
+                patch("openlocalasr.storage.offline_bundle.target_platform",
+                      return_value={**linux, "libc": ["glibc", "2.31"]}):
+            system.platform, system.version_info = "linux", (3, 12)
+            self.assertEqual(await prepare_local(self.root, [{**env, "target": linux}], {}, self.root),
+                             [{"model": "whisper_small", "status": "target_install_required"}])
+        self.assertFalse(self.envs.root.exists())
+        wheels = self.root / "payload-package.zip" / "wheels"
+        with patch.object(Environments, "probe", side_effect=RuntimeError("fixture check failed")):
+            with self.assertRaisesRegex(ValueError, "fixture check failed"):
+                await prepare_local(self.root, [env], {p.name: p for p in wheels.iterdir()}, self.root,
+                                    in_worker=False)
+        self.assertFalse(self.envs.describe()["runtimes"])
+
+    async def test_offline_provider_order_fallback_and_gpu_mask(self):
+        with patch("shutil.which", side_effect=lambda tool: tool):
+            self.assertEqual([key for key, _ in providers(self.root)], ["uv", "conda", "venv"])
+        self.envs.root.mkdir()
+        directory = self.envs.root / "prefix"
+        attempts = []
+
+        async def run(command, job, *, extra_env=None):
+            attempts.append(command[0])
+            if command[0] == "uv":
+                directory.mkdir()
+                raise RuntimeError("unavailable offline")
+            if command[0] == "conda":
+                self.assertFalse(directory.exists())
+                self.assertIn("--offline", command)
+                self.assertEqual(Path(extra_env["HOME"]).parent, self.envs.root)
+
+        with patch("shutil.which", side_effect=lambda tool: tool), patch.object(self.envs, "_run", run):
+            self.assertEqual(await self.envs._create_prefix(directory, {"log": ""}), "conda")
+        self.assertEqual(attempts[:2], ["uv", "conda"])
+        self.assertNotIn("PYTHONPATH", isolated_env({"PYTHONPATH": "foreign"}))
+        self.assertNotIn("private", diagnostic("https://private/path?token=private"))
+        rows = [{"index": str(i), "uuid": f"GPU-{i}"} for i in range(4)]
+        self.assertEqual(visible_gpus(rows, "3,1"), [{"index": "0", "uuid": "GPU-3"},
+                                                     {"index": "1", "uuid": "GPU-1"}])
+        self.assertEqual(visible_gpus(rows, "-1"), [])
+
+    async def test_old_conda_registration_and_cache_are_private_even_on_fallback(self):
+        self.envs.root.mkdir()
+        directory = self.envs.root / "prefix"
+        home = self.root / "caller"
+        home.mkdir()
+        evidence = self.root / "child.json"
+        # Simulate an old conda that ignores CONDA_REGISTER_ENVS and writes before failing.
+        fixture = """
+import json, os, sys
+from pathlib import Path
+registry = Path.home() / '.conda' / 'environments.txt'
+registry.parent.mkdir()
+registry.write_text(sys.argv[2])
+cache = Path(os.environ['CONDA_PKGS_DIRS'])
+(cache / 'fixture').write_text('cache')
+Path(sys.argv[1]).write_text(json.dumps([str(registry), str(cache), os.environ['CONDA_ENVS_PATH'],
+    os.environ['USERPROFILE'], os.environ['CONDARC']]))
+sys.exit(1)
+"""
+        commands = [("conda", [sys.executable, "-I", "-c", fixture, str(evidence), str(directory)]),
+                    ("venv", [sys.executable, "-I", "-m", "venv", "--without-pip", str(directory)])]
+        with patch.dict(os.environ, dict.fromkeys(("HOME", "USERPROFILE", "CONDA_PKGS_DIRS",
+                                                   "CONDA_ENVS_PATH", "CONDARC"), str(home))), \
+                patch("openlocalasr.application.environments.providers", return_value=commands):
+            self.assertEqual(await self.envs._create_prefix(directory, {"log": ""}), "venv")
+        registry, cache, envs, profile, config = map(Path, json.loads(evidence.read_text()))
+        self.assertTrue(all(p.is_relative_to(self.envs.root) for p in (registry, cache, envs, profile, config)))
+        self.assertFalse(profile.exists())
+        self.assertTrue((cache / "fixture").is_file())
+        self.assertFalse(any(home.iterdir()))
 
     async def test_damaged_upload_reports_failure_without_install(self):
         path = self.root / "bad.zip"
@@ -434,7 +685,13 @@ class OfflineHttpTests(unittest.IsolatedAsyncioTestCase):
                 async with anonymous.get(self.server.make_url(prefix + path)) as response:
                     self.assertEqual(response.status, 401)
         async with self.client.get(self.server.make_url(prefix + "/catalog")) as response:
-            self.assertTrue((await response.json())["embedded"])
+            catalog = await response.json()
+            self.assertTrue(catalog["embedded"])
+            self.assertNotIn("qwen3_asr_0_6b", {m["id"] for m in catalog["models"]})
+        async with self.client.post(self.server.make_url(prefix + "/plan"),
+                                    json={"models": ["qwen3_asr_06b"]}) as response:
+            recipe = (await response.json())["environments"][0]["recipe"]
+            self.assertEqual((recipe["engine"], recipe["device"]), ("qwen", "cuda"))
         async with self.client.post(self.server.make_url(prefix + "/quit"), json={}) as response:
             self.assertEqual(response.status, 404)  # Embedded UI cannot stop recognition.
         async with self.client.get(self.server.make_url(prefix + "/settings")) as response:
@@ -460,6 +717,7 @@ class OfflineHttpTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 202, await response.text())
             download = await response.json()
         completed = await wait_job(prefix + "/jobs", download["id"])
+        self.assertEqual(completed["plan"]["models"][0]["device"], "cuda")
         self.assertTrue(completed["plan"]["prepared"])
         self.assertEqual(completed["verification"]["models:whisper_small"]["state"], "ready")
         path = prefix + "/jobs/" + download["id"]
@@ -469,7 +727,9 @@ class OfflineHttpTests(unittest.IsolatedAsyncioTestCase):
                 imported = await response.json()
             result = await wait_job("/v1/offline/packages", imported["id"])
             self.assertEqual(result["result"]["models"][0]["status"], expected)
-        self.assertTrue((Path(completed["export_directory"]) / (download["id"] + ".tar.bz2")).is_file())
+        archive = Path(completed["export_directory"]) / (download["id"] + ".tar.bz2")
+        self.assertTrue(archive.is_file())
+        self.assertEqual(completed["export_path"], str(archive))
         async with self.client.get(self.server.make_url(path + "/export")) as response:
             self.assertEqual(response.status, 200)
 

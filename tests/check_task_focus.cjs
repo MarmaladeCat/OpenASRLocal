@@ -56,6 +56,7 @@ module.exports = async function checkTaskFocus(page, frame, completed, output, e
     await page.route(jobsURL, jobsRoute); await page.route(actionURL, actionRoute);
     await frame.evaluate(id => openView('task', id, 2), id);
     await control('pause').waitFor();
+    assert.equal(await frame.locator('.export-location').count(), 0, 'in-progress retry cannot display a previous result');
     // A hidden list contains the exact same action identity as the visible detail.
     assert.equal(await control('pause', '#jobs').count(), 1);
     assert.equal(await control('pause', '#jobs').isVisible(), false);
@@ -79,6 +80,7 @@ module.exports = async function checkTaskFocus(page, frame, completed, output, e
     await control('pause').waitFor(); await expectFocus('resume-to-pause', 'pause');
     await control('stop').press('Enter');
     await control('retry').waitFor(); await expectFocus('stop-to-retry', 'retry');
+    assert.equal(await frame.locator('.export-location').count(), 0, 'stopped tasks have no export');
     await control('retry').press('Enter');
     await control('pause').waitFor(); await expectFocus('retry-to-pause', 'pause');
     state = 'ready';
@@ -119,7 +121,9 @@ module.exports = async function checkTaskFocus(page, frame, completed, output, e
       await control('pause').focus();
     }
     present = false;
-    await nextRender();
+    // A refresh started when the frame became visible may still contain the
+    // task. Assert focus only after the deletion response has actually rendered.
+    await frame.waitForFunction(() => !document.querySelector('#jobBody').dataset.job);
     assert.equal((await observation('deleted-task-to-back')).id, 'backJobs');
   } finally {
     await page.unroute(jobsURL, jobsRoute); await page.unroute(actionURL, actionRoute);

@@ -114,11 +114,14 @@ def exercise(bundle, results, bind_host="127.0.0.1", connect_host=None):
                     if route == "/api/catalog":
                         catalog = json.load(response)
                         assert catalog["product_wheel_available"]
+                        assert [m["id"] for m in catalog["models"] if m["title"].startswith("Qwen3-ASR 0.6B")] == [
+                            "qwen3_asr_06b"]
                         assert [m["id"] for m in catalog["models"] if m["family"] == "qwen3_asr_17b"] == [
                             "qwen3_asr_1_7b"]
             with opener.open(Request(base + "/api/plan", headers=headers,
                              data=json.dumps({"models": ["whisper_small", "whisper_large_v3"]}).encode()), timeout=30) as response:
-                assert len(json.load(response)["environments"]) == 1
+                groups = json.load(response)["environments"]
+                assert len(groups) == 2 and all(g["recipe"]["device"] == "cuda" for g in groups)
             def request(route, body=None):
                 with opener.open(Request(base + route, headers=headers,
                                          data=json.dumps(body).encode() if body is not None else None),
@@ -137,6 +140,7 @@ def exercise(bundle, results, bind_host="127.0.0.1", connect_host=None):
 
             interrupted = next(j for j in request("/api/jobs")["jobs"] if j["id"] == interrupted_id)
             assert interrupted["status"] == "stopped"
+            assert "export_path" not in interrupted
             assert json.loads(record.read_text(encoding="utf-8"))["status"] == "stopped"
             assert (stage / "partial.bin").read_bytes() == b"interrupted fixture download"
             assert retained.is_file()
@@ -146,7 +150,8 @@ def exercise(bundle, results, bind_host="127.0.0.1", connect_host=None):
             request("/api/jobs/" + interrupted_id + "/retry", {})
             resumed = wait_job(interrupted_id)
             assert resumed["id"] == interrupted_id
-            assert (work / "exports" / (interrupted_id + ".tar.bz2")).is_file()
+            resumed_path = work / "exports" / (interrupted_id + ".tar.bz2")
+            assert resumed_path.is_file() and Path(resumed["export_path"]) == resumed_path.resolve()
             assert {p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
                     for p in fixture.iterdir()} == cache_before
             assert retained.is_file()
@@ -157,11 +162,14 @@ def exercise(bundle, results, bind_host="127.0.0.1", connect_host=None):
             saved = request("/api/settings", settings)
             assert saved["target"]["os"] != ("win32" if os.name == "nt" else "linux")
             prepared = request("/api/preparations", {"selection": selection})
-            wait_job(prepared["id"])
+            assert "export_path" not in wait_job(prepared["id"])
             job = request("/api/jobs", {"selection": selection, "prepared_id": prepared["id"]})
             wait_job(job["id"])
             another = request("/api/jobs", {"selection": selection})
             finished = wait_job(another["id"])
+            archive = Path(finished["export_path"])
+            assert archive == Path(finished["export_directory"]) / finished["result"]["filename"]
+            assert archive.stat().st_size == finished["result"]["bytes"]
             assert finished["verified_at"] and finished["verification"], finished
             assert all(item["state"] == "ready" for item in finished["verification"].values()), finished
             assert job["directory"] != another["directory"]

@@ -12,11 +12,13 @@
 
 文件清单传输只复用长度和哈希均正确的完整文件，单个未完成文件重新获取。
 模型和 wheel 不因导出失败丢失，后续阶段前持久保存本地模型清单。
-`write_bundle` 为任务生成 manifest-first tar.bz2；保留 CLI ZIP 及两种清单版本。
+`write_bundle` 为任务生成 manifest-first tar.bz2；保留 CLI ZIP 及三种清单版本。
 流式 tar 导入共用清单校验和事务发布，拒绝链接、稀疏文件、多余成员及越界路径。
 删除任务不得删除共享模型或用户导出产物。
 
-服务卡片与下载器共用模型元数据，灰卡多选提交单个自动导入任务。
+服务卡片与下载器共用模型元数据，多选可下载模型提交单个自动导入任务。
+部署表单按模型和配置名称区分，刷新时实际副本与未保存设备分别处理。后端用下载/导入共用的
+归档定位逻辑提供 `export_path`，兼容重启恢复的 ZIP 任务。
 导入期间公开已核实的模型 ID，部署界面仅选择本地模型和实际探测设备。
 认证、权限边界、环境安装和外观仍由原模块负责。
 
@@ -54,7 +56,14 @@ SHA-256；未知长度保留 null。发布文件回执支持检查点前中断�
 
 离线传输由 `storage/offline_bundle.py`（协议、哈希、暂存/冲突）、
 `application/offline_imports.py`（有界上传/后台任务）、`application/environments.py`
-（全新离线 venv 安装）和 `entrypoints/offline_cli.py`（联网准备）负责。
+（离线安装）和 `entrypoints/offline_cli.py`（联网准备）负责。
+`application/runtime_prefix.py` 按 uv、离线 conda、venv 顺序选择 CPython 3.12 环境。
+旧版 conda 可能忽略 `CONDA_REGISTER_ENVS=false`。在运行环境根目录下为 conda 分配
+临时私有主目录和登记目录，仅使用其中的 `.conda-pkgs/` 离线缓存。无法隔离或私有缓存
+缺少 Python 3.12 时回退到 venv。
+在最终路径创建，用控制端 pip `--python` 安装锁定 wheel，检查后原子发布 `runtime.json`。
+按模型、后端分别维护绑定，复用或部署前检查解释器、路径及安装内容。
+探测和工作进程使用 `-I -B`；引导只加载服务的产品代码，不能借用另一模型的环境。
 与模型启用及 worker 协议分开；不执行包内安装脚本、不复制 venv、不全局安装依赖。
 网络配置属于下载器进程，不写入清单或持久凭据。设计及使用见
 [离线导入包](offline-packages.zh-CN.md)。互操作变化需明确修改协议版本，产品版本保持 0.15.1。
@@ -86,8 +95,8 @@ Python 3.12.10）。两者强制内置 Python 和控制层 wheel，推理依赖�
 
 `api/downloader.py` 负责带 key 的独立服务及可取消子进程队列，
 `application/download_plan.py` 按目录推导配方，`entrypoints/download_worker.py` 准备模型、
-共享 wheel 和 schema-v2 集合。`api/downloader_web/` 静态资源随 wheel 发布。
-导入器兼容 v1/v2 文件格式，HTTP/WS 仍为 v1；两个启动器和打包资源均需原生验证。
+共享 wheel 和按模型绑定的 schema-v3 集合。`api/downloader_web/` 静态资源随 wheel 发布。
+导入器兼容 v1/v2/v3 文件格式，HTTP/WS 仍为 v1；两个启动器和打包资源均需原生验证。
 
 `domain/benchmark_results.py` 与设置页共享准确模型 ID 的评测数据，
 `model_presentation.py` 维护语言和分类。使用

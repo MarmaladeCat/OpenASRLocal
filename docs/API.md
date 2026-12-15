@@ -41,7 +41,9 @@ change the in-memory credential state. See [administration](administration.md) f
 Public `GET /v1/admin/auth/status` returns `initialized`, `passwordMinLength`, and, before setup,
 `setupChallenge` (valid ten minutes, bound to peer/host and consumed once). Public JSON endpoints:
 
-- `POST /v1/admin/auth/setup`: `password`, `confirmPassword`, `setupChallenge`; returns 201.
+- `POST /v1/admin/auth/setup`: `password`, `confirmPassword`, `setupChallenge`; returns 201
+  once. Mismatched passwords return 400. Once initialized, further attempts return 409
+  (`ALREADY_INITIALIZED`), including a competing setup window with a valid challenge.
 - `POST /v1/admin/auth/login`: `password`; returns 200.
 
 Both return `token` and `expiresInMs` (1800000). Authenticated JSON endpoints:
@@ -84,11 +86,12 @@ All routes below require a management session; recognition keys receive 403.
 - `POST /v1/offline/environments/{name}/install` starts installation of an imported dependency set
   and returns 202. Track installation through existing `GET /v1/runtimes`; ready environments include
   their `fingerprint`, `target`, recipe requirements/constraints and module check. Repeating an
-  already-installed identical environment returns its ready record.
+  identical installation rechecks the existing prefix before reuse.
 
-Installation creates a fresh venv with no-index/no-deps wheel installation and `pip check`;
-it does not select or deploy a model. Set the deployment's existing `runtime` field to the imported
-environment name to use it. Import target/version/inventory errors surface in the background job;
+For complete model packages `ready` includes per-model offline installation (`--no-index --no-deps`),
+`pip check` and import probes. `result.runtimes[]` includes `model`, `name`, `device`, `provider`,
+`reused`, `status` and `check`. Weights-only and unbound dependency sets return an empty array.
+Import does not activate a model. Import target/version/inventory errors surface in the background job;
 invalid upload requests return 400 and busy admission returns 409. Existing 4 MiB JSON/recognition
 limits are unchanged. See the [bundle format and conflict rules](offline-packages.md).
 
@@ -128,7 +131,12 @@ LocalASR management and recognition keys cannot authorize it. POST bodies use JS
   while jobs are active returns 409; invalid/unwritable/locked targets return 400.
 - `POST /api/plan`: `{models:[...],device:"cpu"|"cuda",include_environments:true,recipes:{...}}`;
   accepts optional `target`, otherwise uses the saved target (legacy fallback: host).
-  Returns model assets/parameters, deduplicated recipes and the selected target.
+  In both hosts, omitting `device` targets CUDA unless the PyTorch source specifies CPU.
+  CPU-only models get CPU recipes. The same rules apply to preparation and job selections.
+  The catalog offers `qwen3_asr_06b`; explicit `qwen3_asr_0_6b` still means the separate
+  Transformers checkpoint. Requesting both formats together returns 400. Historical measurements
+  stay in the [corpus report](fleurs-200/README.md); catalog and reference views omit the legacy row.
+  Returns model assets/parameters, one environment per selected model when requested, and the selected target.
 - `POST /api/preparations`: `{selection:<plan-input>}` uses saved settings and recipes.
   Saved-settings requests require a selected target; jobs bind it to the verified inventory.
   Legacy clients may supply an explicit per-task `network:{hf_endpoint,index_url,torch_index,proxy}`.
@@ -139,7 +147,10 @@ LocalASR management and recognition keys cannot authorize it. POST bodies use JS
 - `POST /api/jobs`: `{selection:<plan-input>}` uses saved settings,
   or an explicit per-task `network` object. Optional absolute `export_directory` overrides the
   default without relocating caches. Embedded callers may set `auto_import:true`; export then
-  imports locally within the same FIFO slot, returning `import_result`;
+  imports locally within the same FIFO slot, including checks in `import_result.runtimes`.
+  For complete packages, standalone `result.runtimes` requires a checked `ready` entry per
+  model on a compatible host. `target_install_required` means installation is deferred to a
+  compatible destination, including when only the host glibc is too old. The endpoint
   returns 202 with a queued job. At most eight queued/running jobs, processed sequentially.
    The worker verifies the full inventory and automatically transfers/packages under the same job ID.
    Optional `prepared_id` reuses a compatible verified selection and sources; mismatches fail.
@@ -153,6 +164,10 @@ LocalASR management and recognition keys cannot authorize it. POST bodies use JS
    successful verification; `created_at` is the submission timestamp (Unix seconds).
    `directory` identifies this task's unique
   `tasks/<id>/` directory; its export is separate from other jobs and the shared cache.
+  Completed downloads expose `export_path` (absolute filename) and `export_directory` on the
+  downloader host while the final regular file exists and matches the recorded size and name.
+  This includes retained ZIP tasks. Polling does not rehash archives. Absence of `export_path`
+  means there is no currently usable export; `directory` is the task workspace.
 - `POST /api/jobs/{id}/cancel`: cancels the owned worker tree.
 - `GET /api/sources`: shared PyPI/HF presets with stable IDs, bilingual labels and URLs.
 - `POST /api/source-latency`: `{group: "pypi" | "hf", network: <task network>}`.
@@ -180,7 +195,7 @@ These private downloader routes do not change the recognition protocol v1. See
 
 `POST /v1/offline/packages` accepts `application/x-bzip2`, `application/zip` or
 `application/octet-stream`; content is validated independently of its extension. Tar archives use
-manifest-first regular files and the existing v1/v2 manifest/hash contract.
+manifest-first regular files and the v1/v2/v3 manifest/hash contract.
 
 ## Active-service discovery
 
@@ -253,7 +268,7 @@ Binary little-endian PCM16, 16000 Hz, mono. Recommended chunks: 200 ms / 6400 by
 }
 ```
 
-Replace intermediate results for the same sentence_id; only sentence_end=true finalizes. Times are milliseconds relative to task audio. This subset supplies approximate sentence-level timing and empty words arrays. Offline adapters use segmented previews; sherpa-onnx uses its incremental decoder. Published finals are immutable.
+Replace intermediate results for the same sentence_id; only sentence_end=true finalizes. Times are milliseconds relative to task audio. This subset supplies approximate sentence-level timing and empty words arrays. Offline adapters may skip previews during burst uploads or slow inference; a final can arrive without a preview. sherpa-onnx uses its incremental decoder. Published finals are immutable.
 
 ### 3. Finish
 
@@ -318,9 +333,11 @@ HTTP errors use JSON code/message: parameters 400, authentication 401, not-ready
 `POST /v1/deployments` creates or replaces; `PUT /v1/deployments/{name}` requires a matching body name.
 Updates drain existing sessions before replacement. Deletes also remove desired state. Config is
 persisted before applying changes, and restored on restart. `GET /v1/config` omits executable paths.
-`runtime: "auto"` binds the model's engine and replica backend to a matching installed managed
-environment, otherwise using the packaged/local interpreter. Existing explicit runtime names remain
-supported and must match the model. Browser changes of model do not inherit another model's local
+`runtime: "auto"` (default) prefers the exact model, engine and backend binding. A missing or damaged
+bound runtime fails loading. Explicit runtime names must match the model and device. Replicas report
+`runtime` and `placement` (Python workers report the device, plus GPU name, UUID in inventory
+format including the `GPU-` prefix, and CUDA version
+after a successful CUDA probe and load). Browser changes of model do not inherit another model's local
 interpreter override. Deployments can set default `hotwords`/`language`; request options override
 defaults, including an explicit empty hotword array. Executable `python` paths are local-file-only.
 `GET /v1/protocol` describes common wire paths and limits. All models use these same endpoints.

@@ -1,5 +1,6 @@
 """Owned downloader child: progress over stdout; network settings only through stdin."""
 
+import asyncio
 import hashlib
 import json
 import os
@@ -20,8 +21,11 @@ from ..storage.offline_bundle import (
     canonical,
     create_collection,
     digest_file,
+    environment_identity,
     inventory,
     target_platform,
+    validate_manifest,
+    validate_target,
 )
 from .offline_cli import prepare_wheels
 
@@ -54,6 +58,40 @@ def model_files(directory):
 def cached_wheel(shared, name, metadata):
     content_addressed = shared / metadata["sha256"] / name
     return content_addressed if content_addressed.is_file() else shared / name
+
+
+async def prepare_local(root, environments, sources, stage, *, in_worker=True):
+    """Exercise the same offline installer as service import before export.
+
+    The prefix stays in the downloader workspace. The portable representation is
+    the exact locked wheel set, never Python symlinks or absolute script paths.
+    """
+    from ..application.environments import Environments
+    manager = Environments(root / "runtimes", in_worker=in_worker)
+    results = []
+    for environment in environments:
+        if "model" not in environment:
+            continue
+        owner = environment["model"]
+        try:
+            validate_target(environment["target"])
+        except ValueError:
+            results.append({"model": owner, "status": "target_install_required"})
+            continue
+        if in_worker:
+            event(phase="dependencies", item=owner, state="installing")
+        with tempfile.TemporaryDirectory(prefix=".wheels-", dir=stage) as temp:
+            wheels = Path(temp)
+            for name in environment["wheels"]:
+                filename = Path(name).name
+                link_or_copy(sources[filename], wheels / filename)
+            entry = environment_identity({
+                "environment": {k: v for k, v in environment.items() if k != "wheels"},
+                "files": {"wheels/" + k: v for k, v in inventory(wheels).items()},
+            })
+            job = manager.start_locked(entry, wheels)
+            results.append({"model": owner, **await manager.wait_ready(job)})
+    return results
 
 
 def supplemental_file(root, engine, product_wheel, proxy, target=None):
@@ -149,7 +187,7 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
             models_dir / name, downloads.catalog[name].runtime
         ):
             raise ValueError("cached model changed; prepare the download inventory again")
-        if not next(row for row in downloads.entries([]) if row["name"] == name)["installed"]:
+        if not valid_weights(models_dir / name, downloads.catalog[name].runtime):
             downloads.jobs[name] = {"state": "queued", "received": 0, "total": 0, "error": ""}
             downloads._download(name)
             if downloads.jobs[name]["state"] != "ready":
@@ -325,8 +363,10 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
                 raise ValueError("selected environments require conflicting wheel content: " + name)
             with zipfile.ZipFile(source) as archive:
                 group["installed_bytes_estimate"] += sum(item.file_size for item in archive.infolist())
-        environment_sets.append({**cached["environment"],
-                                 "wheels": ["wheels/" + name for name in cached["files"]]})
+        # Also split verified pre-upgrade jobs which grouped several owners.
+        for owner in group["models"] or [None]:
+            environment_sets.append({**cached["environment"], **({"model": owner} if owner else {}),
+                                     "wheels": ["wheels/" + name for name in cached["files"]]})
         finished += 1
 
     if preparing:
@@ -350,6 +390,9 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
                   received=0, total=0, result={"plan": plan})
         return plan
 
+    runtimes = []
+    if environment_sets and job.get("install_local"):
+        runtimes = asyncio.run(prepare_local(root, environment_sets, wheel_sources, task_root))
     event(stage="packaging", phase="packaging", item="", completed=finished, steps=group_total,
           received=0, total=0, files=0, state="verifying")
     with tempfile.TemporaryDirectory(prefix=".package-", dir=task_root) as temporary:
@@ -383,7 +426,7 @@ def prepare(job, settings, root, product_wheel, *, auto_continue=False):
           result={"filename": output.name, "bytes": output.stat().st_size,
                   "models": len(models), "environments": len(environment_sets),
                   "unique_wheels": len(wheel_names), "sha256": digest_file(output),
-                  "schema_version": manifest["schema_version"]})
+                  "schema_version": manifest["schema_version"], "runtimes": runtimes})
 
 
 def failure_message(error):
@@ -401,10 +444,22 @@ def run_job(job, settings, root, product_wheel):
         if (saved["output"] == str(output.resolve()) and output.stat().st_size == saved["bytes"]
                 and digest_file(output) == saved["sha256"]):
             manifest = saved["manifest"]
+            runtimes = []
+            if manifest["schema_version"] == 3 and not job.get("auto_import"):
+                validate_manifest(manifest, ModelDownloads(Path(root) / "models").catalog, check_target=False)
+                sources = {}
+                for name, metadata in manifest["files"].items():
+                    if name.startswith("wheels/"):
+                        filename = Path(name).name
+                        source = cached_wheel(Path(root) / "wheel-cache", filename, metadata)
+                        if not source.is_file() or digest_file(source) != metadata["sha256"]:
+                            raise ValueError("exported environment cache changed; prepare a new task")
+                        sources[filename] = source
+                runtimes = asyncio.run(prepare_local(Path(root), manifest["environments"], sources, receipt.parent))
             result = {"filename": output.name, "bytes": saved["bytes"], "sha256": saved["sha256"],
                       "models": len(manifest["models"]), "environments": len(manifest["environments"]),
                       "unique_wheels": sum(name.startswith("wheels/") for name in manifest["files"]),
-                      "schema_version": manifest["schema_version"]}
+                      "schema_version": manifest["schema_version"], "runtimes": runtimes}
             event(status="ready", state="ready", stage="complete", phase="complete", result=result)
             return
     if job.get("result", {}).get("sha256") and output.is_file():
@@ -417,7 +472,7 @@ def run_job(job, settings, root, product_wheel):
                               product_wheel, auto_continue=True)
     elif job.get("kind") != "preparation":
         event(stage="download", verified_plan=job["plan"])
-    prepare(job, settings, root, product_wheel)
+    prepare({**job, "install_local": not job.get("auto_import")}, settings, root, product_wheel)
 
 
 def main():
