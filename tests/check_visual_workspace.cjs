@@ -147,20 +147,32 @@ fixture_model(Path(${JSON.stringify(path.join(downloadState,'models'))}))
     assert.equal(await embedded.locator('#jobBody .export-location').count(),0);
     assert.equal(await download.locator('#jobs [data-status=error] .export-location').count(),0);
     await admin.locator('#tab-models').click();
+    const tabZoom=(page,factor)=>worker.evaluate(async ({url,factor})=>{
+      const tabs=await chrome.tabs.query({});const tab=tabs.find(t=>t.url===url);
+      if(!tab)throw Error('owned tab missing');
+      if(factor!==undefined)await chrome.tabs.setZoom(tab.id,factor);
+      return chrome.tabs.getZoom(tab.id);
+    },{url:page.url(),factor});
+    // Chromium includes both display scaling and page zoom in devicePixelRatio.
+    // Measure both tabs before changing zoom, which can be shared across a host.
+    report.initialScale={};
+    for(const [name,page] of [['admin',admin],['downloader',download]]) {
+      const zoom=await tabZoom(page), dpr=await page.evaluate(()=>devicePixelRatio);
+      assert(zoom>0 && dpr>0);
+      report.initialScale[name]={zoom,dpr,displayDpr:dpr/zoom};
+    }
     const zoom=async (page,factor)=>{
       await page.bringToFront();
-      const actual=await worker.evaluate(async ({url,factor})=>{
-        const tabs=await chrome.tabs.query({});const tab=tabs.find(t=>t.url===url);
-        if(!tab)throw Error('owned tab missing');
-        await chrome.tabs.setZoom(tab.id,factor);return chrome.tabs.getZoom(tab.id);
-      },{url:page.url(),factor});
+      const actual=await tabZoom(page,factor);
       assert(Math.abs(actual-factor)<.001);
-      await page.waitForFunction(factor=>Math.abs(devicePixelRatio-factor)<.01,factor);
+      const scale=report.initialScale[page===admin?'admin':'downloader'];
+      await page.waitForFunction(expected=>Math.abs(devicePixelRatio-expected)<.01,scale.displayDpr*actual);
     };
     const check=async(page,label,mode,factor,width)=>{
       await page.evaluate(()=>scrollTo(0,0));await delay(120);
       const bounds=await page.evaluate(()=>({innerWidth,outerWidth,dpr:devicePixelRatio,
         scrollWidth:document.documentElement.scrollWidth,viewport:visualViewport.width}));
+      if(width===360)assert.equal(bounds.innerWidth,360,`${label}: narrow viewport`);
       assert(bounds.scrollWidth<=bounds.innerWidth+1,`${label}: horizontal overflow ${JSON.stringify(bounds)}`);
       if(page===download) {
         const flow=await page.locator('.wizard-steps').evaluate(el=>{

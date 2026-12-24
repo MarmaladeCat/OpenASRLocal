@@ -652,30 +652,69 @@ sys.exit(1)
         self.assertFalse(imports.uploading)
         self.assertFalse(imports.tasks)
 
-    async def test_backend_path_changed_content_and_corruption_never_publish(self):
+    def assert_no_path_publication(self, imports):
+        self.assertFalse(imports.uploading)
+        self.assertFalse(imports.tasks)
+        self.assertEqual(list(imports.store.root.glob(".path-import-*")), [])
+        self.assertFalse((self.fixture.downloads.root / "whisper_small").exists())
+
+    async def test_backend_path_changed_while_copying_never_publishes(self):
         archive, _ = self.fixture.bundle()
         imports = OfflineImports(self.root / "path-bundles", self.fixture.downloads)
         read = os.read
         changed = False
+
         def change_during_copy(fd, count):
             nonlocal changed
             chunk = read(fd, count)
-            if not changed:
+            if chunk and not changed:
+                if os.name == "nt":
+                    # The Windows handle denies writes but permits timestamp changes.
+                    with self.assertRaises(PermissionError), archive.open("ab") as stream:
+                        stream.write(b"changed")
+                    info = os.fstat(fd)
+                    os.utime(archive, ns=(info.st_atime_ns, info.st_mtime_ns + 10_000_000_000))
+                else:
+                    with archive.open("ab") as stream:
+                        stream.write(b"changed")
                 changed = True
-                with archive.open("ab") as stream:
-                    stream.write(b"changed")
             return chunk
+
         with patch("os.read", side_effect=change_during_copy):
             with self.assertRaisesRegex(ValueError, "changed while copying"):
                 await imports.import_path(str(archive))
-        self.assertFalse(imports.tasks)
-        self.assertEqual(list(imports.store.root.glob(".path-import-*")), [])
+        self.assertTrue(changed)
+        self.assertFalse(imports.jobs)
+        self.assert_no_path_publication(imports)
+
+    async def test_backend_path_read_failure_never_publishes(self):
+        archive, _ = self.fixture.bundle()
+        imports = OfflineImports(self.root / "path-bundles", self.fixture.downloads)
+        read = os.read
+
+        def fail_after_first_byte(fd, count):
+            if os.lseek(fd, 0, os.SEEK_CUR):
+                raise PermissionError("private contents")
+            return read(fd, 1)
+
+        with patch("os.read", side_effect=fail_after_first_byte) as reader:
+            with self.assertRaises(ValueError) as error:
+                await imports.import_path(str(archive))
+        self.assertEqual(reader.call_count, 2)
+        self.assertEqual(str(error.exception), "The service process cannot read this package path.")
+        self.assertFalse(imports.jobs)
+        self.assert_no_path_publication(imports)
+
+    async def test_backend_path_corruption_never_publishes(self):
+        archive = self.root / "bad.zip"
+        imports = OfflineImports(self.root / "path-bundles", self.fixture.downloads)
         archive.write_bytes(b"private contents must never appear in a response")
         job = await imports.import_path(str(archive))
         await imports.close()
         self.assertEqual(job["status"], "error")
+        self.assertEqual(job["error"], "invalid or damaged offline bundle")
         self.assertNotIn("private contents", job["error"])
-        self.assertFalse((self.fixture.downloads.root / "whisper_small").exists())
+        self.assert_no_path_publication(imports)
 
     async def test_builtin_download_export_and_server_local_import(self):
         fixture_model(self.root / "downloads" / "models")

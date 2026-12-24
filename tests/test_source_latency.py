@@ -19,17 +19,23 @@ class SourceLatencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_direct_default_proxy_and_environment_follow_task_routes(self):
         env = {"https_proxy": "http://proxy.invalid:8888", "no_proxy": "pypi.org"}
         with patch.dict(os.environ, env, clear=True):
+            # Windows exposes environment keys in uppercase, even for lowercase input.
+            before = dict(os.environ)
             direct = network_settings({})
             self.assertEqual(direct["connection"], "direct")
             self.assertIsNone(route_proxy(direct, "https://pypi.org"))
+            self.assertIsNone(route_proxy(direct, "https://hf-mirror.com"))
             self.assertEqual(network_environment(env, direct), {})
             explicit = network_settings({"connection": "proxy", "proxy": "http://u:secret@proxy.invalid"})
             self.assertEqual(route_proxy(explicit, "https://pypi.org"), explicit["proxy"])
-            self.assertEqual(network_environment(env, explicit)["no_proxy"], "")
+            proxy_env = network_environment(env, explicit)
+            self.assertEqual(proxy_env["no_proxy"], "")
+            self.assertEqual(proxy_env["https_proxy"], explicit["proxy"])
             inherited = network_settings({"connection": "environment"})
             self.assertIsNone(route_proxy(inherited, "https://pypi.org"))
             self.assertEqual(route_proxy(inherited, "https://hf-mirror.com"), env["https_proxy"])
-            self.assertEqual(dict(os.environ), env)
+            self.assertEqual(network_environment(env, inherited), env)
+            self.assertEqual(dict(os.environ), before)
 
     async def test_dns_blocks_private_destinations_but_allows_explicit_proxy_host(self):
         private_example = str(ipaddress.IPv4Address((10 << 24) | 1))  # Synthetic RFC1918 address.

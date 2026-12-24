@@ -294,7 +294,10 @@ def main():
         launchers = {"downloader.cmd" if system == "windows" else "downloader.sh"}
         assert {p.name for p in bundle.iterdir()} == {*launchers, "README.txt", "app"}
         assert info["purpose"] == "downloader" and info["bundled_python"] and info["engine"] == "none"
-        assert (bundle / "README.txt").read_bytes() == (ROOT / "packaging/downloader/README.txt").read_bytes()
+        # Git may check out the README with CRLF. Preserve all other bytes, including the final newline.
+        packaged = (bundle / "README.txt").read_bytes()
+        expected = (ROOT / "packaging/downloader/README.txt").read_bytes()
+        assert packaged.replace(b"\r\n", b"\n") == expected.replace(b"\r\n", b"\n"), "README.txt content mismatch"
         runtime = "app/python"
         assert not (bundle / "app/runtimes").exists()
         assert {(t["platform"], t["architecture"]) for t in info["native_environments"]} == {(system, arch)}
