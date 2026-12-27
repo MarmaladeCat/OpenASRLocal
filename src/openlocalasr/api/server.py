@@ -243,8 +243,9 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
     async def authentication(request, handler):
         try:
             if request.path not in PUBLIC | {"/health", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/",
-                                            "/admin/connection.js", "/admin/downloads/", "/admin/downloads/app.js",
-                                            "/admin/downloads/style.css", "/admin/downloads/connection.js"}:
+                                            "/admin/connection.js", "/admin/themes.js", "/admin/settings-access.js",
+                                            "/admin/downloads/", "/admin/downloads/app.js",
+                                            "/admin/downloads/style.css", "/admin/downloads/themes.js", "/admin/downloads/connection.js"}:
                 authorization = request.headers.get("Authorization", "")
                 token = authorization[7:] if authorization.startswith("Bearer ") else ""
                 management = auth.authorized(token) if auth else bool(api_key and secrets.compare_digest(token.encode(), api_key.encode()))
@@ -437,8 +438,8 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
 
     async def admin_page(request):
         assets = Path(__file__).with_name("web")
-        filename = {"/admin/app.js": "app.js", "/admin/style.css": "style.css",
-                    "/admin/connection.js": "connection.js"}.get(request.path, "index.html")
+        filename = {"/admin/app.js": "app.js", "/admin/style.css": "style.css", "/admin/settings-access.js": "settings-access.js",
+                    "/admin/connection.js": "connection.js", "/admin/themes.js": "themes.js"}.get(request.path, "index.html")
         response = web.FileResponse(assets / filename)
         response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -632,7 +633,8 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
             })
 
     app.router.add_get("/health", health)
-    for path in ("/", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/admin/connection.js"):
+    for path in ("/", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css",
+                 "/admin/connection.js", "/admin/themes.js", "/admin/settings-access.js"):
         app.router.add_get(path, admin_page)
     app.router.add_get("/v1/keys", keys)
     app.router.add_post("/v1/keys", keys)
@@ -668,9 +670,15 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
 def main(stop_event=None, started=None):
     from ..foundation.paths import configure_caches
 
-    configure_caches()
     logging.basicConfig(level=logging.INFO)
     parser = argparse.ArgumentParser(description="Independent local ASR service")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--settings-local", action="store_true")
+    mode.add_argument("--settings-remote", action="store_true")
+    parser.add_argument("--settings-port", type=int)
+    parser.add_argument("--no-open", action="store_true")
+    mode.add_argument("--open-admin", action="store_true",
+                        help="open the existing local service in a desktop window, then exit")
     parser.add_argument("--host", default=os.getenv("OPENLOCALASR_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("OPENLOCALASR_PORT", "10095")))
     parser.add_argument("--models-dir", default=str(models_directory()))
@@ -693,6 +701,24 @@ def main(stop_event=None, started=None):
         default=os.getenv("OPENLOCALASR_PUNCTUATION", "auto"),
     )
     args = parser.parse_args([] if stop_event is not None else None)
+    if args.settings_local or args.settings_remote:
+        from ..settings_proxy import launch
+
+        port = args.settings_port if args.settings_port is not None else (10195 if args.settings_remote else 10295)
+        if not 1 <= args.port <= 65535 or not 0 <= port <= 65535:
+            parser.error("Invalid service or settings port")
+        return launch("OpenLocalASR", f"http://127.0.0.1:{args.port}", args.settings_remote, port, not args.no_open)
+    if args.open_admin:
+        import webbrowser
+
+        from ..desktop_window import open_window
+        if not 1 <= args.port <= 65535:
+            parser.error("--open-admin requires an existing service port (1..65535)")
+        url = f"http://127.0.0.1:{args.port}/admin"
+        if not open_window(url, "OpenLocalASR"):
+            webbrowser.open(url)
+        return
+    configure_caches()
     os.environ["OPENLOCALASR_MODELS_DIR"] = str(Path(args.models_dir).resolve())
     environments = Environments(data_directory() / "runtimes", os.getenv("OPENLOCALASR_WHEELHOUSE"))
     manager = ServiceManager(args.models_dir, args.binary, environments, args.devices)

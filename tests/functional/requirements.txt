@@ -13,3 +13,4 @@ typing_extensions==4.16.0
 websockets==13.1
 yarl==1.25.1
 pywin32==311; sys_platform == 'win32'
+webviewpy==1.5.1; sys_platform == 'win32'

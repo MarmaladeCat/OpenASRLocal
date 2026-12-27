@@ -4,7 +4,12 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const tools = path.join(root, '.cache/test-lab/ui');
 const env = {...process.env, PLAYWRIGHT_BROWSERS_PATH:path.join(root, '.cache/test-lab/browsers')};
-const npmArgs=['install','--prefix',tools,'--no-package-lock','--no-audit','--no-fund','playwright@1.56.1'];
+const fs = require('node:fs');
+fs.mkdirSync(tools, {recursive:true});
+for (const name of ['package.json','package-lock.json']) {
+  fs.copyFileSync(path.join(__dirname,'environments/ui',name),path.join(tools,name));
+}
+const npmArgs=['ci','--prefix',tools,'--ignore-scripts','--no-audit','--no-fund'];
 // Node 22 cannot directly spawn a .cmd file. Execute npm's JS entry without a shell.
 const npm=process.platform==='win32'?
   [process.execPath,[path.join(path.dirname(process.execPath),'node_modules/npm/bin/npm-cli.js'),...npmArgs]]:

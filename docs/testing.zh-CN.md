@@ -2,6 +2,8 @@
 
 [English](testing.md) | **简体中文**
 
+`ui/desktop-window` 要求 Windows WebView2，或 Linux Xvfb 下的系统 Python GI 与 WebKitGTK 4.1。检查实际渲染器的已认证任务列表请求，并确认命令行不含 Key；浏览器回退不算通过。`bundle --target` 单元夹具通过本机 HTTP 提供分平台 wheel 并检查三个目标的导出清单。
+
 在无可见 GPU 的机器上检查服务两个新任务入口和独立下载向导：Qwen3-ASR 0.6B 只有
 `qwen3_asr_06b`，默认 CUDA，可手动选 CPU，混选时仅支持 CPU 的模型使用 CPU 配方。
 单独检查旧 Transformers ZIP 重复导入复用原文件，改标工具包 ID 时必须拒绝。

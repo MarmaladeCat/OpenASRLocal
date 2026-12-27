@@ -568,8 +568,9 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
 
     async def page(request):
         filename = {prefix + "/": "index.html", prefix + "/app.js": "app.js",
-                    prefix + "/style.css": "style.css", prefix + "/connection.js": "connection.js"}[request.path]
-        asset = assets.parent / "web" / filename if filename == "connection.js" else assets / filename
+                    prefix + "/style.css": "style.css", prefix + "/themes.js": "themes.js",
+                    prefix + "/connection.js": "connection.js"}[request.path]
+        asset = assets.parent / "web" / filename if filename in ("connection.js", "themes.js") else assets / filename
         return web.FileResponse(asset, headers={
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -701,7 +702,7 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
     async def cleanup(app):
         await queue.close()
 
-    for path in ("/", "/app.js", "/style.css", "/connection.js"):
+    for path in ("/", "/app.js", "/style.css", "/connection.js", "/themes.js"):
         app.router.add_get(prefix + path, page)
     app.router.add_get(prefix + "/api/catalog", catalog)
     app.router.add_get(prefix + "/api/settings", settings)
@@ -747,7 +748,9 @@ def add_arguments(parser):
                         help=f"listening port (default: {DEFAULT_PORT}; 0 selects a free port)")
     parser.add_argument("--work-dir", type=Path, default=Path.cwd() / ("LocalASREnv-" + __version__))
     parser.add_argument("--product-wheel", type=Path, help="matching release product wheel")
-    parser.add_argument("--open-browser", action="store_true")
+    ui = parser.add_mutually_exclusive_group()
+    ui.add_argument("--open-browser", action="store_true")
+    ui.add_argument("--desktop", action="store_true", help="open a system WebView with browser fallback")
 
 
 async def serve(args):
@@ -778,8 +781,12 @@ async def serve(args):
         if args.host in {"0.0.0.0", "::"}:
             print("LAN access: replace the loopback address in the URL with this machine's LAN IP; "
                   "keep the port and key.", flush=True)
-        if args.open_browser:
-            webbrowser.open(url)
+        if args.desktop:
+            from ..desktop_window import open_window
+            if not await asyncio.to_thread(open_window, url, "OpenLocalASR Downloader"):
+                await asyncio.to_thread(webbrowser.open, url)
+        elif args.open_browser:
+            await asyncio.to_thread(webbrowser.open, url)
         if os.name != "nt":
             asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, shutdown.set)
         await shutdown.wait()

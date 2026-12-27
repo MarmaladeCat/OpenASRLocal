@@ -2,15 +2,16 @@
 
 [English](README.md) | **简体中文**
 
-OpenLocalASR 1.0.0 通过 HTTP/WS 提供本地识别和网页管理。
+OpenLocalASR 1.1.0 通过 HTTP/WS 提供本地识别和网页管理。
 Linux DEB、Windows MSI 均自带 Python 3.12。`deployment.json` 记录架构、
 引擎变体和 wheel 哈希，安装前核对发行 `SHA256SUMS`。
 
 ## 启动与管理
 
-安装器注册自动启动的系统服务。访问 `http://127.0.0.1:10095/admin`，
+安装器注册自动启动的系统服务。从应用菜单打开 **OpenLocalASR** 或访问 `http://127.0.0.1:10095/admin`，
 初始化管理密码，准备模型及环境，再创建部署。为 Portal 单独创建识别 Key。
-关闭浏览器不停止服务；监听可用不代表模型已经就绪。
+关闭窗口不停止服务；监听可用不代表模型已经就绪。
+桌面快捷方式使用 Windows WebView2 或 Linux WebKitGTK 4.1 和 Python GI，缺少组件时回退到浏览器。
 
 Linux 安装到 `/opt/openlocalasr`，以 `openlocalasr` 账户运行，
 数据位于 `/var/lib/OpenASR/localasr`。修改 `/etc/openlocalasr/service.env` 后执行

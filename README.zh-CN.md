@@ -15,7 +15,7 @@
 CPU/CUDA 环境，部署时选择“自动”即可复用。
 独立下载器是同一下载流程的独立运行入口，无需安装或注册常驻服务。
 
-**1.0.0** · 本地模型下载、加载与推理服务。提供模型管理 HTTP API、HTTP 识别与 DashScope 兼容 WebSocket 子集；Portal 将其适配成统一客户端协议。它不是桌面录音或笔记软件。
+**1.1.0** · 本地模型下载、加载与推理服务。提供模型管理 HTTP API、HTTP 识别与 DashScope 兼容 WebSocket 子集；Portal 将其适配成统一客户端协议。它不是桌面录音或笔记软件。
 
 [GitHub 源码](https://github.com/MarmaladeCat/OpenASRLocal) · [服务与下载器安装包](https://github.com/MarmaladeCat/OpenASRLocal/releases)
 
@@ -33,9 +33,9 @@ CPU/CUDA 环境，部署时选择“自动”即可复用。
 - **开发交付**：[开发与发布](docs/development.zh-CN.md)。
 - **验证标准**：[测试环境与约束](docs/testing.zh-CN.md)。
 - **模型对比**：[本地模型 FLEURS 评分与历史在线参考](docs/fleurs-200/README.zh-CN.md)。
-- **版本变化**：[1.0.0 版本说明](docs/release.zh-CN.md)。
+- **版本变化**：[1.1.0 版本说明](docs/release.zh-CN.md)。
 
-推理环境使用 Python 3.12；Linux DEB、Windows MSI 服务安装器自带 Python，独立下载器分别提供 Windows amd64、Linux amd64 和 Linux arm64 ZIP，也提供容器变体。模型与可选 CPU/CUDA 推理环境单独准备。`/admin` 网页管理无需服务器桌面、Electron 或 Node.js。
+推理环境使用 Python 3.12；Linux DEB、Windows MSI 服务安装器自带 Python，独立下载器分别提供 Windows amd64、Linux amd64 和 Linux arm64 ZIP，也提供容器变体。模型与可选 CPU/CUDA 推理环境单独准备。`/admin` 网页管理无需服务器桌面、Playwright 或 Node.js。
 
 `/admin` 与 `/settings` 共用双语侧边栏，提供状态、模型选择/设置、接入 Key 及主题。
 推理环境跟随模型，使用可独立撤销的识别 Key 接入 Portal。

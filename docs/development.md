@@ -2,9 +2,11 @@
 
 **English** | [简体中文](development.zh-CN.md)
 
-Inference/release environments use **Python 3.12**. Protocol units can run on 3.10+, which does not establish model dependency compatibility. No Node/Electron needed.
+Inference/release environments use **Python 3.12**. Protocol units can run on 3.10+, which does not establish model dependency compatibility. No Node needed.
 
 ## Source environment
+
+Use `pip install -e ".[desktop]"` for the optional Windows WebView2 binding. On Linux the window runs with `/usr/bin/python3`, GI and WebKitGTK 4.1. Run `python -m openlocalasr --settings-local` or `--settings-remote` in a separate user session, never inside the SCM/systemd host. The temporary listener maps its own handles to loopback management sessions and streams package uploads. `--open-admin` remains a direct shortcut. `python scripts/downloader.py web --desktop` uses the same child process protocol: the keyed URL is sent over stdin. See [cross-target preparation](offline-packages.md).
 
 Clone [OpenASRLocal](https://github.com/MarmaladeCat/OpenASRLocal) using `git@github.com:MarmaladeCat/OpenASRLocal.git` (SSH) or `https://github.com/MarmaladeCat/OpenASRLocal.git` (HTTPS). Run the commands below from the repository root. The product and package names remain `OpenLocalASR` and `openlocalasr`.
 
@@ -82,7 +84,7 @@ and uses `OfflineImports.start_local`, retaining the original package. Both host
 Standalone downloader builds use `python scripts/build.py --deployment downloader-linux --arch amd64`
 in the pinned Linux container, or `--deployment downloader-windows --arch amd64` in the isolated
 Windows Python 3.12.10 environment. Both force private Python and the control-only wheel set;
-inference dependencies are selected later in the cart. They remain OpenLocalASR 1.0.0 artifacts.
+inference dependencies are selected later in the cart. They remain OpenLocalASR 1.1.0 artifacts.
 
 Each build directly releases `OpenLocalASR-Downloader-only_<version>_<os>_<arch>.zip`.
 `packaging/downloader/` supplies separate Windows/Linux launchers, bilingual `README.txt` and shared
@@ -212,7 +214,7 @@ above **glibc 2.27**. The ZIP bundles non-glibc libraries; the host provides its
 The newer WeNet data wheel is a target artifact in `app/wheels/`, never imported by the downloader.
 Inference platform tags and native-service requirements remain glibc 2.36 / CPython 3.12.
 
-Version 1.0.0. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/1.0.0/ flat output: DEB/MSI installers, downloader ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
+Version 1.1.0. Candidates: `.cache/build/artifacts/<os>/<arch>/<variant>/`. release/1.1.0/ flat output: DEB/MSI installers, downloader ZIPs, images, bilingual docs ZIP/READMEs, manifest.json, SHA256SUMS, never dist/. Verify platform/version/unique candidates/hashes; merge only same-source other-platform outputs.
 
 Offline installation, pip check, CPU imports, health, real HTTP/WS inference, and package acceptance are distinct. Record each; building is not acceptance.
 

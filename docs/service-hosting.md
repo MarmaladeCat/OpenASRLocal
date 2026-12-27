@@ -15,7 +15,7 @@ upgrades. If the sign-in screen appears, use the existing password; change it af
 
 ## Windows MSI
 
-Install `OpenLocalASR_1.0.0_windows_amd64.msi`. The installer places private Python and application
+Install `OpenLocalASR_1.1.0_windows_amd64.msi`. The installer places private Python and application
 files in `%ProgramFiles%\OpenLocalASR`, registers `OpenLocalASR` with SCM, and starts it automatically.
 It runs as LocalSystem in Session 0, without a logged-in desktop.
 The program directory can be selected in the installer.
@@ -60,7 +60,7 @@ Inspect SCM/Event Viewer and `service.log` in the data directory for failures.
 Install the matching amd64/arm64 package with APT:
 
 ```bash
-sudo apt install ./OpenLocalASR_1.0.0_linux_amd64.deb
+sudo apt install ./OpenLocalASR_1.1.0_linux_amd64.deb
 systemctl status openlocalasr
 sudo systemctl restart openlocalasr
 ```
@@ -95,7 +95,7 @@ python scripts/build.py --deployment docker --arch amd64 --engine none
 docker run -d --name localasr-checked -p 127.0.0.1:10195:10095 \
   --gpus "device=${GPU_UUID:?set GPU_UUID}" -e NVIDIA_DRIVER_CAPABILITIES=compute,utility \
   -v localasr-state:/var/lib/OpenASR/localasr -v localasr-models:/models \
-  openlocalasr:1.0.0-linux-amd64-none-cpu
+  openlocalasr:1.1.0-linux-amd64-none-cpu
 ```
 
 The image suffix describes the control package. In `/admin` choose the **CUDA** download target,

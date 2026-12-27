@@ -52,7 +52,7 @@
 ## 认证与端口
 
 默认端口 10095。所有业务 HTTP 和 WebSocket 握手携带 `Authorization: Bearer <API Key>`。
-无需 OpenNotes token。`GET /health` 公开返回服务名及模型状态。
+`GET /health` 公开返回服务名及模型状态。
 
 在 `/admin` 初始化管理密码，配置/环境中的 Key 不授予权限。管理使用短时 Bearer 会话，不能调用识别接口（403）。识别 Key 仅允许
 `GET /v1/service`、`GET /v1/protocol`、识别 WS 握手和 HTTP 转写；访问管理接口返回 403

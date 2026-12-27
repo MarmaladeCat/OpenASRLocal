@@ -101,7 +101,9 @@ async function main(){
           PYTHONPATH:[path.join(root,'src'),path.join(root,'tests')].join(path.delimiter)},encoding:'utf8'});
       assert.equal(fixture.status,0,fixture.stderr);
       assert.equal(await downloads.locator('#targetPlatform').isDisabled(),true);
-      assert.equal(await downloads.locator('#targetPlatform').inputValue(),'linux-amd64');
+      const target = process.platform === 'win32' ? 'windows-amd64' :
+        process.arch === 'arm64' ? 'linux-arm64' : 'linux-amd64';
+      assert.equal(await downloads.locator('#targetPlatform').inputValue(), target);
       await downloads.locator('#saveSettings').click();
       await downloads.locator('#nextModels').click();
       assert.equal(await downloads.locator('#products [data-model=qwen3_asr_06b]').count(),1);
@@ -306,6 +308,7 @@ async function main(){
     await page.locator('#locale').selectOption('zh');
     assert.equal(await qwen.locator('[name=name]').inputValue(),'browser-qwen');
     await page.locator('#tab-appearance').click();
+    await require('./themes.cjs')(page);
     await page.locator('#theme').selectOption('github');
     await page.locator('#colorMode').selectOption('dark');
     assert.equal(await page.locator('html').getAttribute('data-mode'),'dark');

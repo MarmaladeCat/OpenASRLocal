@@ -23,6 +23,7 @@ def deb(payload, destination, version, arch, image):
         f"Package: openlocalasr\nVersion: {version}\nArchitecture: {arch}\n"
         "Maintainer: OpenLocalASR maintainers\nSection: sound\nPriority: optional\n"
         "Depends: libc6 (>= 2.36), adduser, init-system-helpers\n"
+        "Suggests: python3-gi, gir1.2-webkit2-4.1, xdg-utils\n"
         f"Installed-Size: {sum(p.stat().st_size for p in payload.rglob('*') if p.is_file()) // 1024}\n"
         "Description: OpenLocalASR HTTP/WS service with private Python\n"
         " Model weights and optional inference environments are managed separately.\n"
@@ -38,6 +39,19 @@ def deb(payload, destination, version, arch, image):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "packaging/linux" / source, target)
     (control / "conffiles").write_text("/etc/openlocalasr/service.env\n")
+    desktop = stage / "usr/share/applications/openlocalasr.desktop"
+    desktop.parent.mkdir(parents=True, exist_ok=True)
+    binary = stage / "usr/bin/openlocalasr"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.write_text('#!/bin/sh\nexec /bin/sh /opt/openlocalasr/run.sh "$@"\n')
+    binary.chmod(0o755)
+    for mode, label in (("local", "本地"), ("remote", "远程")):
+        entry = desktop if mode == "local" else desktop.with_name("openlocalasr-remote.desktop")
+        entry.write_text(
+            f"[Desktop Entry]\nType=Application\nName=OpenLocalASR 设置页面-{label}\n"
+            f"Exec=/usr/bin/openlocalasr --settings-{mode}\n"
+            "Terminal=false\nCategories=Utility;\n"
+        )
     subprocess.run([
         "docker", "run", "--rm", "--platform", "linux/" + arch,
         "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}",
@@ -55,7 +69,7 @@ def wix_source(payload, source, version):
         return ET.SubElement(parent, "{" + namespace + "}" + tag, attributes)
 
     document = ET.Element("{" + namespace + "}Wix")
-    product = element(document, "Product", Id="*", Name="OpenLocalASR", Language="1033",
+    product = element(document, "Product", Id="*", Name="OpenLocalASR", Language="2052", Codepage="936",
                       Version=version, Manufacturer="OpenLocalASR", UpgradeCode=str(UPGRADE))
     element(product, "Package", InstallerVersion="500", Compressed="yes",
             InstallScope="perMachine", InstallPrivileges="elevated", Platform="x64")
@@ -75,6 +89,7 @@ def wix_source(payload, source, version):
     element(existing, "RegistrySearch", Id="ExistingService", Root="HKLM",
             Key="SYSTEM\\CurrentControlSet\\Services\\OpenLocalASR", Name="ImagePath", Type="raw", Win64="yes")
     target = element(product, "Directory", Id="TARGETDIR", Name="SourceDir")
+    element(target, "Directory", Id="ProgramMenuFolder")
     install = element(element(target, "Directory", Id="ProgramFiles64Folder"),
                       "Directory", Id="INSTALLDIR", Name="OpenLocalASR")
     data = element(element(target, "Directory", Id="CommonAppDataFolder"),
@@ -94,8 +109,14 @@ def wix_source(payload, source, version):
         component = element(directories[relative.parent], "Component", Id="C" + identity,
                             Guid=str(uuid.uuid5(UPGRADE, relative.as_posix())), Win64="yes")
         ids[relative.as_posix()] = "F" + identity
-        element(component, "File", Id="F" + identity, Name=path.name,
-                Source=str(path.resolve()), KeyPath="yes")
+        file_node = element(component, "File", Id="F" + identity, Name=path.name,
+                            Source=str(path.resolve()), KeyPath="yes")
+        if relative.as_posix() == "python/pythonw.exe":
+            for mode, label in (("local", "本地"), ("remote", "远程")):
+                element(file_node, "Shortcut", Id="LocalASRDesktop" + mode,
+                        Name="OpenLocalASR 设置页面-" + label,
+                        Directory="ProgramMenuFolder", Advertise="yes", WorkingDirectory="INSTALLDIR",
+                        Arguments="-B -m openlocalasr --settings-" + mode)
         element(feature, "ComponentRef", Id="C" + identity)
         if relative.as_posix() == "python/python.exe":
             element(component, "RegistryValue", Root="HKLM", Key="Software\\OpenLocalASR",
@@ -149,7 +170,8 @@ def msi(payload, destination, version, wix_bin=None):
     extensions = ["-ext", str(tools / "WixUIExtension.dll")]
     subprocess.run([str(tools / "candle.exe"), "-nologo", "-arch", "x64", *extensions,
                     "-out", str(obj), str(source)], check=True)
-    subprocess.run([str(tools / "light.exe"), "-nologo", "-sice:ICE61", *extensions,
+    # WiX UI localization also selects the MSI database code page for the Start menu names.
+    subprocess.run([str(tools / "light.exe"), "-nologo", "-cultures:zh-cn", "-sice:ICE61", *extensions,
                     "-out", str(destination), str(obj)], check=True)
     symbols = destination.with_suffix(".wixpdb")
     if symbols.exists():

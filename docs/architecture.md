@@ -2,7 +2,7 @@
 
 **English** | [简体中文](architecture.zh-CN.md)
 
-LocalASR prepares models/inference; Portal owns unified downstream protocols, accounts, hotwords, and quotas. No Notes tokens, desktop, or microphone access.
+LocalASR prepares models and runs inference; Portal owns unified downstream protocols, accounts, hotwords, and quotas. The inference service needs no desktop or microphone.
 
 ## Layers
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openlocalasr"
-version = "1.0.0"
+version = "1.1.0"
 description = "Independent local ASR service with DashScope-compatible interfaces"
 license = {file = "LICENSE"}
 classifiers = ["License :: OSI Approved :: GNU General Public License v3 (GPLv3)"]
@@ -15,6 +15,7 @@ dependencies = ["aiohttp>=3.12,<4", "websockets==13.1", "pywin32==311; sys_platf
 Repository = "https://github.com/MarmaladeCat/OpenASRLocal"
 
 [project.optional-dependencies]
+desktop = ["webviewpy==1.5.1; sys_platform == 'win32'"]
 funasr = ["funasr==1.4.16", "modelscope==1.40.1", "torch>=2.6,<=2.9.1", "torchaudio>=2.6,<=2.9.1", "numpy", "pyyaml"]
 whisper = ["faster-whisper==1.2.1", "ctranslate2==4.6.2", "numpy==2.2.6"]
 sherpa = ["sherpa-onnx==2.0.3", "numpy==2.2.6"]

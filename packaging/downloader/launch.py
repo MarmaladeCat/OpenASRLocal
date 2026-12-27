@@ -13,5 +13,5 @@ if __name__ == "__main__":
         if arguments and arguments[0] == "web":
             arguments = arguments[1:]
         arguments = ["--work-dir", str(app.parent / "LocalASREnv-0.15.0"),
-                     *(arguments or ["--open-browser"])]
+                     *(arguments or ["--desktop"])]
     main(arguments)

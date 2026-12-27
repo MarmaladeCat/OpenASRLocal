@@ -65,6 +65,7 @@ class ManagementAuth:
         self.lock = threading.RLock()
         with connection(self.path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS administrator (id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS desktop_devices (digest TEXT PRIMARY KEY, expires REAL)")
 
     def initialized(self):
         with connection(self.path) as db:
@@ -110,6 +111,27 @@ class ManagementAuth:
         return self.issue()
 
     @locked
+    def remember(self, session):
+        if not self.authorized(session):
+            raise AuthError("Sign in again", 401, "AUTH_FAILED")
+        token = secrets.token_urlsafe(32)
+        with connection(self.path) as db:
+            db.execute("DELETE FROM desktop_devices WHERE expires<=?", (time.time(),))
+            db.execute("INSERT INTO desktop_devices VALUES (?,?)",
+                       (hashlib.sha256(token.encode()).hexdigest(), time.time() + 30 * 86400))
+        return token
+
+    @locked
+    def desktop_login(self, token):
+        with connection(self.path) as db:
+            if not db.execute(
+                "SELECT 1 FROM desktop_devices WHERE digest=? AND expires>?",
+                (hashlib.sha256(token.encode()).hexdigest(), time.time())
+            ).fetchone():
+                raise AuthError("Saved login expired. Enter your password.", 401, "AUTH_FAILED")
+        return self.issue()
+
+    @locked
     def authorized(self, token):
         return self.sessions.get(hashlib.sha256(token.encode()).hexdigest(), 0) > time.monotonic()
 
@@ -126,5 +148,6 @@ class ManagementAuth:
             if row is None or not verify(current, row[0]):
                 raise AuthError("Invalid management password", 401, "AUTH_FAILED")
             db.execute("UPDATE administrator SET password_hash=? WHERE id=1", (encoded,))
+            db.execute("DELETE FROM desktop_devices")
         self.sessions.clear()
         return self.issue()

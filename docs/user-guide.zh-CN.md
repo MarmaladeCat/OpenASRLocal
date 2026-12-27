@@ -2,7 +2,7 @@
 
 [English](user-guide.md) | **简体中文**
 
-OpenLocalASR **1.0.0** 通过 HTTP/WS 提供本地 ASR，在 `/admin` 提供网页管理。
+OpenLocalASR **1.1.0** 通过 HTTP/WS 提供本地 ASR，在 `/admin` 提供网页管理。
 可运行于无桌面服务器；录音客户端和桌面输入由独立产品负责。另见
 [管理与发布包](administration.zh-CN.md)、[共享推理](shared-service.zh-CN.md)、[API v1](API.zh-CN.md)。
 
@@ -20,16 +20,16 @@ NVIDIA CUDA 还需兼容宿主驱动。
 安装对应架构的包（ARM64 将 `amd64` 换成 `arm64`）：
 
 ```bash
-sudo apt install ./OpenLocalASR_1.0.0_linux_amd64.deb
+sudo apt install ./OpenLocalASR_1.1.0_linux_amd64.deb
 systemctl status openlocalasr
 ```
 
 ### Windows
 
-双击 `OpenLocalASR_1.0.0_windows_amd64.msi`，或在管理员终端执行：
+双击 `OpenLocalASR_1.1.0_windows_amd64.msi`，或在管理员终端执行：
 
 ```powershell
-msiexec /i OpenLocalASR_1.0.0_windows_amd64.msi
+msiexec /i OpenLocalASR_1.1.0_windows_amd64.msi
 ```
 
 两种安装器均注册自动启动的系统服务。在网页初始化管理密码，并为 Portal 单独创建识别 Key。
@@ -42,7 +42,13 @@ msiexec /i OpenLocalASR_1.0.0_windows_amd64.msi
 目录包含 `service.json`、`service.auth.sqlite3`、`models/`、`cache/`、`runtimes/`；`OPENLOCALASR_MODELS_DIR` 可单独覆盖模型位置。
 不读取其他产品数据库或运行时。多个服务实例不要共用一份可写配置。
 
-## 浏览器配置
+## 独立窗口与浏览器配置
+
+先启动 Windows SCM、Linux systemd 或 Docker 服务。在 Windows 开始菜单或 Linux 应用菜单搜索 OpenLocalASR。**设置页面-本地**（`openlocalasr --settings-local`）在回环端口 10295 打开窗口；**设置页面-远程**（`openlocalasr --settings-remote`）监听 `0.0.0.0:10195`。源码运行时将命令名换成 `python -m openlocalasr`。`--port` 指向主机上的服务端口（包括 Docker 映射端口），`--settings-port` 改临时端口，`--no-open` 只打印链接。
+
+沿用现有管理密码。本机成功输入密码后，30 天内可留空点登录；修改密码会撤销记住的登录。远程每次都要密码，请选择能访问的网卡地址，复制包含 `#` 片段的完整链接。HTTP 不加密，限可信网络或私有隧道使用。点击**退出设置**或关闭原生窗口后，本次临时端口关闭，识别和下载继续运行。浏览器中请用退出按钮。原有业务端口上的管理接口仍可用。
+
+本机窗口在 Windows 使用 WebView2（源码安装：`pip install -e ".[desktop]"`），在 Linux 使用 WebKitGTK 4.1（Debian 安装 `python3-gi` 和 `gir1.2-webkit2-4.1`）。组件不可用时尝试默认浏览器，也可设置 `OPENASR_UI=browser` 优先使用浏览器。
 
 访问 `http://127.0.0.1:10095/admin`（或 `/settings`），首次设置并确认 12–1024 字符的管理密码，以后登录即可。
 配置不放 Key，私有 SQLite 数据库仅保存凭据哈希。管理会话有效期 30 分钟，退出/重启失效。然后：
@@ -162,3 +168,9 @@ Qwen3-ASR 0.6B 请使用[下载器](offline-packages.zh-CN.md)准备。已有 Tr
 其余六款首次安装优先读取已有的固定版本 Hub 缓存；未命中时从 `https://hf-mirror.com` 直连下载，不经过系统代理。仅安装推理所需文件并逐个校验，之后可离线使用。WeNet 的四款 U2 模型也属于原生流式；SenseVoice、Paraformer、Parakeet TDT v3、Whisper turbo 和 Qwen3-ASR 1.7B 在本服务中使用分段路径。
 
 Linux x86-64 模型目录使用 `bash scripts/setup.sh --cuda`（CPU 省略 `--cuda`）；四款原生 WeNet 模型需要 `bash scripts/build-wenet.sh` 构建的运行时。CLI 设备策略为 `cpu`、`single`、`all` 或逗号分隔的可见卡序号/UUID。每张选中卡加载一个独立副本，可并行服务不同请求。`/settings` 选择已安装 ASR；`/admin` 还可配置部署与队列。Qwen 的 `06b`/`17b` ID 使用独立 qwen-asr 引擎与权重，而 `_0_6b`/`_1_7b` 使用模型目录的 Transformers 环境。Zipformer 原有四个核心文件仍可识别，解码热词还需固定版本的 `bpe.vocab`。
+
+## 主题商店
+
+商店提供经典蓝、GitHub、冰川蓝、松木玫瑰、常青、宣纸、潮墨、竹影和紫藤。经典蓝对应 LocalASR 管理页的默认配色。将同一份 `.json.openasr_theme` 文件分别安装到独立下载器、Input 和 Portal，即可在这些界面上使用相同的亮暗配色。
+
+从“管理页 → 外观，或独立下载器顶部”打开“主题商店”。点“预览”试色，关闭商店取消预览；点“安装”立即启用。也可以选择“从文件安装”，导入官网主题或自制的 OpenASR v1 JSON（最大 16 KiB，最多 32 款）。同名不同配色需改名。“使用”切换，“移除”卸载，“恢复内置配色”保留已安装主题。亮暗模式独立切换。主题保存在当前浏览器或系统 WebView 的站点数据中；更换端口或清理数据后需要重新安装。

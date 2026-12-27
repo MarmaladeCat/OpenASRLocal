@@ -5,7 +5,7 @@
 # dataset (wenet/wenet_pretrained_models) and extracts it into models/<name>.
 #
 # Usage:
-#   scripts/download-model.sh [model-name]
+#   scripts/download-wenet-model.sh [model-name]
 #
 # Default model: wenetspeech_u2pp_conformer_libtorch (Chinese, streaming U2++).
 #
@@ -79,14 +79,14 @@ if [ ! -f "$TARGET/units.txt" ] || { [ ! -f "$TARGET/final.zip" ] && [ ! -f "$TA
   exit 1
 fi
 
+sha256="$(sha256sum < "$CACHE/$FILE")"
 node -e '
-const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const archive = process.argv[1];
 const target = process.argv[2];
 const model = process.argv[3];
-const sha256 = crypto.createHash("sha256").update(fs.readFileSync(archive)).digest("hex");
+const sha256 = process.argv[4];
 const manifest = {
   model,
   source: `modelscope://wenet/wenet_pretrained_models/${path.basename(archive)}`,
@@ -95,7 +95,7 @@ const manifest = {
   downloadedAt: new Date().toISOString(),
   note: "Model weights follow the license of the corresponding training dataset; verify before commercial use."
 };
-fs.writeFileSync(path.join(target, "opennotes-model.json"), JSON.stringify(manifest, null, 2) + "\n");
-' "$CACHE/$FILE" "$TARGET" "$MODEL"
+fs.writeFileSync(path.join(target, "openlocalasr-model.json"), JSON.stringify(manifest, null, 2) + "\n");
+' "$CACHE/$FILE" "$TARGET" "$MODEL" "${sha256%% *}"
 
 echo "[model] ready at $TARGET"

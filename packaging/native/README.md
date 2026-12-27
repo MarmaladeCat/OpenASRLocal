@@ -2,15 +2,16 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-OpenLocalASR 1.0.0 serves local recognition over HTTP/WS and provides browser administration.
+OpenLocalASR 1.1.0 serves local recognition over HTTP/WS and provides browser administration.
 The Linux DEB and Windows MSI include private Python 3.12. Check `deployment.json` for architecture,
 engine flavor and wheel hashes, and verify release `SHA256SUMS` before installation.
 
 ## Start and manage
 
-The installer registers an automatic system service. Open `http://127.0.0.1:10095/admin`,
+The installer registers an automatic system service. Choose **OpenLocalASR** from the desktop applications menu or open `http://127.0.0.1:10095/admin`,
 initialize a management password, prepare a model/environment, and deploy it.
-Create a separate recognition key for Portal. Closing the browser leaves the service running.
+Create a separate recognition key for Portal. Closing the window leaves the service running.
+The desktop shortcut uses Windows WebView2 or Linux WebKitGTK 4.1 with Python GI and falls back to the browser.
 An available listener does not mean a model is ready.
 
 Linux installs to `/opt/openlocalasr`, runs as `openlocalasr`, and stores data in

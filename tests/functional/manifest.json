@@ -8,6 +8,13 @@
   "prepareUI": [["node", "tests/setup_browser.cjs"]],
   "cases": [
     {
+      "id": "desktop-window",
+      "suite": "ui",
+      "title": "System WebView with private keyed downloader",
+      "expected": "The actual WebView executes the downloader scripts and reads authenticated tasks. The keyed URL stays off the command line.",
+      "command": ["{python}", "tests/check_desktop_window.py"]
+    },
+    {
       "id": "connection-gate",
       "suite": "ui",
       "title": "Finite connection recovery and mutation isolation",

@@ -13,7 +13,7 @@ Windows SCM、Linux systemd 和 Docker 托管同一套 HTTP/WS 应用与双语�
 
 ## Windows MSI
 
-安装 `OpenLocalASR_1.0.0_windows_amd64.msi`。安装器将私有 Python 和程序放到
+安装 `OpenLocalASR_1.1.0_windows_amd64.msi`。安装器将私有 Python 和程序放到
 `%ProgramFiles%\OpenLocalASR`，向 SCM 注册 `OpenLocalASR` 服务并自动启动。
 服务以 LocalSystem 在 Session 0 运行，无需登录桌面；安装向导可选择程序目录。
 
@@ -54,7 +54,7 @@ Windows Job Object 回收工作/安装子进程。故障查看 SCM、事件查�
 通过 APT 安装匹配的 amd64/arm64 包：
 
 ```bash
-sudo apt install ./OpenLocalASR_1.0.0_linux_amd64.deb
+sudo apt install ./OpenLocalASR_1.1.0_linux_amd64.deb
 systemctl status openlocalasr
 sudo systemctl restart openlocalasr
 ```
@@ -88,7 +88,7 @@ python scripts/build.py --deployment docker --arch amd64 --engine none
 docker run -d --name localasr-checked -p 127.0.0.1:10195:10095 \
   --gpus "device=${GPU_UUID:?set GPU_UUID}" -e NVIDIA_DRIVER_CAPABILITIES=compute,utility \
   -v localasr-state:/var/lib/OpenASR/localasr -v localasr-models:/models \
-  openlocalasr:1.0.0-linux-amd64-none-cpu
+  openlocalasr:1.1.0-linux-amd64-none-cpu
 ```
 
 镜像名后缀描述控制包。到 `/admin` 将下载目标设为 **CUDA**，勾选完整环境，导入后以“自动”、

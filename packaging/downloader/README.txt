@@ -9,8 +9,11 @@ OpenLocalASR Downloader only / 独立下载器
 1. 完整解压到可写目录，不要在压缩软件中直接运行。
 2. Windows x64：双击 downloader.cmd。
    Linux：选择匹配 amd64 或 arm64 的 ZIP，在终端运行 sh downloader.sh。
-3. 默认打开下载网页；若浏览器没有打开，复制终端显示的完整带 Key 地址。
+3. 无参数时打开独立窗口（Windows WebView2 或 Linux WebKitGTK 4.1 + Python GI）。
+   缺少组件时回退到浏览器。若未打开，复制终端显示的完整带 Key 地址。
+   自定义参数时可加 --desktop 或 --open-browser。关窗不停止任务，退出请用“退出下载器”。
 4. 在“连接与设置”选择并保存目标 OpenLocalASR 的系统/架构及连接方式。
+   启动器匹配下载机；目标可另选 Windows x64、Linux x64 或 Linux ARM64。
    直连不会继承代理；也可指定 HTTP(S) 代理或使用启动环境代理。
    按侧栏继续选择模型和 CPU/CUDA，点击一次“开始下载”。
    同一任务先核实模型/依赖的版本与大小，保留结果后自动下载完整文件并导出 ZIP。
@@ -52,8 +55,10 @@ here, then import them into a separately installed OpenLocalASR service.
 
 Extract the entire archive into a writable directory. On Windows double-click
 downloader.cmd (x64); on Linux select the matching amd64 or arm64 ZIP and run sh downloader.sh.
-Each archive exposes only its platform launcher. With no arguments it opens the downloader browser page.
-If no browser opens, copy the complete keyed URL printed in the terminal.
+With no arguments the launcher uses WebView2 on Windows or WebKitGTK 4.1 with Python GI
+on Linux, falling back to the browser. If neither opens, use the full keyed URL printed in the terminal.
+With custom options add --desktop or --open-browser. Closing the window leaves jobs running.
+Match the launcher to this machine. The destination can be Windows x64, Linux x64 or Linux ARM64.
 In Connection & settings, select and save the destination OpenLocalASR OS/architecture.
 Choose Direct (ignore inherited proxies), an explicit HTTP(S) proxy, or process proxy settings.
 Follow the sidebar to filter models, select CPU/CUDA, then click Start download once.

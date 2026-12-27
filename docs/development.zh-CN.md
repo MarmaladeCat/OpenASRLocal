@@ -2,9 +2,11 @@
 
 [English](development.md) | **简体中文**
 
-模型推理推荐并按发布环境固定 **Python 3.12**。协议单元测试可在 Python 3.10+ 执行，但不代表该解释器能安装全部实际模型依赖。服务不需要 Node/Electron。
+模型推理推荐并按发布环境固定 **Python 3.12**。协议单元测试可在 Python 3.10+ 执行，但不代表该解释器能安装全部实际模型依赖。服务不需要 Node。
 
 ## 源码环境
+
+Windows 可用 `pip install -e ".[desktop]"` 安装 WebView2 绑定。Linux 窗口使用 `/usr/bin/python3`、GI 与 WebKitGTK 4.1。在用户会话中另行执行 `python -m openlocalasr --settings-local` 或 `--settings-remote`，不要从 SCM/systemd 服务进程启动桌面。临时监听器将自己的令牌映射到回环管理会话，流式转发离线包上传。`--open-admin` 保留为直接访问入口。`python scripts/downloader.py web --desktop` 使用相同的子进程协议，通过标准输入传递含 Key 的地址。另见[跨平台准备](offline-packages.zh-CN.md)。
 
 通过 SSH（`git@github.com:MarmaladeCat/OpenASRLocal.git`）或 HTTPS（`https://github.com/MarmaladeCat/OpenASRLocal.git`）克隆 [OpenASRLocal](https://github.com/MarmaladeCat/OpenASRLocal)，在仓库根目录执行下文命令。产品名仍为 `OpenLocalASR`，包名仍为 `openlocalasr`。
 
@@ -83,7 +85,7 @@ bash scripts/run.sh --model funasr_sensevoice_small
 独立下载器构建使用 `python scripts/build.py --deployment downloader-linux --arch amd64`
 （固定 Linux 容器），或 `--deployment downloader-windows --arch amd64`（隔离 Windows
 Python 3.12.10）。两者强制内置 Python 和控制层 wheel，推理依赖之后在购物车中选择，
-仍属于 OpenLocalASR 1.0.0 制品。
+仍属于 OpenLocalASR 1.1.0 制品。
 
 每次构建直接发布 `OpenLocalASR-Downloader-only_<版本>_<系统>_<架构>.zip`。
 `packaging/downloader/` 提供独立 Windows/Linux 启动脚本、双语 `README.txt` 和共用 `app/launch.py`。
@@ -188,7 +190,7 @@ ZIP 自带非 glibc 动态库，加载器和 glibc 由宿主提供。
 较新的 WeNet 数据 wheel 仅作为目标制品保存在 `app/wheels/`，下载器不会导入它。
 推理目标标签和原生服务要求仍为 glibc 2.36 / CPython 3.12。
 
-版本为 1.0.0。候选在 `.cache/build/artifacts/<系统>/<架构>/<变体>/`，最终 `release/1.0.0/` 平铺 DEB/MSI、下载器 ZIP、镜像部署包、文档 ZIP、中英文 README、manifest.json 和 SHA256SUMS；禁止以 dist/ 为产品输出。发布器核验平台、版本、唯一候选与哈希，同源的其他平台产物才可合并。
+版本为 1.1.0。候选在 `.cache/build/artifacts/<系统>/<架构>/<变体>/`，最终 `release/1.1.0/` 平铺 DEB/MSI、下载器 ZIP、镜像部署包、文档 ZIP、中英文 README、manifest.json 和 SHA256SUMS；禁止以 dist/ 为产品输出。发布器核验平台、版本、唯一候选与哈希，同源的其他平台产物才可合并。
 
 离线 wheel 安装、pip check、CPU imports、健康查询、HTTP/WS 真实推理和安装包验收是不同层次；发布时分别记录，不能用构建成功代替。
 

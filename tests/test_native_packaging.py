@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -32,6 +33,24 @@ with patch.dict(sys.modules, {"release": release}):
 
 
 class NativePackagingTests(unittest.TestCase):
+    def test_start_menu_opens_admin_without_starting_another_service(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "test-results") as directory:
+            payload = Path(directory) / "payload"
+            (payload / "python").mkdir(parents=True)
+            for relative in ("python/python.exe", "python/pythonw.exe", "prepare_state.py"):
+                (payload / relative).touch()
+            output = Path(directory) / "installer.wxs"
+            installers.wix_source(payload, output, "1.0.0")
+            tree = ET.parse(output)
+        shortcuts = tree.findall(".//{*}File[@Name='pythonw.exe']/{*}Shortcut")
+        self.assertEqual({s.get("Arguments") for s in shortcuts},
+                         {"-B -m openlocalasr --settings-local", "-B -m openlocalasr --settings-remote"})
+        for shortcut in shortcuts:
+            self.assertEqual(shortcut.get("Directory"), "ProgramMenuFolder")
+        service = tree.find(".//{*}File[@Name='python.exe']/../{*}ServiceInstall")
+        self.assertIn("openlocalasr.entrypoints.windows_service run", service.get("Arguments"))
+        self.assertNotIn("--open-admin", service.get("Arguments"))
+
     def test_network_failure_guidance_does_not_echo_credentials_or_urls(self):
         from ssl import SSLCertVerificationError
         from urllib.error import URLError

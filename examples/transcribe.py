@@ -1,4 +1,4 @@
-"""独立客户端示例，不依赖 OpenNotes：python examples/transcribe.py audio.wav。"""
+"""独立客户端示例：python examples/transcribe.py audio.wav。"""
 
 import argparse
 import asyncio

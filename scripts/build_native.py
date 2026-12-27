@@ -68,6 +68,7 @@ def wheels(work, engine="funasr", torch_index="cpu"):
             "--find-links",
             output,
             *selected,
+            *(["webviewpy==1.5.1"] if os.name == "nt" else []),
             "openlocalasr" + ("[" + engine + "]" if engines else "") + "==" + identity()[1],
         ]
     )
@@ -122,7 +123,8 @@ def bundle_python(work, engine):
     gpu_dependencies = [str(file) for file in (payload / "wheels").glob("torch-*.whl")] if engine == "whisper" else []
     run([sys.executable, "-m", "pip", "install", "--no-compile", "--no-index", "--find-links", payload / "wheels",
          "--target", packages, "openlocalasr" + ("[" + engine + "]" if engine != "none" else "") +
-         "==" + identity()[1], *gpu_dependencies])
+         "==" + identity()[1], *gpu_dependencies,
+         *(["webviewpy==1.5.1"] if os.name == "nt" else [])])
     # Keep pip/venv available for optional managed environments installed from the web console.
     run([sys.executable, "-m", "pip", "install", "--no-compile", "--target", packages, "pip==25.0.1"])
 

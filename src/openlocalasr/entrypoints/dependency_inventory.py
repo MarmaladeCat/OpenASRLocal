@@ -12,9 +12,11 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass
 from email.parser import BytesParser
 from html.parser import HTMLParser
@@ -417,12 +419,35 @@ class Inventory(AbstractProvider):
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / record["path"]
         if not path.exists():
-            data = self.read(record["url"], limit)
-            if len(data) != record["bytes"] or (
-                record["sha256"] and hashlib.sha256(data).hexdigest() != record["sha256"]
-            ):
-                raise ValueError("package source size/hash mismatch")
-            path.write_bytes(data)
+            # Source fallbacks can be 64 MiB. Stream into a private file and
+            # publish only after verification, including on Windows.
+            with tempfile.TemporaryDirectory(dir=directory) as temporary:
+                pending = Path(temporary) / "source"
+                request = Request(record["url"], headers={"Accept-Encoding": "gzip"})
+                for attempt in range(3):
+                    try:
+                        with self.opener(request, timeout=20) as response:
+                            compressed = response.headers.get("Content-Encoding") == "gzip"
+                            stream = gzip.GzipFile(fileobj=response) if compressed else nullcontext(response)
+                            with stream as source, pending.open("wb") as output:
+                                size = 0
+                                digest = hashlib.sha256()
+                                while chunk := source.read(1024**2):
+                                    size += len(chunk)
+                                    if size > record["bytes"] or size > limit:
+                                        raise ValueError("package source size/hash mismatch")
+                                    digest.update(chunk)
+                                    output.write(chunk)
+                        break
+                    except (OSError, URLError, EOFError):
+                        if attempt == 2:
+                            raise
+                if size != record["bytes"] or (
+                    record["sha256"] and digest.hexdigest() != record["sha256"]
+                ):
+                    raise ValueError("package source size/hash mismatch")
+                os.replace(pending, path)
+            return path
         if path.stat().st_size != record["bytes"] or (
             record["sha256"] and digest_file(path) != record["sha256"]
         ):

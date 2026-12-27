@@ -85,6 +85,20 @@ class BrowserAuthTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(value.encode(), self.auth.path.read_bytes())
         self.assertFalse(self.settings.path.exists())
 
+    async def test_desktop_grant_is_local_persistent_and_revocable(self):
+        token = await self.setup()
+        device = self.auth.remember(token)
+        self.assertNotIn(device.encode(), self.auth.path.read_bytes())
+        headers = {'X-Settings-Device': device}
+        login = '/v1/admin/auth/login'
+        status, _ = await self.request(login, 'POST', {}, **headers, **{'Sec-Fetch-Site': 'same-origin'})
+        self.assertEqual(status, 403)
+        self.assertEqual((await self.request(login, 'POST', {}, **headers))[0], 200)
+        restored = ManagementAuth(self.auth.path)
+        self.assertTrue(restored.authorized(restored.desktop_login(device)['token']))
+        self.auth.change('fixture-password-123', 'replacement-password')
+        self.assertEqual((await self.request(login, 'POST', {}, **headers))[0], 401)
+
     async def test_origin_challenge_and_rate_limits(self):
         self.assertEqual((await self.request('/v1/admin/auth/status', Origin='https://other.example'))[0], 403)
         self.assertEqual((await self.request('/v1/admin/auth/status', Host='other.example'))[0], 403)

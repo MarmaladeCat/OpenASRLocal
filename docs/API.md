@@ -13,7 +13,7 @@ admission returns the existing service-unavailable error. The server snapshots t
 the existing bounded validation/transactional import. Recognition keys receive 403; unauthenticated
 requests receive 401. Existing `POST /v1/offline/packages` binary upload remains unchanged.
 
-Default port 10095. All business HTTP/WS handshakes use `Authorization: Bearer <API Key>`, not Notes tokens. GET /health publicly returns service/model state.
+Default port 10095. All business HTTP/WS handshakes use `Authorization: Bearer <API Key>`. GET /health publicly returns service/model state.
 
 Initialize a management password in `/admin`; configuration/environment keys do not grant access.
 Management uses short-lived Bearer sessions; these cannot call recognition endpoints (403).

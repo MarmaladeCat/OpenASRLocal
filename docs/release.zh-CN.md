@@ -1,10 +1,14 @@
-# OpenLocalASR 1.0.0 版本说明
+# OpenLocalASR 1.1.0 版本说明
 
 [English](release.md) | **简体中文**
 
-独立共享 ASR 服务 **1.0.0**，公开协议 v1，各产品版本独立。
+独立共享 ASR 服务 **1.1.0**，公开协议 v1，各产品版本独立。
 
-请配套使用 [1.0.0 下载器与服务](https://github.com/MarmaladeCat/OpenASRLocal/releases)。
+本版增加按需启动的本地与远程设置入口、密码登录和“退出设置”。主题商店支持导入 OpenASR Theme v1 文件，每款主题包含亮暗两套配色。
+
+Windows 和 Linux 原生安装包提供按需打开的独立管理窗口。独立下载器默认打开窗口；`bundle --target` 可跨系统选择 Windows x64、Linux x64 或 Linux ARM64。源码归档边下载边校验，通过后才写入正式缓存。
+
+请配套使用 [1.1.0 下载器与服务](https://github.com/MarmaladeCat/OpenASRLocal/releases)。
 导入支持 ZIP 和 tar.bz2，但清单中的产品版本必须与服务一致。旧版[离线包](offline-packages.zh-CN.md)请用配套下载器重新导出。
 
 独立和内置下载新任务默认以 CUDA 为目标，仍可手选 CPU，并兼容仅支持 CPU 的模型。
@@ -122,19 +126,19 @@ Linux 服务基于 Python 3.12.10 / Debian 12，glibc 2.36 为推理基线。
 无需另装 Python 或 Docker；下载目标仍遵循各自的推理环境要求。Windows 需要匹配的 VC++ 运行库。
 CUDA 需要兼容宿主驱动，GPU 容器还需设备接入。模型权重单独准备，详见 [网页管理](administration.zh-CN.md)。
 
-服务端使用 `OpenLocalASR_1.0.0_linux_<架构>.deb`（amd64 或 arm64）及
-`OpenLocalASR_1.0.0_windows_amd64.msi`，自带 Python 并注册系统服务。
+服务端使用 `OpenLocalASR_1.1.0_linux_<架构>.deb`（amd64 或 arm64）及
+`OpenLocalASR_1.1.0_windows_amd64.msi`，自带 Python 并注册系统服务。
 升级负责停止和启动服务；卸载保留模型、受管环境、凭据与日志。
 Linux purge 删除包提供的托管环境文件，但保留服务数据。目录及操作见[服务托管](service-hosting.zh-CN.md)。
 
-下载器分别发行 `OpenLocalASR-Downloader-only_1.0.0_<系统>_<架构>.zip`：
+下载器分别发行 `OpenLocalASR-Downloader-only_1.1.0_<系统>_<架构>.zip`：
 Windows amd64、Linux amd64、Linux arm64。每包仅含对应启动器、双语 `README.txt`，
 以及 `app/` 下本平台运行时和原生组件。核心代码和页面共用源码。
 保留显式跨平台准备；跨平台 WeNet 需提供目标数据 wheel，见[离线准备](offline-packages.zh-CN.md)。
 轻量服务不预装推理引擎或权重；CPU/CUDA 在准备模型环境时选择。
 Linux 另提供 FunASR CPU Docker 部署包。
 
-发行目录 `release/1.0.0/` 平铺软件包、中英文原始文档、清单与 SHA256SUMS。
+发行目录 `release/1.1.0/` 平铺软件包、中英文原始文档、清单与 SHA256SUMS。
 升级保留数据/配置，依赖改变时重建受管环境，不跨机器/系统复制 venv。
 
 ## 范围

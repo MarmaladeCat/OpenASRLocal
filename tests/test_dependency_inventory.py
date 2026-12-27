@@ -1,5 +1,6 @@
 """Real HTTP metadata resolution, bounded ZIP ranges and locked transfers."""
 
+import gzip
 import hashlib
 import io
 import json
@@ -18,6 +19,7 @@ from openlocalasr import __version__
 from openlocalasr.application.download_target import download_target, network_environment
 from openlocalasr.domain.environment_profiles import torch_requirements
 from openlocalasr.entrypoints.dependency_inventory import (
+    Inventory,
     download_locked,
     resolve_wheels,
     wheel_metadata,
@@ -86,6 +88,9 @@ class MetadataTests(unittest.TestCase):
                 self.send_response(status)
                 if status == 206:
                     self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                if self.path == "/files/source.tar.gz" and self.headers.get("Accept-Encoding") == "gzip":
+                    data = gzip.compress(data)
+                    self.send_header("Content-Encoding", "gzip")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 try:
@@ -113,6 +118,47 @@ class MetadataTests(unittest.TestCase):
     def resolve(self, product):
         return resolve_wheels(self.root, self.recipe, product, self.settings,
                               build_opener().open, lambda **item: None)
+
+    def test_compressed_source_only_published_after_stream_verification(self):
+        provider = Inventory(self.root, build_opener().open, self.settings, self.recipe,
+                             self.product([]), lambda **item: None)
+        self.addCleanup(provider.pool.shutdown)
+        data = b"file content" * 100000
+        url = self.settings["index_url"].removesuffix("/simple") + "/files/source.tar.gz"
+        record = {"url": url, "path": "source.tar.gz", "bytes": len(data),
+                  "sha256": hashlib.sha256(data).hexdigest()}
+        self.packages["source.tar.gz"] = (data[::-1], None)
+        with self.assertRaisesRegex(ValueError, "mismatch"):
+            provider.fetch_small(record)
+        self.assertFalse(list(self.root.rglob("source.tar.gz")))
+        self.packages["source.tar.gz"] = (data, None)
+        self.assertEqual(provider.fetch_small(record).read_bytes(), data)
+
+    def test_cli_bundle_selects_destination_wheels_and_preserves_target(self):
+        from openlocalasr.entrypoints.offline_cli import main
+
+        product = self.product(['windows-only==1; sys_platform == "win32"',
+                                'linux-only==1; sys_platform == "linux"', 'fixture-native==1'])
+        recipe = self.root / "recipe.json"
+        recipe.write_text(json.dumps(self.recipe))
+        self.add_package("windows_only", "1")
+        self.add_package("linux_only", "1")
+        targets = {"windows-amd64": "win_amd64", "linux-amd64": "manylinux_2_36_x86_64",
+                   "linux-arm64": "manylinux_2_36_aarch64"}
+        for tag in targets.values():
+            self.packages[f"fixture_native-1-cp312-cp312-{tag}.whl"] = archive("fixture_native", "1")
+        for target, tag in targets.items():
+            output = self.root / (target + ".zip")
+            main(["bundle", "--target", target, "--recipe", str(recipe), "--product-wheel", str(product),
+                  "--work-dir", str(self.root), "--models-dir", str(self.root / "models"),
+                  "--index-url", self.settings["index_url"], "--output", str(output)])
+            with zipfile.ZipFile(output) as bundle:
+                manifest = json.loads(bundle.read("manifest.json"))
+                self.assertEqual(manifest["environment"]["target"], download_target(target))
+                self.assertEqual(set(manifest["files"]), {
+                    "wheels/" + product.name, f"wheels/fixture_native-1-cp312-cp312-{tag}.whl",
+                    f"wheels/{target.split('-')[0]}_only-1-py3-none-any.whl",
+                })
 
     def test_transitive_extras_markers_backtracking_and_reuse(self):
         product = self.product(['fixture-alpha[audio]>=1; extra == "sherpa"', "fixture-beta==1",

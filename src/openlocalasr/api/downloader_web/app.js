@@ -353,6 +353,12 @@ function targetValue() {
   return {os:key.startsWith('windows') ? 'win32' : 'linux', arch:key.endsWith('arm64') ? 'aarch64' : 'x86_64',
     python:'3.12', implementation:'cpython', libc:key.startsWith('linux') ? ['glibc','2.36'] : ['','']};
 }
+function targetLabel(target) {
+  if (!target) return t('selectTarget');
+  const system = target.os === 'win32' ? 'Windows' : 'Linux';
+  const arch = target.arch === 'aarch64' ? 'ARM64' : 'x64';
+  return `${system} ${arch} · Python ${target.python}`;
+}
 function draftSettings() {
   let recipes; try { recipes = JSON.parse($('recipes').value); } catch { throw Error('Invalid recipe JSON'); }
   return {target:targetValue(), network:{hf_endpoint:$('hfEndpoint').value, index_url:$('indexUrl').value, torch_index:$('torchIndex').value,
@@ -500,7 +506,7 @@ function settingsState() {
   try { dirty = stable(draftSettings()) !== stable(savedSettings); } catch {}
   $('settingsState').textContent = t(dirty ? 'unsaved' : 'saved');
   validateTarget();
-  $('selectedTarget').textContent = $('targetPlatform').value || t('selectTarget');
+  $('selectedTarget').textContent = targetLabel(targetValue());
 }
 function restoreSettings() {
   networkChanged();
@@ -510,7 +516,6 @@ function restoreSettings() {
   const target = savedSettings.target;
   $('targetPlatform').value = target ? `${target.os === 'win32' ? 'windows' : 'linux'}-${target.arch === 'aarch64' ? 'arm64' : 'amd64'}` : '';
   $('connectionMode').value = savedSettings.network.connection || 'direct';
-  $('selectedTarget').textContent = target ? `${target.os} / ${target.arch} · Python ${target.python}` : t('selectTarget');
   $('recipes').value = JSON.stringify(savedSettings.recipes, null, 2);
   $('directory').textContent = savedSettings.work_directory;
   $('workDirectory').value = savedSettings.work_directory;
@@ -747,7 +752,7 @@ function renderJobs() {
     el.append(head, resourceCounts(job), stageTrack(job), jobProgress(job));
     showExport(el, job);
     if (job.error) el.append(node('p', job.error, 'error'));
-    el.append(node('code', job.id), node('p', `${job.plan.target.os} / ${job.plan.target.arch}`, 'small'));
+    el.append(node('code', job.id), node('p', targetLabel(job.plan.target), 'small'));
     jobActions(el, job);
     $('jobs').append(el);
   }
@@ -884,7 +889,7 @@ function renderJobDetail() {
   const expanded = new Map([...el.querySelectorAll('details[data-detail]')].map(item => [item.dataset.detail, item.open]));
   const sameJob = el.dataset.job === job.id; el.dataset.job = job.id;
   el.replaceChildren(node('h2', job.id),
-    node('p', `${t(job.status)} · ${job.plan.target.os} / ${job.plan.target.arch}`));
+    node('p', `${t(job.status)} · ${targetLabel(job.plan.target)}`));
   if (job.created_at) el.append(node('p', `${t('created')} · ${new Date(job.created_at * 1000).toLocaleString(locale)}`, 'small'));
   el.append(resourceCounts(job), stageTrack(job), jobProgress(job));
   showExport(el, job);
@@ -972,7 +977,7 @@ async function refresh(initial = false, signal) {
   }
 }
 function renderConfirmation() {
-  $('confirmationBody').replaceChildren(facts([[t('targetPlatform'), $('targetPlatform').value],
+  $('confirmationBody').replaceChildren(facts([[t('targetPlatform'), targetLabel(targetValue())],
     [t('backend'), $('backend').value.toUpperCase()],
     [t('targetDirectory'), $('targetDirectory').value], [t('pypi'), $('indexUrl').value],
     [t('hfSource'), $('hfEndpoint').value], [t('torchIndex'), $('torchIndex').value || t('automatic')],
@@ -1061,14 +1066,20 @@ $('locale').onchange = () => { locale = $('locale').value; try { localStorage.se
 try { locale = localStorage.getItem('downloader-language') || locale; $('colorMode').value = localStorage.getItem('downloader-mode') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'); } catch {}
 $('colorMode').onchange = () => { document.documentElement.dataset.mode = $('colorMode').value; try { localStorage.setItem('downloader-mode', $('colorMode').value); } catch {} };
 $('colorMode').onchange();
+let viewRevision = 0;
 async function openView(view, id, stage = null, models = []) {
+  const revision = ++viewRevision;
   if (view === 'settings') {
     if (wizardStarted && !defaultsMode && !suspendedDraft) suspendedDraft = [...$('network').querySelectorAll('input,select,textarea')]
       .filter(el => el.id).map(el => [el.id, el.value]);
-    savedSettings = await api('/api/settings'); defaultsMode = true; restoreSettings();
+    const settings = await api('/api/settings');
+    if (revision !== viewRevision) return;
+    savedSettings = settings; defaultsMode = true; restoreSettings();
     $('wizardNav').hidden = true; $('nextModels').hidden = true; tab('network');
   } else if (view === 'new') {
-    savedSettings = await api('/api/settings'); defaultsMode = false; restoreSettings();
+    const settings = await api('/api/settings');
+    if (revision !== viewRevision) return;
+    savedSettings = settings; defaultsMode = false; restoreSettings();
     notice('', false, $('network'));
     wizardStarted = true; suspendedDraft = null;
     $('backend').value = /\/cpu\/?$/.test(savedSettings.network.torch_index) ? 'cpu' : 'cuda';
@@ -1076,8 +1087,14 @@ async function openView(view, id, stage = null, models = []) {
     selected = new Set(models.filter(id => catalog.some(item => item.id === id)));
     $('wizardNav').hidden = false; $('nextModels').hidden = false; invalidate(); tab('network');
   } else {
-    await refresh(); activeJobId = id || null; detailStage = Number.isInteger(stage) && stage >= 0 && stage <= 4 ? stage : null;
+    // A visibility refresh can supersede a poll. Navigation to a known job
+    // must not depend on that poll finishing before displaying its details.
+    const cached = id && jobs.some(job => job.id === id);
+    if (!cached) await refresh();
+    if (revision !== viewRevision) return;
+    activeJobId = id || null; detailStage = Number.isInteger(stage) && stage >= 0 && stage <= 4 ? stage : null;
     renderJobDetail(); tab(id ? 'jobDetail' : 'orders');
+    if (cached) await refresh();
   }
 }
 if (embedded) {

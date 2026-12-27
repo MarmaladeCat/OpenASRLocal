@@ -1,10 +1,14 @@
-# OpenLocalASR 1.0.0 release notes
+# OpenLocalASR 1.1.0 release notes
 
 **English** | [简体中文](release.zh-CN.md)
 
-Independent shared ASR service **1.0.0**, public protocol v1. Product versions are independent.
+Independent shared ASR service **1.1.0**, public protocol v1. Product versions are independent.
 
-Use the [1.0.0 downloader and service](https://github.com/MarmaladeCat/OpenASRLocal/releases) together.
+Local and remote settings now start on demand. Sign in with a password and use Exit settings to close the temporary listener. The theme gallery accepts OpenASR Theme v1 files with both light and dark palettes.
+
+Native Windows and Linux installations include an on-demand management window. The standalone downloader opens a window by default; `bundle --target` selects Windows x64, Linux x64 or Linux ARM64 independently of the download machine. Source archive verification streams to disk before publishing the file.
+
+Use the [1.1.0 downloader and service](https://github.com/MarmaladeCat/OpenASRLocal/releases) together.
 The importer supports ZIP and tar.bz2, but the manifest's product version must match the service.
 Re-export older [offline packages](offline-packages.md) with the matching downloader.
 
@@ -145,14 +149,14 @@ exports and shared caches. The default `LocalASREnv-0.15.0/` directory is retain
 
 ## Packages
 
-The service ships as `OpenLocalASR_1.0.0_linux_<arch>.deb` (amd64 or arm64) and
-`OpenLocalASR_1.0.0_windows_amd64.msi`, with private Python and automatic system service registration.
+The service ships as `OpenLocalASR_1.1.0_linux_<arch>.deb` (amd64 or arm64) and
+`OpenLocalASR_1.1.0_windows_amd64.msi`, with private Python and automatic system service registration.
 Installers stop/start the service during upgrades; uninstall retains models, managed environments,
 credentials and logs. Linux purge removes the packaged host environment file but retains service data.
 See [service hosting](service-hosting.md) for paths and lifecycle commands.
 
 The standalone downloader ships as three independent
-`OpenLocalASR-Downloader-only_1.0.0_<os>_<arch>.zip` files: Windows amd64, Linux amd64, Linux arm64.
+`OpenLocalASR-Downloader-only_1.1.0_<os>_<arch>.zip` files: Windows amd64, Linux amd64, Linux arm64.
 Each has one launcher, bilingual `README.txt`, and one platform's runtime/native components in `app/`.
 Application code/pages share source. Cross-target preparation remains explicit; cross-target WeNet
 needs the target data wheel as described in [offline packages](offline-packages.md).
@@ -166,7 +170,7 @@ Windows needs the matching
 VC++ runtime. CUDA requires a compatible host driver; container GPU deployments additionally need
 device integration. Weights remain separate. See [administration](administration.md).
 
-Release output is flat under `release/1.0.0/`, with packages, bilingual original documentation,
+Release output is flat under `release/1.1.0/`, with packages, bilingual original documentation,
 manifest and SHA256SUMS. Retain data/configuration on upgrade and recreate managed environments
 when dependencies change. Never copy venvs between machines or operating systems.
 

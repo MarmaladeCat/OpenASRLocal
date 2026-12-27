@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 from urllib.request import ProxyHandler, build_opener
 
 from .. import __version__
+from ..application.download_target import TARGETS, download_target
 from ..domain.environment_profiles import PROFILES, for_adapter, supported, torch_requirements
 from ..domain.model_registry import check_model_selection, load_catalog
 from ..storage.model_catalog import ModelDownloads
@@ -123,6 +124,33 @@ def prepare_wheels(destination, recipe, product_wheel, index_url, torch_index, p
     return {"recipe": recipe, "target": target_platform()}
 
 
+def prepare_target(root, destination, recipe, product, index, torch_index, proxy, target):
+    """Resolve and check a locked bundle for a destination, never using host pip tags."""
+    from .dependency_inventory import download_locked, resolve_wheels
+    from .download_worker import supplemental_file
+
+    if not supported(recipe["engine"], target):
+        raise ValueError("complete environment is unavailable on the selected target")
+    if not product.is_file() or not product.name.startswith(f"openlocalasr-{__version__}-") or product.suffix != ".whl":
+        raise ValueError("provide the matching release OpenLocalASR wheel with --product-wheel")
+    settings = {"index_url": index, "torch_index": torch_index, "target": target,
+                "proxy": proxy or "", "connection": "proxy" if proxy else "environment"}
+    opener = build_opener(ProxyHandler({"http": proxy, "https": proxy}) if proxy else ProxyHandler())
+
+    def progress(**item):
+        if item["state"] == "ready":
+            print("Verified:", item["name"], item["version"])
+
+    supplement = supplemental_file(root, recipe["engine"], product, proxy, target)
+    files = resolve_wheels(root, recipe, product, settings, opener.open, lambda **item: None)
+    if supplement:
+        files.append(supplement)
+    download_locked(files, destination, root, opener.open, progress)
+    resolve_wheels(root, recipe, destination / product.name, settings, opener.open,
+                   lambda **item: None, wheelhouse=destination)
+    return {"recipe": recipe, "target": target}
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] not in {"model", "bundle"}:
@@ -138,6 +166,8 @@ def main(argv=None):
     bundle.add_argument("--model", action="append", default=[], help="repeat for multiple catalog models")
     bundle.add_argument("--models-dir", type=Path, required=True, help="local models/cache directory")
     bundle.add_argument("--recipe", type=Path, help="JSON engine/device/requirements/constraints")
+    bundle.add_argument("--target", choices=TARGETS,
+                        help="destination OS/architecture for --recipe (default: this host)")
     bundle.add_argument("--product-wheel", type=Path, help="matching release wheel, required with --recipe")
     bundle.add_argument("--output", type=Path, required=True)
     bundle.add_argument("--work-dir", type=Path, required=True, help="download/staging directory")
@@ -160,6 +190,8 @@ def main(argv=None):
             download_model(args.name, args.models_dir, hf_endpoint, args.proxy)
             print("Model available:", args.name)
             return
+        if args.target and not args.recipe:
+            raise ValueError("--target requires --recipe; model weights alone are portable")
         if not args.model and not args.recipe:
             raise ValueError("select at least one --model or --recipe")
         if args.recipe and not args.product_wheel:
@@ -192,8 +224,13 @@ def main(argv=None):
                 index = endpoint("https://pypi.tuna.tsinghua.edu.cn/simple" if args.tsinghua else args.index_url)
                 torch_index = endpoint(args.torch_index or "https://download.pytorch.org/whl/" +
                                        ("cpu" if recipe["device"] == "cpu" else "cu128"))
-                environment = prepare_wheels(payload / "wheels", recipe, args.product_wheel,
-                                             index, torch_index, args.proxy)
+                if args.target:
+                    environment = prepare_target(args.work_dir, payload / "wheels", recipe,
+                                                 args.product_wheel, index, torch_index, args.proxy,
+                                                 download_target(args.target))
+                else:
+                    environment = prepare_wheels(payload / "wheels", recipe, args.product_wheel,
+                                                 index, torch_index, args.proxy)
             if environment and models:
                 from .download_worker import prepare_local
                 if any(for_adapter(m["runtime"]) != recipe["engine"] for m in models):

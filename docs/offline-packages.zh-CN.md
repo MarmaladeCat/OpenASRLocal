@@ -6,7 +6,7 @@
 若精简宿主没有任何信任根，则使用私有 pip 已携带的 Mozilla CA 证书包；
 HTTPS 证书校验始终启用。
 
-OpenLocalASR 1.0.0 将服务自带 Python、模型文件和独立推理环境分开管理。目标机器没有 Python
+OpenLocalASR 1.1.0 将服务自带 Python、模型文件和独立推理环境分开管理。目标机器没有 Python
 或无法联网时，Linux DEB、Windows MSI 均自带 Python。
 服务内置完整下载流程；需要在另一台机器准备资源时，使用匹配准备机器系统和架构的独立下载器 ZIP。
 下载器版本必须与接收端服务一致。导入 tar.bz2 和 ZIP 时都会检查清单中的产品版本。
@@ -59,12 +59,12 @@ checksum、安全解包及事务发布校验。复制中变化的文件会被拒
 联网下载需要可用的出站 DNS/HTTPS。Docker `--network none` 会禁止下载，即使浏览器仍能通过
 转发访问服务。模型的“离线加载”设置只影响推理权重加载，不禁止管理员明确发起下载。
 
-在联网机器解压 `OpenLocalASR-Downloader-only_1.0.0_<系统>_<架构>.zip`，
+在联网机器解压 `OpenLocalASR-Downloader-only_1.1.0_<系统>_<架构>.zip`，
 选择 `windows_amd64`、`linux_amd64` 或 `linux_arm64`。每包仅含对应平台运行时，
 根目录提供 `downloader.cmd`（Windows）或 `downloader.sh`（Linux）、一份双语 `README.txt`
 及存放私有 Python、依赖和许可证的 `app/`。请保留整个目录。
 不需要系统 Python，也不需要先启动 LocalASR 服务。Windows 双击启动脚本，
-Linux 运行 `sh downloader.sh`，默认打开浏览器；任务和缓存默认存放于启动器旁的
+Linux 运行 `sh downloader.sh`。无参数时优先打开独立系统 WebView 窗口，缺少组件时回退到浏览器。任务和缓存默认存放于启动器旁的
 `LocalASREnv-0.15.0/`，也可在下载设置中保存其他绝对目标目录。
 `app/python/` 只包含本平台的 Python 和依赖；三个包共用核心源码和页面，需完整解压。
 下载器按需在前台运行，不应注册为 systemd/SCM 服务或配置自动重启。
@@ -108,7 +108,7 @@ downloader.cmd --host 0.0.0.0 --port 10096
 ```
 
 不指定子命令即进入 WebUI；`--help` 和 `web --help` 均列出 `--host`、`--port` 等选项，
-监听地址与端口一样在每次启动时指定。`--open-browser` 自动打开生成的链接。
+监听地址与端口一样在每次启动时指定。自定义启动参数时可加 `--desktop` 打开独立窗口，或加 `--open-browser` 使用浏览器。关窗后任务继续运行；需停止时选择“退出下载器”。
 源码用户用 Python 3.12 执行 `python scripts/downloader.py`，准备环境时需加
 `--product-wheel <同版本发布wheel>`。
 
@@ -273,8 +273,7 @@ python scripts/downloader.py bundle \
 
 ### 定制依赖环境
 
-依赖准备使用**与目标同系统、同架构的 CPython 3.12**。Linux 准备环境的 glibc 基线不能高于目标。
-推荐使用匹配的原生发布包及其自带 Python。目前不支持依赖跨平台解析。
+`bundle --recipe` 可指定 `--target windows-amd64`、`--target linux-amd64` 或 `--target linux-arm64`。例如，下方命令可在 Linux 上准备 Windows 包。请使用 Python 3.12 和版本匹配的产品 wheel。下载器按目标平台解析和校验依赖；下载机不兼容时留到目标机导入安装。省略 `--target` 时使用下载机的系统、架构和 Python，Linux 准备环境的 glibc 基线不能高于目标。纯权重包无需指定 `--target`。服务内置下载始终面向服务所在主机。
 
 配置示例（另见[示例文件](../examples/offline-whisper-cpu.json)）：
 
@@ -306,8 +305,8 @@ Linux 使用对应架构的 ELF 程序。下载器从发布 wheelhouse 或目标
 ```bash
 python scripts/downloader.py bundle \
   --model whisper_small --models-dir ./runtime/downloaded-models \
-  --recipe examples/offline-whisper-cpu.json \
-  --product-wheel ./wheels/openlocalasr-1.0.0-py3-none-any.whl \
+  --recipe examples/offline-whisper-cpu.json --target windows-amd64 \
+  --product-wheel ./wheels/openlocalasr-1.1.0-py3-none-any.whl \
   --work-dir ./.cache/offline-work --output ./runtime/whisper-with-dependencies.zip \
   --tsinghua
 ```

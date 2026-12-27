@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>OpenLocalASR</title>
+  <script src="/admin/settings-access.js"></script>
   <link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/connection.js"></script><script defer src="/admin/app.js"></script>
 </head>
 <body>
@@ -37,7 +38,7 @@
       <button id="tab-benchmarks" role="tab" data-page="benchmarks" aria-controls="page-benchmarks" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18M7 17v-5m5 5V7m5 10V4"/></svg><span data-i="benchmarks">Evaluation results</span></button>
       <button id="tab-appearance" role="tab" data-page="appearance" aria-controls="page-appearance" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor"/></svg><span data-i="appearance">Appearance</span></button>
       </div>
-      <div class="nav-note"><p><span data-i="backendRtt">Backend RTT</span> <span id="backendLatency">— ms</span></p>OpenLocalASR · 1.0.0<br>HTTP / WebSocket v1</div>
+      <div class="nav-note"><p><span data-i="backendRtt">Backend RTT</span> <span id="backendLatency">— ms</span></p>OpenLocalASR · 1.1.0<br>HTTP / WebSocket v1</div>
     </nav>
     <main>
       <section id="page-overview" role="tabpanel" aria-labelledby="tab-overview">
@@ -163,10 +164,12 @@
           <label><span data-i="theme">Theme</span><select id="theme"><option value="material">Material</option><option value="github">GitHub</option><option value="nord">Nord</option><option value="rose-pine">Rosé Pine</option></select></label>
           <label><span data-i="colorMode">Color mode</span><select id="colorMode"><option value="system" data-i="system">Follow system</option><option value="light" data-i="light">Light</option><option value="dark" data-i="dark">Dark</option></select></label>
         </div>
+        <button type="button" data-theme-store="local" translate="no">Themes</button>
         <div class="info-card"><h3 data-i="preview">Preview</h3><span class="badge" data-i="ready">Ready</span></div>
       </section>
     </main>
   </div>
 </div>
+<script type="module" src="/admin/themes.js"></script>
 </body>
 </html>

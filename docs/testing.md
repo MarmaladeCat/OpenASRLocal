@@ -2,6 +2,8 @@
 
 **English** | [简体中文](testing.zh-CN.md)
 
+`ui/desktop-window` requires WebView2 on Windows or system Python GI and WebKitGTK 4.1 under Xvfb on Linux. It checks the real renderer's authenticated task-list request and keeps the key off the command line. Browser fallback does not count. The `bundle --target` unit fixture serves platform-specific wheels over local HTTP and inspects the exported manifest for all three destinations.
+
 Development/release acceptance follows this and [executable scenarios](../tests/functional/manifest.json). Run from this repository alone, without parent/other-product sources/interpreters.
 
 ## Repository-local tests

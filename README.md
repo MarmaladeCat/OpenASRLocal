@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**1.0.0** · Local model download, loading, and inference service. Provides model-management HTTP, recognition HTTP, and a DashScope-compatible WebSocket subset. Portal adapts it to the unified client protocol. This is not a desktop recorder or notes application.
+**1.1.0** · Local model download, loading, and inference service. Provides model-management HTTP, recognition HTTP, and a DashScope-compatible WebSocket subset. Portal adapts it to the unified client protocol. This is not a desktop recorder or notes application.
 
 [Source on GitHub](https://github.com/MarmaladeCat/OpenASRLocal) · [Service and downloader packages](https://github.com/MarmaladeCat/OpenASRLocal/releases)
 
@@ -35,9 +35,9 @@ is an on-demand extraction of the same workflow; it does not require or register
 - **Develop/deliver:** [development/releases](docs/development.md).
 - **Verify:** [testing requirements](docs/testing.md).
 - **Compare models:** [FLEURS local-model scores and historical online references](docs/fleurs-200/README.md).
-- **Changes:** [1.0.0 release notes](docs/release.md).
+- **Changes:** [1.1.0 release notes](docs/release.md).
 
-Inference environments use Python 3.12. Linux DEB and Windows MSI service installers include private Python; the standalone downloader uses separate Windows amd64, Linux amd64 and Linux arm64 ZIPs. Container variants are also available. Models and optional CPU/CUDA inference environments remain separate. The `/admin` console needs no desktop, Electron or Node on the server.
+Inference environments use Python 3.12. Linux DEB and Windows MSI service installers include private Python; the standalone downloader uses separate Windows amd64, Linux amd64 and Linux arm64 ZIPs. Container variants are also available. Models and optional CPU/CUDA inference environments remain separate. The `/admin` console needs no desktop or Node on the server.
 
 `/admin` and `/settings` share a bilingual sidebar for status, model selection/settings, access keys
 and themes. Environments follow the selected model; independently revocable recognition keys connect Portal.

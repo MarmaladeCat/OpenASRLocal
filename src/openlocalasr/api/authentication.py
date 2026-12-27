@@ -42,6 +42,13 @@ class BrowserAuth:
     async def handle(self, request):
         self.origin(request)
         action = request.match_info["action"]
+        device = request.headers.get("X-Settings-Device")
+        remember = request.headers.get("X-Settings-Remember") == "1"
+        if (device or remember) and (
+            not loopback(request.remote) or not loopback(request.url.host)
+            or "Origin" in request.headers or "Sec-Fetch-Site" in request.headers
+        ):
+            raise AuthError("Local launcher required", 403, "FORBIDDEN")
         if action == "status":
             initialized = self.auth.initialized()
             result = {"initialized": initialized, "passwordMinLength": 12}
@@ -75,9 +82,12 @@ class BrowserAuth:
         if action == "setup":
             result = await asyncio.to_thread(self.auth.setup, body.get("password"))
         elif action == "login":
-            result = await asyncio.to_thread(self.auth.login, body.get("password"))
+            result = (self.auth.desktop_login(device) if device else
+                      await asyncio.to_thread(self.auth.login, body.get("password")))
         elif action == "password":
             result = await asyncio.to_thread(self.auth.change, body.get("currentPassword"), body.get("password"))
         else:
             raise web.HTTPNotFound()
+        if remember and not device and action in ("setup", "login"):
+            result["deviceToken"] = self.auth.remember(result["token"])
         return web.json_response(result, status=201 if action == "setup" else 200)

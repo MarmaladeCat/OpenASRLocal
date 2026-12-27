@@ -253,6 +253,7 @@ async function api(path, method = 'GET', body, signal) {
   const response = await pageConnection.request(path, {method, signal, isCurrent:() => current === generation,
     authentication:path.startsWith('/v1/admin/auth/'),
     longOperation:path === '/v1/offline/packages/path', cache: 'no-store', headers: {Authorization: 'Bearer ' + key,
+    ...(path.startsWith('/v1/admin/auth/') ? window.settingsAccess?.headers : {}),
     ...(body === undefined ? {} : {'Content-Type': 'application/json'})}, body: body === undefined ? undefined : JSON.stringify(body)});
   const data = await response.json();
   if (current !== generation || signal?.aborted) throw new DOMException('Session changed', 'AbortError');
@@ -828,7 +829,7 @@ function render(data) {
   for (const gpu of devices.gpus) $('devices').append(card(gpu.name, `GPU ${gpu.index} · ${gpu.memory_mib} MiB · ${gpu.uuid}`));
   if (!devices.gpus.length) $('devices').append(card('GPU', t('noGPU')));
   renderDeployments(); renderModels(); renderKeys(keys.keys); renderBenchmarks();
-  $('endpoint').textContent = location.origin;
+  $('endpoint').textContent = window.settingsAccess?.serviceOrigin || location.origin;
   $('modelsDirectory').textContent = models.models_directory;
   renderImports(data[5]);
 }

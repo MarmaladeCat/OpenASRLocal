@@ -6,7 +6,7 @@ Standalone launchers preserve explicitly configured `SSL_CERT_FILE` / `SSL_CERT_
 host's trusted roots. On a minimal host with no trusted roots, they use the Mozilla CA bundle
 already included with private pip. HTTPS certificate verification remains enabled.
 
-OpenLocalASR 1.0.0 separates the private Python service runtime, model files and independently
+OpenLocalASR 1.1.0 separates the private Python service runtime, model files and independently
 installed inference environments. The Linux DEB and Windows MSI include private Python.
 The service includes the complete downloader workflow. Use the standalone ZIP when preparing
 resources on another machine, matching the online preparation machine's OS/architecture.
@@ -75,12 +75,12 @@ Online downloads require outbound DNS/HTTPS. Docker `--network none` prevents th
 browser reachability. A model's offline-loading setting concerns inference weights, not explicit
 administrator downloads.
 
-Extract `OpenLocalASR-Downloader-only_1.0.0_<os>_<arch>.zip` on an online machine.
+Extract `OpenLocalASR-Downloader-only_1.1.0_<os>_<arch>.zip` on an online machine.
 Choose `windows_amd64`, `linux_amd64` or `linux_arm64`. Each ZIP has one runtime and one launcher:
 `downloader.cmd` (Windows) or `downloader.sh` (Linux), one bilingual
 `README.txt`, and `app/` with private Python, dependencies and licenses. Keep the whole directory.
 No system Python or running LocalASR service is needed. Double-click the Windows launcher or
-run `sh downloader.sh` on Linux to open the browser. Jobs/cache default to `LocalASREnv-0.15.0/`
+run `sh downloader.sh` on Linux. With no arguments the launcher opens a system WebView with browser fallback. Jobs/cache default to `LocalASREnv-0.15.0/`
 beside the launchers. Download settings can save a different absolute target directory.
 `app/python/` contains only the selected platform's Python and dependencies.
 Run it in the foreground as needed, not through systemd/SCM or an automatic-restart service.
@@ -129,8 +129,7 @@ downloader.cmd --host 0.0.0.0 --port 10096
 ```
 
 No subcommand starts the WebUI. `--help` and `web --help` list `--host`, `--port` and other options;
-both address and port are launch-time settings. `--open-browser` opens the generated
-URL. Source users run `python scripts/downloader.py` with Python 3.12 and
+both address and port are launch-time settings. With custom arguments, add `--desktop` for a window or `--open-browser` for a browser. Closing the window leaves the queue running; use **Quit downloader** to stop it. Source users run `python scripts/downloader.py` with Python 3.12 and
 `--product-wheel <matching-release-wheel>` to prepare environments.
 
 The default listener is **127.0.0.1:10096**. `--host` accepts an interface IP/hostname; use
@@ -325,9 +324,7 @@ the named directories can also contain complete files downloaded manually.
 
 ### Customize an environment
 
-Prepare dependencies using **CPython 3.12 on the target OS and architecture**. Linux preparation
-must use a glibc baseline no newer than the destination. A matching native release/private Python
-is recommended. Environment preparation does not support cross-platform resolution.
+For `bundle --recipe`, choose `--target windows-amd64`, `--target linux-amd64` or `--target linux-arm64`. For example, the command below prepares a Windows package even on Linux. Use Python 3.12 and a matching product wheel. The downloader resolves and checks the target wheels, leaving installation to the destination when the host is incompatible. Without `--target`, the CLI uses the preparation machine's OS, architecture and Python; its Linux glibc must be no newer than the destination's. Omit `--target` for weights alone. Embedded service downloads always target the service host.
 
 Example recipe (also in [examples](../examples/offline-whisper-cpu.json)):
 
@@ -362,8 +359,8 @@ Use the matching **OpenLocalASR wheel from the release's `wheels/` directory**:
 ```bash
 python scripts/downloader.py bundle \
   --model whisper_small --models-dir ./runtime/downloaded-models \
-  --recipe examples/offline-whisper-cpu.json \
-  --product-wheel ./wheels/openlocalasr-1.0.0-py3-none-any.whl \
+  --recipe examples/offline-whisper-cpu.json --target windows-amd64 \
+  --product-wheel ./wheels/openlocalasr-1.1.0-py3-none-any.whl \
   --work-dir ./.cache/offline-work --output ./runtime/whisper-with-dependencies.zip \
   --tsinghua
 ```
