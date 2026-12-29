@@ -7,12 +7,6 @@
   color: var(--text); background: var(--subtle);
 }
 :root[data-mode='dark'] { color-scheme: dark; --bg: #1b2030; --subtle: #131824; --line: #343d53; --text: #e7ecf6; --muted: #a4b0c6; --accent: #a5adff; --active: #303955; --error: #fda4af; --success: #6ee7b7; --success-bg: #193b32; }
-:root[data-theme='github'] { --bg: #fff; --subtle: #f6f8fa; --line: #d0d7de; --text: #1f2328; --muted: #656d76; --accent: #0969da; --active: #ddf4ff; }
-:root[data-theme='github'][data-mode='dark'] { --bg: #0d1117; --subtle: #161b22; --line: #30363d; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --active: #172d45; }
-:root[data-theme='nord'] { --bg: #eceff4; --subtle: #e5e9f0; --line: #c2cbd9; --text: #2e3440; --muted: #596579; --accent: #405f87; --active: #d8e4ef; }
-:root[data-theme='nord'][data-mode='dark'] { --bg: #2e3440; --subtle: #3b4252; --line: #4c566a; --text: #eceff4; --muted: #b9c6da; --accent: #91cedf; --active: #434c5e; }
-:root[data-theme='rose-pine'] { --bg: #faf4ed; --subtle: #fffaf3; --line: #e5dacf; --text: #575279; --muted: #645f7d; --accent: #93425c; --active: #f2dfdf; }
-:root[data-theme='rose-pine'][data-mode='dark'] { --bg: #191724; --subtle: #26233a; --line: #403d52; --text: #e0def4; --muted: #a09bb7; --accent: #ebbcba; --active: #403040; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }

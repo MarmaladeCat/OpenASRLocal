@@ -62,6 +62,8 @@ async function main() {
     const exportDirectory = path.join(data,'chosen export 中文');
     await page.locator('#targetDirectory').fill(exportDirectory);
     await page.locator('#nextModels').click();
+    await page.locator('#search').fill('Quantized');
+    assert.match(await page.locator('#products').innerText(), /WeNet WenetSpeech · Quantized/);
     await page.locator('#search').fill('Qwen3-ASR 0.6B');
     assert.deepEqual(await page.locator('#products .card').evaluateAll(cards=>cards.map(c=>c.dataset.model)),['qwen3_asr_06b']);
     await page.screenshot({path:path.join(data,'qwen-cuda.png'),fullPage:true});
@@ -77,7 +79,9 @@ async function main() {
       assert.equal(await page.evaluate(()=>document.activeElement.dataset.model),model);
     }
     assert.equal(await page.locator('#products .selected').count(),2);
+    assert.doesNotMatch(await page.locator('#products').innerText(), /\p{Script=Han}/u);
     await page.locator('#locale').selectOption('zh');
+    assert.match(await page.locator('#products').innerText(), /WeNet WenetSpeech · 量化/);
     assert.equal(await page.locator('#cartCount').textContent(),'2');
     assert.equal(await page.locator('#backend').inputValue(),'cpu');
     await page.locator('#locale').selectOption('en');

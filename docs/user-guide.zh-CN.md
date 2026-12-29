@@ -50,6 +50,8 @@ msiexec /i OpenLocalASR_1.1.0_windows_amd64.msi
 
 本机窗口在 Windows 使用 WebView2（源码安装：`pip install -e ".[desktop]"`），在 Linux 使用 WebKitGTK 4.1（Debian 安装 `python3-gi` 和 `gir1.2-webkit2-4.1`）。组件不可用时尝试默认浏览器，也可设置 `OPENASR_UI=browser` 优先使用浏览器。
 
+浏览器检测到大写锁定已开启时，会在登录或修改密码按钮上方提示。下载器在代理输入框旁显示相同提示。
+
 访问 `http://127.0.0.1:10095/admin`（或 `/settings`），首次设置并确认 12–1024 字符的管理密码，以后登录即可。
 配置不放 Key，私有 SQLite 数据库仅保存凭据哈希。管理会话有效期 30 分钟，退出/重启失效。然后：
 
@@ -87,7 +89,7 @@ msiexec /i OpenLocalASR_1.1.0_windows_amd64.msi
 
 网页修改原子保存，重启后恢复。更新/删除先等待现有会话结束；关闭浏览器不影响服务和推理。
 空安装以 unconfigured 启动，不自动下载模型。页面支持中英文。
-“外观”提供 Material/GitHub/Nord/Rosé Pine 主题及浅色/深色/跟随系统模式；偏好保存在浏览器，
+“外观”提供 默认和已导入的主题及浅色/深色/跟随系统模式；偏好保存在浏览器，
 不改变模型配置。详见[管理说明](administration.zh-CN.md)。
 
 `cpu` 选择 CPU；`cuda:0` 或 `cuda:GPU-...` 选择可见 NVIDIA 设备。逗号分隔多个设备创建独立副本，
@@ -169,8 +171,8 @@ Qwen3-ASR 0.6B 请使用[下载器](offline-packages.zh-CN.md)准备。已有 Tr
 
 Linux x86-64 模型目录使用 `bash scripts/setup.sh --cuda`（CPU 省略 `--cuda`）；四款原生 WeNet 模型需要 `bash scripts/build-wenet.sh` 构建的运行时。CLI 设备策略为 `cpu`、`single`、`all` 或逗号分隔的可见卡序号/UUID。每张选中卡加载一个独立副本，可并行服务不同请求。`/settings` 选择已安装 ASR；`/admin` 还可配置部署与队列。Qwen 的 `06b`/`17b` ID 使用独立 qwen-asr 引擎与权重，而 `_0_6b`/`_1_7b` 使用模型目录的 Transformers 环境。Zipformer 原有四个核心文件仍可识别，解码热词还需固定版本的 `bpe.vocab`。
 
-## 主题商店
+## 管理主题
 
-商店提供经典蓝、GitHub、冰川蓝、松木玫瑰、常青、宣纸、潮墨、竹影和紫藤。经典蓝对应 LocalASR 管理页的默认配色。将同一份 `.json.openasr_theme` 文件分别安装到独立下载器、Input 和 Portal，即可在这些界面上使用相同的亮暗配色。
+在各软件中分别导入同一份 `.json.openasr_theme` 文件，即可使用相同的亮暗配色。
 
-从“管理页 → 外观，或独立下载器顶部”打开“主题商店”。点“预览”试色，关闭商店取消预览；点“安装”立即启用。也可以选择“从文件安装”，导入官网主题或自制的 OpenASR v1 JSON（最大 16 KiB，最多 32 款）。同名不同配色需改名。“使用”切换，“移除”卸载，“恢复内置配色”保留已安装主题。亮暗模式独立切换。主题保存在当前浏览器或系统 WebView 的站点数据中；更换端口或清理数据后需要重新安装。
+在“外观”或独立下载器顶部打开“管理主题”。初次使用只有默认配色。点击“导入主题”，手动选择本地文件。同一浏览器的当前站点最多保存 32 款 OpenASR Theme v1 主题，单个文件最大 16 KiB。“使用”切换主题，“删除”移除导入的副本；若正在使用则恢复默认。原始文件和明暗偏好会保留。

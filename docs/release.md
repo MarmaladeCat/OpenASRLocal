@@ -4,7 +4,9 @@
 
 Independent shared ASR service **1.1.0**, public protocol v1. Product versions are independent.
 
-Local and remote settings now start on demand. Sign in with a password and use Exit settings to close the temporary listener. The theme gallery accepts OpenASR Theme v1 files with both light and dark palettes.
+**Exit settings** stops the temporary listener, displays a confirmation and closes the local settings window after two seconds. Recognition continues. **Manage themes** starts with a default palette. Import a local theme file, switch palettes or delete imported copies.
+
+Model names, searches and benchmark labels follow the selected interface language in the console and downloader. Model IDs stay the same in both languages. The remote settings link dialog follows the desktop language (Chinese or English).
 
 Native Windows and Linux installations include an on-demand management window. The standalone downloader opens a window by default; `bundle --target` selects Windows x64, Linux x64 or Linux ARM64 independently of the download machine. Source archive verification streams to disk before publishing the file.
 
@@ -134,7 +136,7 @@ exports and shared caches. The default `LocalASREnv-0.15.0/` directory is retain
 - Headless service with English/Chinese `/admin`, authenticated management, persistent deployments
   and default selection, model downloads, runtime installation/checks and device/status inspection.
 - Shared `/admin` and `/settings` sidebar console: status, model selection/settings, access/keys and
-  appearance. Four themes support light/dark/system modes. Model-owned environment/precision options
+  appearance. Themes support light/dark/system modes. Model-owned environment/precision options
   prevent unrelated engine selection; managed environment installation follows the selected model.
 - Named recognition keys for Portal with one-time token display, digest-only persistence, rename,
   disable/re-enable and permanent revocation. Recognition keys cannot administer the service.

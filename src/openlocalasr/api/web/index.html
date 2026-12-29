@@ -4,7 +4,8 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>OpenLocalASR</title>
   <script src="/admin/settings-access.js"></script>
-  <link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/connection.js"></script><script defer src="/admin/app.js"></script>
+  <link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/connection.js"></script>
+  <script defer src="/admin/model-labels.js"></script><script defer src="/admin/app.js"></script>
 </head>
 <body>
 <div class="shell">
@@ -161,10 +162,9 @@
       <section id="page-appearance" role="tabpanel" aria-labelledby="tab-appearance" hidden>
         <div class="page-heading"><h2 data-i="appearance">Appearance</h2><p data-i="appearanceHelp">Theme and display preferences apply to this browser and are remembered locally.</p></div>
         <div class="editor-card grid">
-          <label><span data-i="theme">Theme</span><select id="theme"><option value="material">Material</option><option value="github">GitHub</option><option value="nord">Nord</option><option value="rose-pine">Rosé Pine</option></select></label>
+          <label><span data-i="theme">Theme</span><button type="button" data-theme-store="local" translate="no">Manage themes</button></label>
           <label><span data-i="colorMode">Color mode</span><select id="colorMode"><option value="system" data-i="system">Follow system</option><option value="light" data-i="light">Light</option><option value="dark" data-i="dark">Dark</option></select></label>
         </div>
-        <button type="button" data-theme-store="local" translate="no">Themes</button>
         <div class="info-card"><h3 data-i="preview">Preview</h3><span class="badge" data-i="ready">Ready</span></div>
       </section>
     </main>

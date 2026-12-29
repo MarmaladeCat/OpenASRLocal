@@ -331,7 +331,7 @@ function benchmark(item) {
   if (!item.benchmark) return details(t('benchmark'), [node('p', t('noBenchmark'), 'small')]);
   const b = item.benchmark;
   return details(t('benchmark'), [
-    facts([['CER · 中文', metric(b.CER, true)], ['WER · English', metric(b.WER, true)],
+    facts([[`CER · ${lang('zh')}`, metric(b.CER, true)], [`WER · ${lang('en')}`, metric(b.WER, true)],
       [t('quietWer'), metric(b.quiet_WER, true)], ['RTF', metric(b.RTF, false, 3)],
       [t('first'), metric(b.first)], [t('tail'), metric(b.tail)],
       [t('success'), `${b.ok} / ${b.count}`], [t('emptyResults'), String(b.empty)]]),
@@ -531,14 +531,14 @@ function renderCatalog() {
   $('products').replaceChildren();
   const families = new Map(catalog.map(item => [item.id, [item]]));
   for (const [family, adapters] of families) {
-    const matches = adapters.filter(m => `${m.title} ${m.id} ${m.runtime} ${m.environment.title}`.toLowerCase().includes(query) &&
+    const matches = adapters.filter(m => `${modelTitle(m)} ${m.id} ${m.runtime} ${m.environment.title}`.toLowerCase().includes(query) &&
       (category === 'all' || m.category === category) && (!language || m.languages.codes.includes(language)));
     if (!matches.length) continue;
     const item = matches.find(m => selected.has(m.id)) || matches.find(m => m.id === variants.get(family)) || matches.find(m => m.id === family) || matches[0];
     const chosen = selected.has(item.id), card = node('article', undefined, 'card' + (chosen ? ' selected' : ''));
     card.dataset.model = item.id; card.dataset.category = item.category;
     const heading = node('div', undefined, 'model-heading'), identity = node('div');
-    const title = node('h3'); title.append(resourceLabel('model', item.title));
+    const title = node('h3'); title.append(resourceLabel('model', modelTitle(item)));
     identity.append(title);
     heading.append(identity, node('span', t(item.category + 'Badge'), 'tag realtime-' + item.category)); card.append(heading);
     if (adapters.length > 1) {
@@ -551,7 +551,7 @@ function renderCatalog() {
     card.append(facts([[t('environment'), item.environment.title],
       [t('languages'), item.languages.codes.slice(0, 5).map(lang).join(' / ') + (item.languages.codes.length > 5 ? ` · ${item.languages.codes.length}` : '')],
       [t('modelBytes'), exact(item.inventory?.download_bytes)]]));
-    if (item.benchmark) card.append(facts([['CER · 中文', metric(item.benchmark.CER, true)], ['WER · English', metric(item.benchmark.WER, true)], ['RTF', metric(item.benchmark.RTF, false, 3)]], 'score-strip'));
+    if (item.benchmark) card.append(facts([[`CER · ${lang('zh')}`, metric(item.benchmark.CER, true)], [`WER · ${lang('en')}`, metric(item.benchmark.WER, true)], ['RTF', metric(item.benchmark.RTF, false, 3)]], 'score-strip'));
     if (!item.benchmark) card.append(facts([['CER / WER / RTF', t('unknown')]]));
     card.setAttribute('role', 'button'); card.tabIndex = 0; card.setAttribute('aria-pressed', String(chosen));
     const toggle = () => { if (chosen) selected.delete(item.id); else selected.add(item.id); invalidate(); };
@@ -563,7 +563,7 @@ function renderCatalog() {
   $('cartCount').textContent = selected.size; $('cart').replaceChildren();
   for (const id of selected) {
     const item = catalog.find(m => m.id === id), row = node('article', undefined, 'cart-card');
-    const title = node('h3'); title.append(resourceLabel('model', item?.title || id));
+    const title = node('h3'); title.append(resourceLabel('model', item ? modelTitle(item) : id));
     row.append(title, node('p', id, 'model-id'),
       node('span', t(item.category + 'Badge'), 'tag realtime-' + item.category),
       resourceLabel('environment', item.environment.title), node('strong', size(item.inventory?.download_bytes)),
@@ -747,8 +747,9 @@ function renderJobs() {
       $('jobBody').querySelector('.stage-track button[aria-pressed="true"]')?.focus({preventScroll:true});
     }, 'job-select job-head');
     head.dataset.control = 'open-' + job.id;
-    head.setAttribute('aria-label', t('viewTask') + ' · ' + job.plan.models.map(m => m.title).join(' · '));
-    head.append(node('h3', job.plan.models.map(m => m.title).join(' · ')), node('span', t(job.status) + (job.status === 'running' ? ' · ' + t(job.state === 'retrying' ? 'retrying' : job.phase) : ''), 'status-badge ' + job.status));
+    const title = job.plan.models.map(modelTitle).join(' · ');
+    head.setAttribute('aria-label', t('viewTask') + ' · ' + title);
+    head.append(node('h3', title), node('span', t(job.status) + (job.status === 'running' ? ' · ' + t(job.state === 'retrying' ? 'retrying' : job.phase) : ''), 'status-badge ' + job.status));
     el.append(head, resourceCounts(job), stageTrack(job), jobProgress(job));
     showExport(el, job);
     if (job.error) el.append(node('p', job.error, 'error'));
@@ -861,7 +862,7 @@ function verificationPanel(job) {
     const sources = [...new Set(model.inventory.files.map(file => safeSource(file.source || file.url)).filter(value => value !== '—'))];
     const repository = model.repository.includes('://') ? safeSource(model.repository) : model.repository;
     const isModelScope = model.runtime === 'funasr' || !model.repository;
-    const item = details(model.title, [facts([[t('source'), [repository, model.inventory.kind === 'cached' ? safeSource('cache') : '', ...sources].filter(Boolean).join(' · ')],
+    const item = details(modelTitle(model), [facts([[t('source'), [repository, model.inventory.kind === 'cached' ? safeSource('cache') : '', ...sources].filter(Boolean).join(' · ')],
       [isModelScope ? 'ModelScope' : 'HF endpoint', isModelScope ? 'https://modelscope.cn' : safeSource(job.network?.hf_endpoint)],
       [t('version'), model.inventory.files[0]?.revision || model.revision]]), filesTable(model.inventory.files)]); item.dataset.detail = 'files-' + model.id; panel.append(item);
   }
@@ -875,7 +876,7 @@ function componentCard(job, component) {
   const item = node('div', undefined, 'component'), state = componentState(job, component), total = component.total || component.bytes;
   item.dataset.component = `${component.group}:${component.name}`; item.dataset.state = state;
   const head = node('div', undefined, 'component-head');
-  head.append(node('strong', component.title || component.name), node('span', t(state === 'pending' && job.plan.prepared ? 'transferPending' : state), 'status-badge ' + state));
+  head.append(node('strong', component.group === 'models' ? modelTitle(component) : component.title || component.name), node('span', t(state === 'pending' && job.plan.prepared ? 'transferPending' : state), 'status-badge ' + state));
   item.append(head);
   if (component.version) item.append(node('p', component.version, 'small'));
   item.append(meter(state, component.received, total, component.name),
@@ -899,7 +900,7 @@ function renderJobDetail() {
     el.append(node('h3', t('snapshot')), facts([[t('pypi'), safeSource(job.network?.index_url)],
       [t('hfSource'), safeSource(job.network?.hf_endpoint)], [t('torchIndex'), safeSource(job.network?.torch_index)],
       [t('connectionMode'), t({proxy:'explicitProxy',environment:'environmentProxy'}[job.network?.connection] || 'direct')]]));
-    for (const model of job.plan.models) el.append(node('h3', model.title), facts([[t('model'), model.id], [t('environment'), model.runtime]]));
+    for (const model of job.plan.models) el.append(node('h3', modelTitle(model)), facts([[t('model'), model.id], [t('environment'), model.runtime]]));
   }
   if (stage === 1) el.append(verificationPanel(job));
   if (stage === 2) {
@@ -987,7 +988,7 @@ function renderConfirmation() {
   for (const id of selected) {
     const item = catalog.find(item => item.id === id);
     const device = item?.execution.devices.includes($('backend').value) ? $('backend').value : 'cpu';
-    $('confirmationBody').append(node('p', `${item?.title || id} · ${device.toUpperCase()}`));
+    $('confirmationBody').append(node('p', `${item ? modelTitle(item) : id} · ${device.toUpperCase()}`));
   }
   $('confirmTask').disabled = !selected.size || !targetValue();
 }
@@ -1006,6 +1007,7 @@ $('quit').onclick = () => perform($('quit'), async () => {
   await api('/api/quit', 'POST', {}); stopped = true;
   for (const el of document.querySelectorAll('button,input,select,textarea')) el.disabled = true;
   closeSources(); stopSounds(); pageConnection.close(t('closed'));
+  setTimeout(() => window.close(), 2000);
 });
 for (const id of ['search','category','languageFilter']) $(id).addEventListener(id === 'search' ? 'input' : 'change', renderCatalog);
 $('includeEnvironments').onchange = invalidate;
@@ -1114,7 +1116,7 @@ if (embedded) {
     }
     if (['en','zh'].includes(data.locale)) locale = data.locale;
     if (['light','dark'].includes(data.mode)) document.documentElement.dataset.mode = data.mode;
-    document.documentElement.dataset.theme = data.theme || 'material'; translate();
+    translate();
     sizeInventories();
     reportHeight();
     if (data.view) openView(data.view, data.id, data.stage, data.models)

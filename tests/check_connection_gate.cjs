@@ -9,6 +9,7 @@ function harness() {
   const elements={connection:{hidden:false},connectionMessage:{textContent:''},
     connectionRetry:{addEventListener:(name,fn)=>events['retry-'+name]=fn}};
   const document={hidden:false,documentElement:{lang:'en',dataset:{}},
+    createElement:()=>({setAttribute(){},remove(){}}),
     getElementById:id=>elements[id],querySelectorAll:()=>[content],
     addEventListener:(name,fn)=>events[name]=fn};
   const context={document,AbortController,DOMException,console,

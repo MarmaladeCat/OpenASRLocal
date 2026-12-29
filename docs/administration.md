@@ -108,7 +108,7 @@ Installing CUDA packages on a machine without a GPU is preparation only, not CUD
   preserves its interpreter while the model stays unchanged. An explicit incompatible runtime must be
   changed before saving. Leaving both blank in a local configuration uses the service interpreter
   (including engines bundled in its package). Explicit managed runtime names remain validated for compatibility.
-- **Appearance:** Material, GitHub, Nord and Rosé Pine themes with light/dark/system modes.
+- **Appearance:** default and imported themes with light/dark/system modes.
   Language and appearance preferences stay in this browser; navigation and language changes retain form drafts.
 
 ### Imported environments and GPU selectors

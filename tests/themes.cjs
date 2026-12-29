@@ -1,16 +1,13 @@
 const assert = require('node:assert/strict');
 
-module.exports = async page => {
+module.exports = async (page, keep = false) => {
   const dialog = page.locator('dialog.theme-store');
   const open = page.locator('[data-theme-store]');
   const accent = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--accent'));
   const original = await accent();
   await open.click();
-  await dialog.getByRole('button', { name: /^(Preview|预览)$/ }).first().click();
-  assert.notEqual(await accent(), original);
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--accent'));
-  await open.click();
+  assert.equal(await dialog.locator('strong').count(), 1);
+  assert.equal(await dialog.locator('a, input[type=url]').count(), 0);
   const install = theme => dialog.locator('input[type=file]').setInputFiles({
     name: 'test.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(theme))
   });
@@ -24,11 +21,22 @@ module.exports = async page => {
   await dialog.getByText('Cocoa', { exact: true }).waitFor();
   const mode = await page.locator('html').getAttribute('data-mode');
   assert.equal(await accent(), theme[mode || 'light'].accent);
-  const remove = () => dialog.getByRole('button', { name: /^(Remove|移除)$/ }).first().click();
-  await remove();
+  const use = () => dialog.getByRole('button', { name: /^(Use|使用)$/ }).first().click();
+  await use(); // Default theme
   assert.equal(await accent(), original);
-  await dialog.getByRole('button', { name: /^(Install|安装)$/ }).first().click();
+  await dialog.getByRole('button', { name: /^(Preview|预览)$/ }).click();
   assert.notEqual(await accent(), original);
-  await remove();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--accent'));
+  await open.click();
+  await use(); // Imported theme
+  assert.notEqual(await accent(), original);
+  await dialog.getByRole('button', { name: /^(Delete|删除)$/ }).click();
+  assert.equal(await accent(), original);
+  assert.equal(await dialog.locator('strong').count(), 1);
+  if (keep) {
+    await install(theme);
+    await dialog.getByText('Cocoa', { exact: true }).waitFor();
+  }
   await dialog.getByRole('button', { name: /^(Close|关闭)$/ }).click();
 };

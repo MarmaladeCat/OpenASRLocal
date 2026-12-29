@@ -569,8 +569,8 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
     async def page(request):
         filename = {prefix + "/": "index.html", prefix + "/app.js": "app.js",
                     prefix + "/style.css": "style.css", prefix + "/themes.js": "themes.js",
-                    prefix + "/connection.js": "connection.js"}[request.path]
-        asset = assets.parent / "web" / filename if filename in ("connection.js", "themes.js") else assets / filename
+                    prefix + "/connection.js": "connection.js", prefix + "/model-labels.js": "model-labels.js"}[request.path]
+        asset = assets.parent / "web" / filename if filename in ("connection.js", "themes.js", "model-labels.js") else assets / filename
         return web.FileResponse(asset, headers={
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -702,7 +702,7 @@ def register_download_routes(app, queue, *, prefix="", shutdown=None, imports=No
     async def cleanup(app):
         await queue.close()
 
-    for path in ("/", "/app.js", "/style.css", "/connection.js", "/themes.js"):
+    for path in ("/", "/app.js", "/style.css", "/connection.js", "/themes.js", "/model-labels.js"):
         app.router.add_get(prefix + path, page)
     app.router.add_get(prefix + "/api/catalog", catalog)
     app.router.add_get(prefix + "/api/settings", settings)
@@ -762,6 +762,7 @@ async def serve(args):
     key, shutdown = secrets.token_urlsafe(32), asyncio.Event()
     queue = open_queue(args.work_dir, wheel)
     runner = web.AppRunner(create_downloader_app(queue, key, shutdown), access_log=None)
+    windows = []
     await runner.setup()
     try:
         site = web.TCPSite(runner, args.host, args.port)
@@ -783,13 +784,17 @@ async def serve(args):
                   "keep the port and key.", flush=True)
         if args.desktop:
             from ..desktop_window import open_window
-            if not await asyncio.to_thread(open_window, url, "OpenLocalASR Downloader"):
+            if not await asyncio.to_thread(open_window, url, "OpenLocalASR Downloader", None, windows.append):
                 await asyncio.to_thread(webbrowser.open, url)
         elif args.open_browser:
             await asyncio.to_thread(webbrowser.open, url)
         if os.name != "nt":
             asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, shutdown.set)
         await shutdown.wait()
+        if windows:
+            from ..desktop_window import window_command
+
+            window_command(windows[0], "close")
     finally:
         if os.name != "nt":
             asyncio.get_running_loop().remove_signal_handler(signal.SIGTERM)

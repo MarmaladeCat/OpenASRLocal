@@ -243,9 +243,10 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
     async def authentication(request, handler):
         try:
             if request.path not in PUBLIC | {"/health", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css", "/",
-                                            "/admin/connection.js", "/admin/themes.js", "/admin/settings-access.js",
+                                            "/admin/connection.js", "/admin/themes.js", "/admin/settings-access.js", "/admin/model-labels.js",
                                             "/admin/downloads/", "/admin/downloads/app.js",
-                                            "/admin/downloads/style.css", "/admin/downloads/themes.js", "/admin/downloads/connection.js"}:
+                                            "/admin/downloads/style.css", "/admin/downloads/themes.js", "/admin/downloads/connection.js",
+                                            "/admin/downloads/model-labels.js"}:
                 authorization = request.headers.get("Authorization", "")
                 token = authorization[7:] if authorization.startswith("Bearer ") else ""
                 management = auth.authorized(token) if auth else bool(api_key and secrets.compare_digest(token.encode(), api_key.encode()))
@@ -439,7 +440,8 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
     async def admin_page(request):
         assets = Path(__file__).with_name("web")
         filename = {"/admin/app.js": "app.js", "/admin/style.css": "style.css", "/admin/settings-access.js": "settings-access.js",
-                    "/admin/connection.js": "connection.js", "/admin/themes.js": "themes.js"}.get(request.path, "index.html")
+                    "/admin/connection.js": "connection.js", "/admin/themes.js": "themes.js",
+                    "/admin/model-labels.js": "model-labels.js"}.get(request.path, "index.html")
         response = web.FileResponse(assets / filename)
         response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -634,7 +636,7 @@ def create_app(manager, api_key=None, punctuation="auto", administration=None, e
 
     app.router.add_get("/health", health)
     for path in ("/", "/settings", "/admin", "/admin/", "/admin/app.js", "/admin/style.css",
-                 "/admin/connection.js", "/admin/themes.js", "/admin/settings-access.js"):
+                 "/admin/connection.js", "/admin/themes.js", "/admin/settings-access.js", "/admin/model-labels.js"):
         app.router.add_get(path, admin_page)
     app.router.add_get("/v1/keys", keys)
     app.router.add_post("/v1/keys", keys)

@@ -39,6 +39,11 @@ async function main(){
     await page.goto(address+'/settings');
     await page.locator('#locale').selectOption('en');
     await page.waitForFunction(()=>!document.querySelector('#loginButton').disabled);
+    await page.locator('#key').focus();
+    await page.locator('#key').dispatchEvent('keydown', {modifierCapsLock:true});
+    assert.match(await page.locator('#loginButton').evaluate(el=>el.previousElementSibling.textContent), /Caps Lock|大写锁定/);
+    await page.locator('#key').dispatchEvent('keyup', {modifierCapsLock:false});
+    assert.equal(await page.locator('#loginForm small[role=status]').count(), 0);
     const setup=await page.locator('#confirmLabel').isVisible();
     if(child) assert(setup, 'an empty service must ask its owner to create a password');
     if(setup){
@@ -268,7 +273,10 @@ async function main(){
       const details=page.locator('#localModels [data-model=funasr_sensevoice_small] details');
       await details.locator('summary').click();
       await page.locator('#locale').selectOption('en');
+      assert.match(await details.innerText(), /CER · Chinese/);
+      assert.doesNotMatch(await page.locator('#modelList').innerText(), /\p{Script=Han}/u);
       await page.locator('#locale').selectOption('zh');
+      assert.match(await details.innerText(), /CER · 中文/);
       await page.evaluate(()=>refresh());
       assert.match(await details.innerText(),/模型详情[\s\S]*RTF/);
       assert(await selected.locator('details[open]').isVisible());
@@ -308,8 +316,7 @@ async function main(){
     await page.locator('#locale').selectOption('zh');
     assert.equal(await qwen.locator('[name=name]').inputValue(),'browser-qwen');
     await page.locator('#tab-appearance').click();
-    await require('./themes.cjs')(page);
-    await page.locator('#theme').selectOption('github');
+    await require('./themes.cjs')(page, true);
     await page.locator('#colorMode').selectOption('dark');
     assert.equal(await page.locator('html').getAttribute('data-mode'),'dark');
     await page.locator('#tab-deployments').click();
@@ -436,7 +443,7 @@ async function main(){
     await page.locator('.operation-message').filter({hasText:'Invalid management password'}).waitFor();
     assert.equal(await page.locator('#workspace').isVisible(),false);
     await page.reload();
-    assert.equal(await page.locator('html').getAttribute('data-theme'),'github');
+    assert.equal(await page.locator('html').evaluate(el=>el.style.getPropertyValue('--accent')),'#d4af97');
     assert.equal(await page.locator('html').getAttribute('data-mode'),'dark');
     await page.locator('#key').fill(key);await page.locator('#key').press('Enter');
     await page.locator('#workspace').waitFor({state:'visible'});

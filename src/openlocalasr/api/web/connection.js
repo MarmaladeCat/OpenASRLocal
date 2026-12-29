@@ -135,3 +135,25 @@
   timer = setTimeout(() => show(text('The interface did not finish loading. Retry to reload.',
     '界面未能完成加载，请重试重新加载。')), 12000);
 })();
+
+// Both the management page and the standalone downloader load this script.
+(() => {
+  const hint = document.createElement('small');
+  hint.className = 'wide';
+  hint.setAttribute('role', 'status');
+  let locked = false;
+  function update(event) {
+    if (event.getModifierState) locked = event.getModifierState('CapsLock');
+    const field = event.target;
+    if (!locked || !field.matches?.('input[type=password]')) return hint.remove();
+    const action = field.form?.querySelector('#loginButton, .actions');
+    if (action) action.before(hint);
+    else field.after(hint);
+    hint.textContent = document.documentElement.lang.startsWith('zh')
+      ? '大写锁定已开启' : 'Caps Lock is on';
+  }
+  for (const name of ['keydown', 'keyup', 'click', 'focusin'])
+    document.addEventListener(name, update, true);
+  document.addEventListener('focusout', () => hint.remove());
+  window.addEventListener('blur', () => { locked = false; hint.remove(); });
+})();

@@ -20,16 +20,35 @@
     document.close();
     document.body.textContent = message;
   }
+  let exiting = false;
   async function exit() {
+    if (exiting) return;
+    exiting = true;
     const response = await fetch('/_settings/exit', { method: 'POST', headers }).catch(() => null);
     if (!response?.ok) {
+      exiting = false;
       alert(zh() ? '未能确认服务退出，请重试。' : 'Could not confirm shutdown. Try again.');
       return;
     }
     for (const name of [storage, 'openasrportal-admin-session', 'openasrinput-settings-token'])
       sessionStorage.removeItem(name);
-    finish(zh() ? '已退出设置，可以关闭此页面。' : 'Settings closed. You may close this page.');
-    window.close();
+    const chinese = zh();
+    finish('');
+    const notice = document.createElement('section');
+    notice.setAttribute('role', 'status');
+    notice.id = 'settings-closed';
+    const title = document.createElement('h2');
+    title.textContent = chinese ? '设置已关闭' : 'Settings closed';
+    const hint = document.createElement('p');
+    hint.textContent = chinese ? '窗口将在 2 秒后自动关闭。' : 'This window will close in 2 seconds.';
+    notice.append(title, hint);
+    Object.assign(document.body.style, { margin: '0', minHeight: '100vh', display: 'grid',
+      placeItems: 'center', font: '16px system-ui', textAlign: 'center', colorScheme: 'light dark' });
+    document.body.append(notice);
+    setTimeout(() => {
+      window.close();
+      hint.textContent = chinese ? '可关闭此浏览器标签页。' : 'You can close this browser tab.';
+    }, 2000);
   }
   window.settingsAccess = { headers, info, exit };
   document.addEventListener('DOMContentLoaded', async () => {

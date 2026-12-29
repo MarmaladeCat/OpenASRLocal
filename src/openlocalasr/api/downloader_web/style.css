@@ -7,12 +7,6 @@
   color:var(--text); background:var(--subtle);
 }
 :root[data-mode=dark] { color-scheme:dark; --bg:#1b2030; --subtle:#131824; --line:#343d53; --text:#e7ecf6; --muted:#a4b0c6; --accent:#a5adff; --active:#303955; --error:#fda4af; --success:#6ee7b7; --warning:#fcd34d; --rtt-orange:#fdba74; --shadow:none; }
-:root[data-theme=github] { --accent:#0969da; --active:#ddf4ff; }
-:root[data-theme=github][data-mode=dark] { --accent:#58a6ff; --active:#172d45; }
-:root[data-theme=nord] { --accent:#405f87; --active:#d8e4ef; }
-:root[data-theme=nord][data-mode=dark] { --muted:#b9c6da; --accent:#91cedf; --active:#434c5e; }
-:root[data-theme=rose-pine] { --muted:#645f7d; --accent:#93425c; --active:#f2dfdf; }
-:root[data-theme=rose-pine][data-mode=dark] { --accent:#ebbcba; --active:#403040; }
 * { box-sizing:border-box; }
 [hidden] { display:none!important; }
 body { margin:0; height:100dvh; display:flex; flex-direction:column; }

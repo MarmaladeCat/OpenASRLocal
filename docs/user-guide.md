@@ -54,6 +54,8 @@ Use the existing management password. After local password sign-in you can leave
 
 The local window uses WebView2 on Windows (source install: `pip install -e ".[desktop]"`) or WebKitGTK 4.1 on Linux (Debian: `python3-gi`, `gir1.2-webkit2-4.1`). If unavailable, the launcher tries the default browser. Set `OPENASR_UI=browser` to prefer it.
 
+When the browser reports Caps Lock is on, a reminder appears above the sign-in or password change button. The downloader shows the same reminder beside the proxy field.
+
 Open `http://127.0.0.1:10095/admin` (or `/settings`), set and confirm a management password on first launch
 (12–1024 characters), or log in on subsequent visits. Configuration contains no keys; credentials are
 hashed in the private SQLite database. Sessions last 30 minutes and are invalidated on logout/restart.
@@ -109,7 +111,7 @@ By default you can save several named deployments but only the selected one load
 Changes persist atomically and restore on restart. Updating/removing a deployment waits for active
 sessions to drain. Closing the browser leaves service and inference running. An empty installation
 starts unconfigured and downloads nothing. The UI supports English and Simplified Chinese.
-**Appearance** offers Material/GitHub/Nord/Rosé Pine themes and light/dark/system modes. These
+**Appearance** offers default and imported themes and light/dark/system modes. These
 browser-local preferences do not change model settings. See [administration](administration.md).
 
 `cpu` selects CPU; `cuda:0` or `cuda:GPU-...` selects a visible NVIDIA device. A comma-separated
@@ -202,6 +204,6 @@ For the Linux x86-64 catalog use `bash scripts/setup.sh --cuda` (omit `--cuda` f
 
 ## Themes
 
-The gallery offers LocalASR Blue, GitHub, Nord, Rosé Pine, Evergreen, Rice Paper, Tidal Ink, Bamboo and Wisteria. LocalASR Blue matches the default console colors. Install the same `.json.openasr_theme` file separately in the standalone downloader, Input and Portal to use both palettes there.
+Import the same `.json.openasr_theme` file in each application to share its light and dark palettes.
 
-Open Themes from Administration → Appearance or the downloader toolbar. Preview a palette and close to cancel, or Install to apply. Install from file accepts website downloads and custom OpenASR v1 JSON files (16 KiB each, up to 32 themes). Rename conflicting palettes first. Use switches themes, Remove uninstalls, and Restore built-in colors keeps installed palettes. Light/dark mode is independent. Each browser or system WebView stores themes per origin; reinstall after changing ports or clearing site data.
+Open **Manage themes** in Appearance or on the standalone downloader toolbar. New installations start with the default palette. Select **Import theme** and choose a local file. The browser stores up to 32 OpenASR Theme v1 files (16 KiB each) per site. **Use** switches palettes. **Delete** removes the imported copy and restores default colors if active. The downloaded file and light/dark preference are preserved.

@@ -202,7 +202,7 @@ Object.assign(chinese, {downloadWorkspace:'下载工作区', downloadSettings:'�
   resume:'恢复', imported:'已导入', reused:'已复用'});
 function syncDownloadView(view = null) {
   $('downloadFrame').contentWindow?.postMessage({type:'localasr-download-view', locale,
-    theme:$('theme').value, mode:document.documentElement.dataset.mode, visible:!$('page-downloads').hidden,
+    mode:document.documentElement.dataset.mode, visible:!$('page-downloads').hidden,
     viewportHeight:Math.max(240, innerHeight - $('downloadFrame').getBoundingClientRect().top), ...view}, location.origin);
 }
 window.addEventListener('resize', () => syncDownloadView());
@@ -218,17 +218,14 @@ window.addEventListener('message', event => {
 });
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function appearance() {
-  const theme = $('theme').value, mode = $('colorMode').value;
-  document.documentElement.dataset.theme = theme;
+  const mode = $('colorMode').value;
   document.documentElement.dataset.mode = mode === 'system' ? (systemDark.matches ? 'dark' : 'light') : mode;
-  remember('openlocalasr-theme', theme); remember('openlocalasr-color-mode', mode);
+  remember('openlocalasr-color-mode', mode);
   syncDownloadView();
 }
-$('theme').value = preference('openlocalasr-theme', 'material');
-if (!$('theme').value) $('theme').value = 'material';
 $('colorMode').value = preference('openlocalasr-color-mode', 'system');
 if (!$('colorMode').value) $('colorMode').value = 'system';
-$('theme').onchange = $('colorMode').onchange = appearance;
+$('colorMode').onchange = appearance;
 systemDark.addEventListener('change', appearance);
 appearance();
 
@@ -329,7 +326,7 @@ function modelReference(root, model) {
   if (reference) {
     root.append(node('p', t('referenceShort')), detailList([
       [t('testDate'), referenceCache.date], [t('testHardware'), referenceHardware()],
-      ['CER · 中文', metric(reference[1], 2, true)], ['WER · English', metric(reference[2], 2, true)],
+      [`CER · ${languageName('zh')}`, metric(reference[1], 2, true)], [`WER · ${languageName('en')}`, metric(reference[2], 2, true)],
       ['RTF', metric(reference[4], 3)], [t('successCount'), reference[8] + ' / ' + reference[7]]
     ]));
   } else root.append(node('p', t('noReference')));
@@ -561,7 +558,7 @@ class DeploymentCard {
     const partial = status === 'ready' && live.replicas.some(replica => replica.status !== 'ready');
     this.form.dataset.profile = saved?.name || '';
     fields.namedItem('name').readOnly = !!saved;
-    find('h3').textContent = model.title;
+    find('h3').textContent = modelTitle(model);
     find('.identity').textContent = [model.name, saved && saved.name !== model.name && saved.name].filter(Boolean).join(' · ');
     const states = find('.states');
     const labels = [active && 'activeModel', partial ? 'partial' : status, !model.installed && 'notLocal', this.dirty && 'unsaved'].filter(Boolean);
@@ -643,7 +640,7 @@ function renderModels() {
   const query = $('modelSearch').value.trim().toLowerCase();
   $('modelList').replaceChildren(); $('modelBatches').replaceChildren(); $('localModels').replaceChildren();
   const all = snapshot[0].models;
-  const visible = item => `${item.title} ${item.name} ${item.runtime}`.toLowerCase().includes(query);
+  const visible = item => `${modelTitle(item)} ${item.name} ${item.runtime}`.toLowerCase().includes(query);
   const active = downloadJobs.filter(job => job.kind !== 'preparation').slice().reverse();
   const busy = new Set(active.filter(job => ['queued','running','paused'].includes(job.status)).flatMap(job => job.plan.models.map(item => item.id)));
   const imports = snapshot[5].jobs.filter(job => ['verifying','importing'].includes(job.status));
@@ -652,7 +649,7 @@ function renderModels() {
   for (const item of all) {
     if (item.download && !['error','ready','cancelled','stopped'].includes(item.download.state)) {
       busy.add(item.name);
-      if (visible(item)) $('modelBatches').append(card(item.title, t('downloading')));
+      if (visible(item)) $('modelBatches').append(card(modelTitle(item), t('downloading')));
     }
     if (item.installed || busy.has(item.name) || !offered.has(item.name)) downloadSelection.delete(item.name);
     if (!item.installed || !visible(item)) continue;
@@ -669,7 +666,7 @@ function renderModels() {
   }
   for (const job of active) {
     if (query && !job.plan.models.some(model => visible({title:model.title,name:model.id,runtime:model.runtime}))) continue;
-    const batch = card(job.plan.models.map(model => model.title).join(' · '), '');
+    const batch = card(job.plan.models.map(modelTitle).join(' · '), '');
     batch.classList.add('download-batch'); batch.dataset.job = job.id; batch.dataset.status = job.status;
     batch.append(node('code', job.id), badge(job.status, t(job.status === 'ready' ?
       job.import_result ? 'taskComplete' : 'exportComplete' : job.status === 'running' ? 'taskRunning' : job.status)));
@@ -694,11 +691,11 @@ function renderModels() {
         const component = job.components?.['models:' + model.id];
         const line = node('div', undefined, 'task-resource');
         const state = component?.state || 'queued';
-        line.append(node('strong', item.title), badge(state, t(state === 'ready' ? 'finishedFiles' : state === 'running' ? 'taskRunning' : state)));
+        line.append(node('strong', modelTitle(item)), badge(state, t(state === 'ready' ? 'finishedFiles' : state === 'running' ? 'taskRunning' : state)));
         if (component?.total > 0) {
           const progress = node('progress'); progress.max = component.total;
           progress.value = ['ready','cached'].includes(component.state) ? component.total : component.received || 0;
-          progress.setAttribute('aria-label', item.title); line.append(progress);
+          progress.setAttribute('aria-label', modelTitle(item)); line.append(progress);
         }
         batch.append(line);
       }
@@ -755,14 +752,14 @@ function modelCard(item, state, action, environment, owner = state) {
   const short = languages.slice(0,2).join(' / ') + (codes.length > 2 ? ` +${codes.length - 2}` : '');
   const states = node('div', undefined, 'states');
   states.append(badge(state, t(state === 'local' ? 'fileReady' : state === 'busy' ? 'importing' : 'downloadableGroup')));
-  el.append(node('h3', item.title), states, node('p', [short,size].filter(Boolean).join(' · ')));
+  el.append(node('h3', modelTitle(item)), states, node('p', [short,size].filter(Boolean).join(' · ')));
   if (state === 'missing') environment = t(info.environment.supported ? 'availableEnvironment' : 'weightsOnly');
   if (environment) el.append(node('p', environment));
   if (action) {
     const selected = downloadSelection.has(item.name);
     const control = node('button', t(state === 'local' ? 'deployments' : selected ? 'selectedDownload' : 'selectDownload'));
     control.dataset.action = 'model';
-    control.setAttribute('aria-label', `${control.textContent} · ${item.title}`);
+    control.setAttribute('aria-label', `${control.textContent} · ${modelTitle(item)}`);
     control.onclick = action;
     if (state === 'missing') {
       control.setAttribute('aria-pressed', String(selected));
@@ -780,7 +777,7 @@ function modelCard(item, state, action, environment, owner = state) {
   summary.dataset.action = 'model-details';
   details.append(summary, node('span', t((info?.category || 'segmented') + 'Badge'), 'badge'),
     detailList([[t('environment'), info?.environment.title || item.runtime], [t('modelBytes'), size]]));
-  if (info?.benchmark) details.append(detailList([['CER · 中文', metric(info.benchmark.CER, 2, true)], ['WER · English', metric(info.benchmark.WER, 2, true)], ['RTF', metric(info.benchmark.RTF, 3)]]));
+  if (info?.benchmark) details.append(detailList([[`CER · ${languageName('zh')}`, metric(info.benchmark.CER, 2, true)], [`WER · ${languageName('en')}`, metric(info.benchmark.WER, 2, true)], ['RTF', metric(info.benchmark.RTF, 3)]]));
   else details.append(detailList([['CER / WER / RTF', t('unknown')]]));
   const list = detailList([[t('languages'), languages.join(' / ') || '—']]);
   list.className = 'languages'; details.append(list);
@@ -897,7 +894,7 @@ function renderBenchmarks() {
   ]), node('p', t(group === 'asr' ? 'referenceShort' : 'historicalOnline')));
   const table = node('table'), head = node('thead'), headings = node('tr'), body = node('tbody');
   const focusedSort = $('referenceTable').contains(document.activeElement) ? document.activeElement.dataset.sort : null;
-  for (const [column,label] of [t('model'), 'CER · 中文', 'WER · EN', 'WER · Quiet EN', 'RTF', t('firstText'), t('finalization'), t('successCount'), t('emptyCount')].entries()) {
+  for (const [column,label] of [t('model'), `CER · ${languageName('zh')}`, `WER · ${languageName('en')}`, locale === 'zh' ? 'WER · 低音量英语' : 'WER · Quiet EN', 'RTF', t('firstText'), t('finalization'), t('successCount'), t('emptyCount')].entries()) {
     const th = node('th'); th.scope = 'col';
     th.setAttribute('aria-sort', referenceSort.column === column ? (referenceSort.direction === 1 ? 'ascending' : 'descending') : 'none');
     const control = node('button', label + (referenceSort.column === column ? (referenceSort.direction === 1 ? ' ↑' : ' ↓') : ' ↕'));

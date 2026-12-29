@@ -11,7 +11,7 @@ from unittest.mock import patch
 from aiohttp.test_utils import TestServer
 
 from openlocalasr.api.downloader import DownloadQueue, create_downloader_app
-from openlocalasr.desktop_window import open_window
+from openlocalasr.desktop_window import open_window, window_command
 
 
 async def check(root):
@@ -39,9 +39,14 @@ async def check(root):
             with patch.dict(os.environ, {"LOCALAPPDATA": str(root), "XDG_DATA_HOME": str(root),
                                          "XDG_CACHE_HOME": str(root / "cache"), "OPENASR_UI": ""}), \
                     patch("subprocess.Popen", spawn):
-                assert await asyncio.to_thread(open_window, url, "OpenLocalASR Test")
+                window = []
+                assert await asyncio.to_thread(open_window, url, "OpenLocalASR Test", None, window.append)
             await asyncio.wait_for(loaded.wait(), 30)
-            print("Authenticated task list requested by the native WebView")
+            start = asyncio.get_running_loop().time()
+            window_command(window[0], "close")
+            assert await asyncio.to_thread(window[0].wait, 6) == 0
+            assert asyncio.get_running_loop().time() - start >= 1.95
+            print("Native WebView loaded authenticated tasks and closed after the confirmation interval")
         finally:
             for child in children:
                 if child.poll() is None:
